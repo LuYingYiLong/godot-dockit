@@ -140,3 +140,19 @@ public:
 
 VARIANT_ENUM_CAST(HTMLNode::NodeType);
 VARIANT_ENUM_CAST(HTMLNode::DocumentPosition);
+
+namespace dockit {
+	struct HTMLTextSourceRange {
+		godot::Ref<HTMLNode> node;
+		int64_t node_offset = 0;
+		int64_t from = 0;
+		int64_t to = 0;
+	};
+
+	// 解析期间记录的 UTF-8 字节范围，仅供内部源码映射使用
+	struct HTMLParsedSourceSpan {
+		godot::Ref<HTMLNode> node;
+		int64_t byte_start = 0;
+		int64_t byte_length = 0;
+	};
+}

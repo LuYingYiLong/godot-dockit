@@ -2009,6 +2009,18 @@ dockit::HTMLBoundary HTMLLayout::text_boundary_at(int64_t p_offset) const {
 	return {};
 }
 
+std::vector<dockit::HTMLTextSourceRange> HTMLLayout::get_text_source_ranges() const {
+	std::vector<dockit::HTMLTextSourceRange> result;
+	if (!state->has_layout()) return result;
+	for (const auto& span : state->container->get_paint_recorder().get_text_index_spans()) {
+		const auto native = span.source.lock();
+		if (!native) continue;
+		const auto point = state->dom->text_boundary(native, 0);
+		if (point.node.is_valid() && point.node->is_connected()) result.push_back({ point.node, point.offset, span.from, span.to });
+	}
+	return result;
+}
+
 int64_t HTMLLayout::document_text_offset(const dockit::HTMLBoundary& p_boundary, bool p_forward) const {
 	if (!state->has_layout() || p_boundary.node.is_null() || !p_boundary.node->is_connected()) return 0;
 	const auto& recorder = state->container->get_paint_recorder();
@@ -2143,6 +2155,18 @@ Ref<HTMLDocumentFragment> HTMLLayout::parse_fragment(const String& p_html, const
 	}
 	catch (const std::exception&) {
 		return {};
+	}
+	return {};
+}
+
+Ref<HTMLDocumentFragment> HTMLLayout::parse_fragment_with_sources(const String& p_html,
+	std::vector<dockit::HTMLParsedSourceSpan>& r_sources) {
+	r_sources.clear();
+	try {
+		if (ensure_document_for_editing()) return state->dom->parse_fragment(p_html, {}, &r_sources);
+	}
+	catch (const std::exception&) {
+		r_sources.clear();
 	}
 	return {};
 }

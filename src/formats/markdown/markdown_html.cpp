@@ -79,7 +79,7 @@ namespace dockit {
 			const std::string line = lower(p_line);
 			for (const char* tag : { "script", "pre", "style", "textarea" }) {
 				if (starts_block_tag(line, tag, false, true)) {
-					return HTMLBlockEnd{ HTMLBlockEnd::RAW_ELEMENT };
+					return HTMLBlockEnd{ HTMLBlockEnd::RAW_ELEMENT, tag };
 				}
 			}
 			const bool closing = prefix(line, "</");
@@ -250,10 +250,8 @@ namespace dockit {
 			}
 			else if (end->kind == HTMLBlockEnd::RAW_ELEMENT) {
 				const std::string line = lower(p_lines[i].utf8().get_data());
-				for (const char* closing : { "</pre>", "</script>", "</style>", "</textarea>" }) {
-					if (line.find(closing) != std::string::npos) {
-						return MarkdownHTMLBlockRange{ i + 1, false };
-					}
+				if (line.find(std::string("</") + end->sequence + ">") != std::string::npos) {
+					return MarkdownHTMLBlockRange{ i + 1, false };
 				}
 			}
 		}

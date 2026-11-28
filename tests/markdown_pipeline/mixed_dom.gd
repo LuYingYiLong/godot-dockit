@@ -1,0 +1,171 @@
+extends SceneTree
+
+
+var _failures: Array[String]
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(p_passed: bool, p_message: String) -> void:
+	if not p_passed:
+		_failures.append(p_message)
+		push_error(p_message)
+
+
+func _settle() -> void:
+	await process_frame
+	await process_frame
+
+
+func _label(p_text: String) -> MarkdownLabel:
+	var label: MarkdownLabel = MarkdownLabel.new()
+	label.size = Vector2(400.0, 600.0)
+	label.parse_html = true
+	label.parse_latex = true
+	get_root().add_child(label)
+	label.text = p_text
+	return label
+
+
+func _compare(p_label: MarkdownLabel, p_source: String, p_context: String) -> void:
+	OS.set_environment("DOCKIT_MARKDOWN_FULL_BUILD", "1")
+	var reference: MarkdownLabel = _label(p_source)
+	reference.soft_break_mode = p_label.soft_break_mode
+	await _settle()
+	OS.set_environment("DOCKIT_MARKDOWN_FULL_BUILD", "0")
+	_check(p_label.get_rendered_html() == reference.get_rendered_html(), p_context + ": DOM differs from full construction")
+	p_label.select_all()
+	reference.select_all()
+	_check(p_label.get_selected_text() == reference.get_selected_text(), p_context + ": copied text differs")
+	_check(absf(p_label.get_content_height() - reference.get_content_height()) < 1.0, p_context + ": content height differs")
+	var line_count: int = p_source.split("\n", true).size()
+	for line: int in range(line_count):
+		var actual_y: float = p_label.get_scroll_offset_for_source_line(float(line), line_count)
+		var expected_y: float = reference.get_scroll_offset_for_source_line(float(line), line_count)
+		_check(absf(actual_y - expected_y) < 1.0, p_context + ": source mapping differs at line %d" % line)
+	reference.queue_free()
+	await process_frame
+
+
+func _run() -> void:
+	var issue_source: String = "<div id=\"scope\" style=\"color:red\"> Content Line 1\nContent Line 2\n\nContent Line 3\n</div>\n\nOutside **Markdown**"
+	var label: MarkdownLabel = _label(issue_source)
+	await _settle()
+	var layout: HTMLLayout = label.get_html_layout()
+	var body: HTMLElement = layout.get_body()
+	var scope: HTMLElement = body.query_selector("#scope")
+	_check(scope != null and scope.get_text_content().contains("Content Line 3"), "Issue #5: third line escaped its div")
+	_check(scope != null and scope.query_selector("p") != null, "Issue #5: Markdown paragraph was not parsed inside div")
+	_check(body.get_children().size() == 2, "Issue #5: outside paragraph was assigned to the div")
+	_check(label.get_rendered_html().contains("Outside <strong>Markdown</strong>"), "Markdown after a closed HTML container was lost")
+	await _compare(label, issue_source, "Issue #5")
+	var updated: String = issue_source.replace("Content Line 3", "Updated third line")
+	label.text = updated
+	await _settle()
+	_check(label.get_html_layout() == layout, "Editing replaced the HTMLLayout instance")
+	_check(body.query_selector("#scope") == scope, "Editing text replaced its compatible container")
+	await _compare(label, updated, "Edited container")
+
+	label.text = "first\nsecond\n\nthird  \nfourth\\\nfifth"
+	await _settle()
+	var html: String = label.get_rendered_html()
+	_check(html.contains("first\nsecond"), "Default soft break was not preserved as HTML whitespace")
+	_check(html.count("<br") == 2, "Explicit hard breaks were not emitted")
+	label.soft_break_mode = MarkdownLabel.SOFT_BREAK_LINE_BREAK
+	await _settle()
+	_check(label.get_rendered_html().count("<br") == 3, "Visible soft-break mode was not applied")
+	await _compare(label, label.text, "Soft-break option")
+	label.soft_break_mode = MarkdownLabel.SOFT_BREAK_SPACE
+	label.text = "<div style=\"white-space:pre-wrap\">One\nTwo\n\nThree\n</div>\n\n~~~gdscript\nfunc greet():\n\tprint(\"Hello\")\n~~~"
+	await _settle()
+	label.select_all()
+	_check(label.get_selected_text().contains("\tprint"), "Code block tab was lost")
+	_check(label.get_rendered_html().contains("One\nTwo"), "HTML source whitespace was changed")
+	label.soft_break_mode = MarkdownLabel.SOFT_BREAK_LINE_BREAK
+	await _settle()
+	_check(not label.get_rendered_html().contains("One<br"), "Soft-break mode changed raw HTML")
+	await _compare(label, label.text, "Raw whitespace and code")
+
+	var sources: Array[String] = [
+		issue_source,
+		"<details open><summary>More</summary>\n\nA **bold** paragraph.\n\n<div>Nested\n\nInner paragraph\n</div>\n\n</details>\n\n# After",
+		"<div><section>\n\nRepeated 中文 &amp; repeated\n\n</section></div>\n\nLast",
+		"<table><tr><td>First\n\nSecond\n</td></tr></table>\n\nAfter",
+		"<div><p>Broken</div>\n\nOutside",
+		"<!-- a comment\n\nwith blank lines -->\n\nAfter",
+		"<style>p {color:red;}\n\n</style>\n\n# Styled\n\nText",
+		"<pre>one\n\tindented\n\nthree</pre>\n\n<textarea>one\n\ntwo</textarea>",
+		"# Prefix\n\nParagraph **with** a [link](https://example.com).\n\n|A|B|\n|--|--|\n|One|Two|\n\n- First\n- Second\n\n~~~gdscript\nfunc greet():\n\tpass\n~~~",
+		"A note.[^old]\n\n[^old]: Old note\n\nA second note.[^next]\n\n[^next]: Next note",
+		"# Windows\r\n\r\nFirst  \r\nSecond\r\n\r\n<div>One\r\n\r\nTwo\r\n</div>",
+	]
+	for source: String in sources:
+		var stream: MarkdownLabel = _label("")
+		stream.streaming_enabled = true
+		var step: int = maxi(1, source.length() / 9)
+		var offset: int
+		while offset < source.length():
+			var chunk: String = source.substr(offset, step)
+			stream.append_text(chunk)
+			stream.flush_pending_layout()
+			offset += chunk.length()
+			await process_frame
+			await _compare(stream, stream.text, "Partial %s" % stream.text.left(24))
+		stream.finish_stream()
+		await _settle()
+		await _compare(stream, source, "Streamed %s" % source.left(24))
+		stream.queue_free()
+
+	var stable_source: String = "# Stable\n\nFirst paragraph\n\nSecond paragraph"
+	label.soft_break_mode = MarkdownLabel.SOFT_BREAK_SPACE
+	label.streaming_enabled = true
+	label.text = stable_source
+	await _settle()
+	layout = label.get_html_layout()
+	var heading: HTMLElement = layout.get_body().query_selector("h1")
+	layout.set_layout_statistics_enabled(true)
+	layout.reset_layout_statistics()
+	label.append_text("\n\nNew paragraph")
+	label.flush_pending_layout()
+	await _settle()
+	_check(layout.get_body().query_selector("h1") == heading, "Appending a paragraph replaced the stable heading")
+	var stats: Dictionary = layout.get_layout_statistics()
+	_check(stats.markdown_parse_count <= 2, "Appending parsed the stable prefix again")
+	_check(stats.markdown_retained_node_count > 0, "Appending did not retain stable DOM nodes")
+	await _compare(label, label.text, "Pure Markdown fast path")
+
+	label.text = "<div id=\"dup\" title=\"Repeated 中文\">Repeated 中文 &amp; repeated\n\nRepeated 中文 &amp; repeated\n</div>"
+	await _settle()
+	var paragraph: HTMLElement = label.get_html_layout().get_body().query_selector("#dup p")
+	var paragraph_y: float = paragraph.get_bounding_rect().position.y
+	var mapped_y: float = label.get_scroll_offset_for_source_line(2.0, 4)
+	_check(mapped_y >= paragraph_y - 1.0, "Repeated text or HTML attributes captured another line's source mapping")
+	label.select_all()
+	var selected: String = label.get_selected_text()
+	var highlight: Array[Rect2] = label.get_html_layout().get_selection_rects(0, selected.length())
+	_check(not highlight.is_empty(), "Selected DOM text had no highlight geometry")
+	label.text = "Footnote.[^new]\n\n[^new]: A new note"
+	await _settle()
+	var marker: HTMLElement = label.get_html_layout().get_body().query_selector(".dockit-footnote-ref")
+	_check(marker != null and marker.get_text_content() == "1", "Replacing a document retained old footnote numbering")
+	await _compare(label, label.text, "Replaced footnotes")
+	# 先预热公式字体，再检查连续替换不会累积退役纹理
+	label.text = "$x^{0123456789}$"
+	await _settle()
+	label.text = "Formula cleared"
+	await _settle()
+	var resources_before: int = int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))
+	for number: int in range(12):
+		label.text = "$x^%d$" % number
+		await _settle()
+		label.text = "Formula cleared"
+		await _settle()
+	var resources_after: int = int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))
+	_check(resources_after <= resources_before + 2, "Replacing formulas accumulated retired texture resources")
+	label.queue_free()
+	await process_frame
+	OS.set_environment("DOCKIT_MARKDOWN_FULL_BUILD", "0")
+	print("Markdown mixed DOM regression: %d failures" % _failures.size())
+	quit(0 if _failures.is_empty() else 1)

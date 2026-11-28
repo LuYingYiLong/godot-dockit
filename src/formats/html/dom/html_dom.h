@@ -480,7 +480,8 @@ namespace dockit {
 		);
 		godot::Ref<HTMLDocumentFragment> parse_fragment(
 			const godot::String& p_html,
-			const litehtml::element::ptr& p_context
+			const litehtml::element::ptr& p_context,
+			std::vector<HTMLParsedSourceSpan>* r_sources = nullptr
 		);
 		godot::Ref<HTMLDocumentFragment> import_fragment(const HTMLDocumentFragment& p_source);
 		bool adopt_fragment(HTMLDocumentFragment& r_source);

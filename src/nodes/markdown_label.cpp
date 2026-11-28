@@ -1165,18 +1165,21 @@ void MarkdownThemeCache::build(Control* p_owner, int32_t p_extra_font_size) {
 	}
 
 	// Texture
-	icon.task_checked = get_theme_icon_or(p_owner, "MarkdownLabel", "task_checked");
-	if (!icon.task_checked.is_valid()) {
-		icon.task_checked = ResourceLoader::get_singleton()->load("uid://diq14yv8brh7m");
+	Ref<Texture2D> next_task_checked = get_theme_icon_or(p_owner, "MarkdownLabel", "task_checked");
+	if (next_task_checked.is_null()) {
+		next_task_checked = ResourceLoader::get_singleton()->load("uid://diq14yv8brh7m");
 	}
-	icon.task_unchecked = get_theme_icon_or(p_owner, "MarkdownLabel", "task_unchecked");
-	if (!icon.task_unchecked.is_valid()) {
-		icon.task_unchecked = ResourceLoader::get_singleton()->load("uid://wgx35yuv1sh3");
+	icon.task_checked = next_task_checked;
+	Ref<Texture2D> next_task_unchecked = get_theme_icon_or(p_owner, "MarkdownLabel", "task_unchecked");
+	if (next_task_unchecked.is_null()) {
+		next_task_unchecked = ResourceLoader::get_singleton()->load("uid://wgx35yuv1sh3");
 	}
-	icon.file_broken = get_theme_icon_or(p_owner, "MarkdownLabel", "file_broken");
-	if (!icon.file_broken.is_valid()) {
-		icon.file_broken = ResourceLoader::get_singleton()->load("uid://cn51pvobw1gxd");
+	icon.task_unchecked = next_task_unchecked;
+	Ref<Texture2D> next_file_broken = get_theme_icon_or(p_owner, "MarkdownLabel", "file_broken");
+	if (next_file_broken.is_null()) {
+		next_file_broken = ResourceLoader::get_singleton()->load("uid://cn51pvobw1gxd");
 	}
+	icon.file_broken = next_file_broken;
 
 	apply_editor_light_theme(*this, get_editor_light_theme_info(p_owner));
 }
@@ -1230,7 +1233,6 @@ void MarkdownLabelCanvas::set_label(MarkdownLabel* p_label) {
 }
 
 void MarkdownLabelCanvas::set_markdown_text(const String& p_text) {
-	layout_document.clear();
 	raw_text = p_text;
 	reset_source_line_starts();
 	selection_anchor = 0;
@@ -1244,8 +1246,7 @@ void MarkdownLabelCanvas::set_markdown_text(const String& p_text) {
 	parser_state.reset();
 	cached_blocks.clear();
 	parsed_source_line_count = 0;
-	// A streaming append before the next redraw must start with a fresh layout.
-	items.clear();
+	// 保留上一份有效预览，候选文档成功后再替换绘制与命中数据
 	pending_stream_parse = false;
 	pending_layout_elapsed_msec = 0.0;
 	internal_processing_enabled = false;
@@ -1304,7 +1305,7 @@ int32_t MarkdownLabelCanvas::get_layout_height() const {
 }
 
 MarkdownParseOptions MarkdownLabelCanvas::get_parse_options() const {
-	return label != nullptr ? MarkdownParseOptions{ label->is_parsing_latex(), label->is_parsing_gfm(), label->is_parsing_html(), label->is_parsing_mermaid() } : MarkdownParseOptions();
+	return label != nullptr ? MarkdownParseOptions{ label->is_parsing_latex(), label->is_parsing_gfm(), label->is_parsing_html(), label->is_parsing_mermaid(), label->get_soft_break_mode() == MarkdownLabel::SOFT_BREAK_LINE_BREAK } : MarkdownParseOptions();
 }
 
 void MarkdownLabelCanvas::parse_current_text_incremental() {
@@ -1976,9 +1977,15 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	const Ref<HTMLLayout> previous_html = layout_document.get_layout();
 	const dockit::HTMLBoundary previous_anchor = previous_html.is_valid() ? previous_html->text_boundary_at(selection_anchor) : dockit::HTMLBoundary();
 	const dockit::HTMLBoundary previous_caret = previous_html.is_valid() ? previous_html->text_boundary_at(selection_caret) : dockit::HTMLBoundary();
+	const int64_t anchor_source = layout_document.source_offset_at(selection_anchor);
+	const int64_t caret_source = layout_document.source_offset_at(selection_caret);
 	const Error error = layout_document.update(cached_blocks, raw_text, source_line_starts, options, theme_cache, label, mermaid_cache,
 		Vector2i(std::max(1, int(width)), height), label ? label->get_resource_base_dir() : String("res://"),
 		label ? label->get_stylesheet() : Ref<CSSStyleSheet>());
+	if (error != OK) {
+		if (label) label->emit_signal("render_warning", "Could not build the Markdown HTML tree; keeping the previous preview.", 0);
+		return;
+	}
 	items.clear();
 	lines.clear();
 	anchor_offsets.clear();
@@ -2006,7 +2013,9 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	}
 	if (html == previous_html && html.is_valid()) {
 		if (previous_anchor.node.is_valid() && previous_anchor.node->is_connected()) selection_anchor = html->document_text_offset(previous_anchor);
+		else selection_anchor = layout_document.rendered_offset_at(anchor_source);
 		if (previous_caret.node.is_valid() && previous_caret.node->is_connected()) selection_caret = html->document_text_offset(previous_caret);
+		else selection_caret = layout_document.rendered_offset_at(caret_source);
 	}
 	selection_anchor = std::min<int64_t>(selection_anchor, plain_text.length());
 	selection_caret = std::min<int64_t>(selection_caret, plain_text.length());
@@ -2100,7 +2109,7 @@ bool MarkdownLabelCanvas::is_rect_visible(const Rect2& p_rect, const Rect2& p_vi
 
 void MarkdownLabelCanvas::_notification(int p_what) {
 	if (p_what == NOTIFICATION_THEME_CHANGED) {
-		layout_document.clear();
+		layout_document.invalidate_theme();
 	}
 	if (p_what == NOTIFICATION_RESIZED || p_what == NOTIFICATION_THEME_CHANGED) {
 		mark_layout_dirty();
@@ -2978,6 +2987,12 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_parsing_latex"), &MarkdownLabel::is_parsing_latex);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "parse_latex"), "set_parse_latex", "is_parsing_latex");
 
+	ClassDB::bind_method(D_METHOD("set_soft_break_mode", "mode"), &MarkdownLabel::set_soft_break_mode);
+	ClassDB::bind_method(D_METHOD("get_soft_break_mode"), &MarkdownLabel::get_soft_break_mode);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "soft_break_mode", PROPERTY_HINT_ENUM, "Space,Line Break"), "set_soft_break_mode", "get_soft_break_mode");
+	BIND_ENUM_CONSTANT(SOFT_BREAK_SPACE);
+	BIND_ENUM_CONSTANT(SOFT_BREAK_LINE_BREAK);
+
 	ClassDB::bind_method(D_METHOD("set_parse_html", "enabled"), &MarkdownLabel::set_parse_html);
 	ClassDB::bind_method(D_METHOD("is_parsing_html"), &MarkdownLabel::is_parsing_html);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "parse_html"), "set_parse_html", "is_parsing_html");
@@ -3257,6 +3272,18 @@ void MarkdownLabel::set_stylesheet(const Ref<CSSStyleSheet>& p_stylesheet) {
 }
 
 Ref<CSSStyleSheet> MarkdownLabel::get_stylesheet() const { return stylesheet; }
+
+void MarkdownLabel::set_soft_break_mode(SoftBreakMode p_mode) {
+	ERR_FAIL_COND(p_mode != SOFT_BREAK_SPACE && p_mode != SOFT_BREAK_LINE_BREAK);
+	if (soft_break_mode == p_mode) return;
+	soft_break_mode = p_mode;
+	if (canvas != nullptr) canvas->set_markdown_text(raw_text);
+	notify_canvas_layout_changed();
+}
+
+MarkdownLabel::SoftBreakMode MarkdownLabel::get_soft_break_mode() const {
+	return soft_break_mode;
+}
 
 void MarkdownLabel::set_parse_html(bool p_enabled) {
 	if (parse_html == p_enabled) {

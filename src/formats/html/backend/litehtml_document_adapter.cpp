@@ -167,7 +167,7 @@ namespace litehtml {
 		p_element.m_attrs.erase(p_name);
 	}
 
-	elements_list dockit_editor::parse_fragment(document& p_document, const element& p_parent, const godot::CharString& p_html) {
+	elements_list dockit_editor::parse_fragment(document& p_document, const element& p_parent, const godot::CharString& p_html, const document::source_callback& p_source) {
 		GumboOptions options = kGumboDefaultOptions;
 		options.fragment_context = gumbo_tag_enum(p_parent.get_tagName());
 		options.fragment_namespace = static_cast<GumboNamespaceEnum>(p_parent.get_namespace());
@@ -181,7 +181,7 @@ namespace litehtml {
 			throw std::runtime_error("Could not parse the HTML fragment.");
 		}
 		elements_list children;
-		p_document.create_node(output->root, children, options.fragment_context != GUMBO_TAG_TEXTAREA, false);
+		p_document.create_node(output->root, children, options.fragment_context != GUMBO_TAG_TEXTAREA, false, p_source);
 		return children;
 	}
 

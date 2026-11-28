@@ -76,7 +76,8 @@ namespace litehtml {
 		static elements_list parse_fragment(
 			document& p_document,
 			const element& p_parent,
-			const godot::CharString& p_html
+			const godot::CharString& p_html,
+			const document::source_callback& p_source = {}
 		);																						// 按父标签的上下文解析 HTML 片段
 		static elements_list create_text(
 			const document::ptr& p_document,

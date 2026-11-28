@@ -619,12 +619,16 @@ Ref<HTMLDocumentFragment> HTMLDOM::copy_fragment(const litehtml::element& p_root
 	return fragment;
 }
 
-Ref<HTMLDocumentFragment> HTMLDOM::parse_fragment(const String& p_html, const litehtml::element::ptr& p_context) {
+Ref<HTMLDocumentFragment> HTMLDOM::parse_fragment(const String& p_html, const litehtml::element::ptr& p_context,
+	std::vector<HTMLParsedSourceSpan>* r_sources) {
 	const auto source = p_html.utf8();
 	if (!valid_character_data(source)) return {};
 	const auto context = p_context ? p_context : document->create_element("body", {});
 	const auto fragment = create_document_fragment();
-	DocumentAdapter::replace_children(*fragment->detached_tree->root, DocumentAdapter::parse_fragment(*document, *context, source));
+	DocumentAdapter::replace_children(*fragment->detached_tree->root, DocumentAdapter::parse_fragment(*document, *context, source,
+		r_sources ? std::function<void(const litehtml::element::ptr&, size_t, size_t)>([&](const litehtml::element::ptr& p_node, size_t p_start, size_t p_length) {
+			r_sources->push_back({ make_node(p_node), static_cast<int64_t>(p_start), static_cast<int64_t>(p_length) });
+		}) : std::function<void(const litehtml::element::ptr&, size_t, size_t)>()));
 	dockit::forms::synchronize(fragment->detached_tree->root);
 	return fragment;
 }

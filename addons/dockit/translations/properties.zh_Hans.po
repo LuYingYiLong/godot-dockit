@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-26 15:37+0800\n"
+"POT-Creation-Date: 2026-11-28 23:16+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -210,7 +210,6 @@ msgstr "无深度测试"
 msgid "Offset"
 msgstr "偏移"
 
-#. src/nodes/markdown_label.cpp
 #. src/nodes/restructuredtext_label.cpp
 msgid "Open External Links"
 msgstr "打开外部链接"
@@ -328,6 +327,10 @@ msgstr "着色"
 msgid "Shortcut Keys Enabled"
 msgstr "启用快捷键"
 
+#. src/nodes/markdown_label.cpp
+msgid "Soft Break Mode"
+msgstr "软换行模式"
+
 #. src/nodes/html_label.cpp
 msgid "Storage Namespace"
 msgstr "存储命名空间"
@@ -338,6 +341,7 @@ msgstr "启用流式输出"
 
 #. src/nodes/html_label.cpp
 #. src/nodes/markdown_label.cpp
+#. src/nodes/restructuredtext_label.cpp
 msgid "Stylesheet"
 msgstr "样式表"
 

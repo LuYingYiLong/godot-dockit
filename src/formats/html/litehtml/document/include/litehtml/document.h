@@ -7,6 +7,7 @@
 #include "encodings.h"
 #include "font_description.h"
 #include <vector>
+#include <functional>
 #include <array>
 #include <unordered_map>
 
@@ -174,7 +175,8 @@ namespace litehtml
 		uint_ptr	add_font(const font_description& descr, font_metrics* fm);
 
 		GumboOutput* parse_html(estring str);
-		void create_node(void* gnode, elements_list& elements, bool parseTextNode, bool process_root);
+		using source_callback = std::function<void(const std::shared_ptr<element>&, size_t, size_t)>;
+		void create_node(void* gnode, elements_list& elements, bool parseTextNode, bool process_root, const source_callback& p_source = {});
 		void append_document_stylesheets();
 		void apply_document_author_styles();
 		void apply_author_styles(element& root);

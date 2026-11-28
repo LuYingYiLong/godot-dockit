@@ -134,10 +134,10 @@ namespace {
 
 	static String join_wrapped_line(const String& p_current, const String& p_next) {
 		if (p_current.is_empty()) {
-			return p_next.strip_edges();
+			return p_next.strip_edges(true, false);
 		}
 
-		return p_current + String(" ") + p_next.strip_edges();
+		return p_current + String("\n") + p_next.strip_edges(true, false);
 	}
 
 	static bool is_atx_heading(const String& p_line, String& r_text, int32_t& r_level) {
@@ -670,6 +670,15 @@ uint64_t compute_block_hash(const MarkdownBlock& p_block) {
 	if (p_block.type == MARKDOWN_BLOCK_CODE) {
 		to_hash += p_block.end_line > 0 ? "|closed" : "|open";
 	}
+	to_hash += "|anchor" + p_block.anchor;
+	to_hash += "|columns" + String::num_int64(p_block.columns) + ":" + String::num_int64(p_block.header_rows);
+	for (const auto& row : p_block.rows) {
+		to_hash += "|row";
+		for (const String& cell : row) to_hash += String::num_int64(cell.length()) + ":" + cell;
+	}
+	for (const int32_t alignment : p_block.column_alignments) to_hash += "|align" + String::num_int64(alignment);
+	for (const bool checked : p_block.task_checked) to_hash += checked ? "|checked" : "|unchecked";
+
 	for (int32_t i = 0; i < p_block.items.size(); i++) {
 		to_hash += "|i" + p_block.items[i];
 	}
@@ -701,12 +710,27 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 	const std::string raw = p_text.utf8().get_data();
 	const size_t len = raw.size();
 	String& output = result.output_text;
+	size_t pos = 0;
+	std::vector<int64_t> byte_offsets(len + 1);
+	int64_t character_count = 0;
+	for (size_t i = 0; i < len; ++i) {
+		if ((static_cast<unsigned char>(raw[i]) & 0xc0) != 0x80) ++character_count;
+		byte_offsets[i] = character_count - 1;
+	}
+	byte_offsets[len] = character_count;
+	const auto character_offset = [&](size_t p_byte) { return byte_offsets[p_byte]; };
+	const auto shift_sources = [&](MarkdownInlineSpanParseResult& r_inner, size_t p_byte) {
+		const int64_t shift = character_offset(p_byte);
+		for (auto& span : r_inner.spans) for (auto& offset : span.source_offsets) offset += shift;
+	};
 
-	auto append_span = [&result](const MarkdownInlineSpan& span) {
+	auto append_span = [&](MarkdownInlineSpan span) {
+		if (span.source_offsets.empty()) span.source_offsets.assign(span.text.length(), character_offset(pos));
 		if (!result.spans.empty()) {
 			const MarkdownInlineSpan& last = result.spans.back();
-			if (last.html_close.is_empty() && span.html_open.is_empty() && last.latex.is_empty() && span.latex.is_empty() && !last.html_image && !span.html_image && last.link_uri == span.link_uri && last.image_uri == span.image_uri && last.image_title == span.image_title && last.footnote_id == span.footnote_id && last.footnote_number == span.footnote_number && last.footnote_ref == span.footnote_ref && last.bold == span.bold && last.italic == span.italic && last.code == span.code && last.strikethrough == span.strikethrough && last.highlight == span.highlight && last.custom_color == span.custom_color && (!last.custom_color || last.color == span.color) &&
+			if (!last.soft_break && !span.soft_break && !last.hard_break && !span.hard_break && last.html_close.is_empty() && span.html_open.is_empty() && last.latex.is_empty() && span.latex.is_empty() && !last.html_image && !span.html_image && last.link_uri == span.link_uri && last.image_uri == span.image_uri && last.image_title == span.image_title && last.footnote_id == span.footnote_id && last.footnote_number == span.footnote_number && last.footnote_ref == span.footnote_ref && last.bold == span.bold && last.italic == span.italic && last.code == span.code && last.strikethrough == span.strikethrough && last.highlight == span.highlight && last.custom_color == span.custom_color && (!last.custom_color || last.color == span.color) &&
 				last.custom_background == span.custom_background && (!last.custom_background || last.background_color == span.background_color) && last.end == span.start) {
+				result.spans.back().source_offsets.insert(result.spans.back().source_offsets.end(), span.source_offsets.begin(), span.source_offsets.end());
 				result.spans.back().text += span.text;
 				result.spans.back().html_close = span.html_close;
 				result.spans.back().end = span.end;
@@ -721,9 +745,29 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			return;
 		}
 		MarkdownInlineSpan span;
-		span.text = String::utf8(raw.data() + start, static_cast<int64_t>(end - start));
-		if (p_options.parse_html && p_decode) {
-			span.text = dockit::decode_html_entities(span.text);
+		if (end < len && raw[end] == '\n') while (end > start && (raw[end - 1] == ' ' || raw[end - 1] == '\t')) --end;
+		const String original = String::utf8(raw.data() + start, static_cast<int64_t>(end - start));
+		const int64_t source_start = character_offset(start);
+		if (!p_options.parse_html || !p_decode || !original.contains("&")) {
+			span.text = original;
+			for (int64_t i = 0; i < original.length(); ++i) span.source_offsets.push_back(source_start + i);
+		}
+		else {
+		for (int64_t i = 0; i < original.length(); ++i) {
+			int64_t count = 1;
+			String decoded = original.substr(i, 1);
+			if (p_options.parse_html && p_decode && original[i] == '&') {
+				const int64_t semicolon = original.find(";", i + 1);
+				if (semicolon >= 0 && semicolon - i <= 40) {
+					const String entity = original.substr(i, semicolon - i + 1);
+					const String value = dockit::decode_html_entities(entity);
+					if (value != entity) { decoded = value; count = entity.length(); }
+				}
+			}
+			span.text += decoded;
+			span.source_offsets.insert(span.source_offsets.end(), decoded.length(), source_start + i);
+			i += count - 1;
+		}
 		}
 		span.start = static_cast<int64_t>(output.length());
 		output += span.text;
@@ -811,7 +855,6 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 		return std::string::npos;
 		};
 
-	size_t pos = 0;
 	while (pos < len) {
 		unsigned char byte = static_cast<unsigned char>(raw[pos]);
 		if (byte >= 0x80) {
@@ -821,6 +864,19 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			}
 			emit_plain(pos, end);
 			pos = end;
+			continue;
+		}
+
+		if (raw[pos] == '\n' || (raw[pos] == '\\' && pos + 1 < len && raw[pos + 1] == '\n')) {
+			MarkdownInlineSpan span;
+			span.text = "\n";
+			span.hard_break = raw[pos] == '\\' || (pos >= 2 && raw[pos - 1] == ' ' && raw[pos - 2] == ' ');
+			span.soft_break = !span.hard_break;
+			span.start = output.length();
+			output += span.text;
+			span.end = output.length();
+			append_span(span);
+			pos += raw[pos] == '\\' ? 2 : 1;
 			continue;
 		}
 
@@ -857,6 +913,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				if (!tag.closing && name == "br") {
 					MarkdownInlineSpan span;
 					span.text = "\n";
+					span.hard_break = true;
 					span.start = output.length();
 					output += span.text;
 					span.end = output.length();
@@ -887,11 +944,13 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 					parsed.output_text = dockit::decode_html_entities(inner);
 					MarkdownInlineSpan span;
 					span.text = parsed.output_text;
+					for (int64_t i = 0; i < span.text.length(); ++i) span.source_offsets.push_back(character_offset(tag.end) + i);
 					span.end = span.text.length();
 					parsed.spans.push_back(span);
 				}
 				else {
 					parsed = parse_inline_spans(inner, p_options);
+					shift_sources(parsed, tag.end);
 				}
 				const dockit::HTMLInlineColors colors = styled
 					? dockit::parse_html_inline_colors(dockit::decode_html_entities(tag.style, true)) : dockit::HTMLInlineColors{};
@@ -1013,6 +1072,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				if (is_url_or_email) {
 					MarkdownInlineSpan span;
 					span.text = url;
+					for (int64_t i = 0; i < url.length(); ++i) span.source_offsets.push_back(character_offset(pos + 1) + i);
 					span.link_uri = url;
 					span.start = static_cast<int64_t>(output.length());
 					output += url;
@@ -1035,6 +1095,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 					const String link_text = String::utf8(raw.data() + pos + 1, static_cast<int64_t>(bracket_end - pos - 1));
 					const String link_uri = String::utf8(raw.data() + bracket_end + 2, static_cast<int64_t>(url_end - bracket_end - 2)).strip_edges();
 					MarkdownInlineSpanParseResult inner_result = parse_inline_spans(link_text, p_options);
+					shift_sources(inner_result, pos + 1);
 					if (inner_result.spans.empty()) {
 						MarkdownInlineSpan span;
 						span.text = inner_result.output_text.is_empty() ? link_text : inner_result.output_text;
@@ -1069,6 +1130,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				size_t inner_start = pos + 2;
 				String inner = String::utf8(raw.data() + inner_start, static_cast<int64_t>(end - inner_start));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
+				shift_sources(inner_result, inner_start);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.strikethrough = true;
 					span.start += static_cast<int64_t>(output.length());
@@ -1092,6 +1154,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				size_t inner_start = pos + 2;
 				String inner = String::utf8(raw.data() + inner_start, static_cast<int64_t>(end - inner_start));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
+				shift_sources(inner_result, inner_start);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.highlight = true;
 					span.start += static_cast<int64_t>(output.length());
@@ -1132,6 +1195,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 					String code_text = String::utf8(raw.data() + end, static_cast<int64_t>(close_pos - end));
 					MarkdownInlineSpan span;
 					span.text = code_text;
+					for (int64_t i = 0; i < span.text.length(); ++i) span.source_offsets.push_back(character_offset(end) + i);
 					span.code = true;
 					span.start = static_cast<int64_t>(output.length());
 					output += span.text;
@@ -1151,6 +1215,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			if (close_pos != std::string::npos && close_pos > pos + 3) {
 				String inner = String::utf8(raw.data() + pos + 3, static_cast<int64_t>(close_pos - pos - 3));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
+				shift_sources(inner_result, pos + 3);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.bold = true;
 					span.italic = true;
@@ -1171,6 +1236,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			if (close_pos != std::string::npos && close_pos > pos + 2) {
 				String inner = String::utf8(raw.data() + pos + 2, static_cast<int64_t>(close_pos - pos - 2));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
+				shift_sources(inner_result, pos + 2);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.bold = true;
 					span.start += static_cast<int64_t>(output.length());
@@ -1190,6 +1256,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			if (close_pos < len && close_pos > pos + 1) {
 				String inner = String::utf8(raw.data() + pos + 1, static_cast<int64_t>(close_pos - pos - 1));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
+				shift_sources(inner_result, pos + 1);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.italic = true;
 					span.start += static_cast<int64_t>(output.length());
@@ -1210,7 +1277,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			if (b >= 0x80) {
 				continue;
 			}
-			if (raw[i] == '\\' || raw[i] == '*' || raw[i] == '[' || raw[i] == '!' || raw[i] == '`' || raw[i] == '=' || raw[i] == '<' ||
+			if (raw[i] == '\n' || raw[i] == '\\' || raw[i] == '*' || raw[i] == '[' || raw[i] == '!' || raw[i] == '`' || raw[i] == '=' || raw[i] == '<' ||
 				(p_options.parse_gfm && raw[i] == '~') || (p_options.parse_latex && raw[i] == '$')) {
 				next_special = i;
 				break;
@@ -1402,7 +1469,7 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			if (!code_accumulator.is_empty()) {
 				code_accumulator += "\n";
 			}
-			code_accumulator += line;
+			code_accumulator += html_source_lines[index];
 			index++;
 			continue;
 		}
@@ -1792,10 +1859,10 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 
 		// Paragraph continuation or start
 		if (!paragraph_accumulator.is_empty()) {
-			paragraph_accumulator = join_wrapped_line(paragraph_accumulator, line);
+			paragraph_accumulator = join_wrapped_line(paragraph_accumulator, html_source_lines[index]);
 		}
 		else {
-			paragraph_accumulator = line.strip_edges();
+			paragraph_accumulator = html_source_lines[index].strip_edges(true, false);
 			paragraph_line = index + 1;
 		}
 		index++;
@@ -1906,7 +1973,7 @@ void rebuild_tail(const String& p_raw_text, const std::vector<int64_t>& p_line_s
 				: p_raw_text.length();
 			if (line_end > line_start && p_raw_text[line_end - 1] == '\n') --line_end;
 			if (line_end > line_start && p_raw_text[line_end - 1] == '\r') --line_end;
-			return p_raw_text.substr(line_start, line_end - line_start).rstrip(" \t");
+			return p_raw_text.substr(line_start, line_end - line_start);
 		};
 		const String previous_source_line = source_line_text(p_reparse_line - 1);
 		if (!is_blank_line(previous_source_line)) {
@@ -1916,7 +1983,7 @@ void rebuild_tail(const String& p_raw_text, const std::vector<int64_t>& p_line_s
 			while (previous_end_line > start_line && is_blank_line(source_line_text(previous_end_line - 1))) --previous_end_line;
 			for (int32_t line = start_line; line < previous_end_line; ++line) {
 				const String source_line = source_line_text(line);
-				previous_tail = previous_tail.is_empty() ? source_line.strip_edges() : join_wrapped_line(previous_tail, source_line);
+				previous_tail = previous_tail.is_empty() ? source_line.strip_edges(true, false) : join_wrapped_line(previous_tail, source_line);
 			}
 			String& previous_text = r_blocks.back().text;
 			if (previous_tail.is_empty() || previous_text.ends_with(previous_tail)) {

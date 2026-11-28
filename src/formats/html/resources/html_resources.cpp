@@ -205,7 +205,9 @@ namespace dockit {
 			if (!textures.has(key) || textures[key] != p_textures[key]) { changed = true; break; }
 		}
 		if (changed) {
-			textures = p_textures.duplicate();
+			// 使用具名字典走复制赋值，避免当前 godot-cpp 的移动赋值遗失旧资源引用
+			const Dictionary replacement = p_textures.duplicate();
+			textures = replacement;
 			images.clear();
 		}
 		return changed;

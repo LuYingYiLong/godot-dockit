@@ -12,6 +12,16 @@ class MermaidRenderCache;
 
 namespace dockit {
 
+struct MarkdownNodeSource {
+	godot::Ref<HTMLNode> node;
+	std::vector<int64_t> offsets;
+};
+
+struct MarkdownGeneratedChunk {
+	godot::String html;
+	std::vector<int64_t> offsets;
+};
+
 struct MarkdownSourceBlock {
 	uint64_t id = 0;
 	uint64_t content_hash = 0;
@@ -22,9 +32,12 @@ struct MarkdownSourceBlock {
 	int64_t source_end = 0;
 	godot::Rect2 bounds;
 	godot::String html;
+	std::vector<int64_t> html_sources;
+	std::vector<MarkdownNodeSource> text_sources;
 	godot::Ref<HTMLElement> element;
 	std::vector<godot::Ref<HTMLNode>> nodes;
 	std::vector<MarkdownFootnoteDefinition> footnotes;
+	std::vector<godot::String> footnote_references;
 };
 
 struct MarkdownSourceLineMap {
@@ -40,13 +53,15 @@ struct MarkdownSourceLineMap {
 	bool has_object_bounds = false;
 	godot::Rect2 object_bounds;
 	std::vector<int64_t> rendered_offsets;
+	std::vector<double> visual_ys;
 };
 
 class MarkdownLayoutDocument {
 	godot::Ref<HTMLLayout> layout;
 	std::vector<MarkdownSourceBlock> source_blocks;
 	std::vector<MarkdownSourceLineMap> source_lines;
-	std::map<std::pair<double, int32_t>, int32_t> visual_source_lines;
+	std::vector<int64_t> rendered_source_offsets;
+	std::map<std::pair<double, int32_t>, double> visual_source_lines;
 	godot::Dictionary textures;
 	godot::String theme_css;
 	godot::String resource_base;
@@ -59,6 +74,15 @@ class MarkdownLayoutDocument {
 	int32_t retained_nodes = 0;
 	godot::Vector2i last_viewport_size;
 	bool has_last_viewport_size = false;
+	bool previous_has_raw_html = false;
+	uint32_t previous_render_options = 0;
+	bool needs_reset = false;
+	godot::String mapping_source;
+	int64_t mapping_cursor = 0;
+	const std::vector<int64_t>* mapping_line_starts = nullptr;
+	std::vector<MarkdownGeneratedChunk> generated_chunks;
+	std::vector<int64_t> resolve_sources(const godot::String& p_text);
+	godot::String mapped_code(const godot::String& p_text);
 
 	godot::String render_inline(const godot::String& p_text, const MarkdownParseOptions& p_options,
 		const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid);
@@ -76,6 +100,9 @@ public:
 	const godot::Ref<HTMLLayout>& get_layout() const { return layout; } // 获取全文共享的 HTML 排版对象
 	double source_line_to_y(double p_line, int32_t p_line_count) const; // 将源码行映射为文档纵向位置
 	double y_to_source_line(double p_y, int32_t p_line_count) const; // 将文档纵向位置映射为源码行
+	int64_t source_offset_at(int64_t p_rendered) const; // 将选区端点定位到原始源码
+	int64_t rendered_offset_at(int64_t p_source) const; // 在新 DOM 中恢复源码端点
+	void invalidate_theme() { needs_reset = true; } // 保留布局实例并请求重建主题配置
 	void clear(); // 清除文档、布局与资源缓存
 	int32_t get_rebuilt_nodes() const { return rebuilt_nodes; } // 获取最近一次更新替换的顶层节点数
 	int32_t get_retained_nodes() const { return retained_nodes; } // 获取最近一次更新复用的顶层节点数

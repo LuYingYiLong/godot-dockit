@@ -248,7 +248,7 @@ GumboOutput* document::parse_html(estring str)
 	return output;
 }
 
-void document::create_node(void* gnode, elements_list& elements, bool parseTextNode, bool process_root)
+void document::create_node(void* gnode, elements_list& elements, bool parseTextNode, bool process_root, const source_callback& p_source)
 {
 	auto* node = (GumboNode*)gnode;
 	switch (node->type)
@@ -302,11 +302,12 @@ void document::create_node(void* gnode, elements_list& elements, bool parseTextN
 					static_cast<int>(element_namespace::svg) == GUMBO_NAMESPACE_SVG &&
 					static_cast<int>(element_namespace::mathml) == GUMBO_NAMESPACE_MATHML);
 				ret->set_namespace(static_cast<element_namespace>(node->v.element.tag_namespace));
+				if (p_source && node->v.element.original_tag.length) p_source(ret, node->v.element.start_pos.offset, node->v.element.original_tag.length);
 				elements_list child;
 				for (unsigned int i = 0; i < node->v.element.children.length; i++)
 				{
 					child.clear();
-					create_node(static_cast<GumboNode*> (node->v.element.children.data[i]), child, parseTextNode, true);
+					create_node(static_cast<GumboNode*> (node->v.element.children.data[i]), child, parseTextNode, true, p_source);
 					std::for_each(child.begin(), child.end(),
 						[&ret](element::ptr& el)
 						{
@@ -320,7 +321,7 @@ void document::create_node(void* gnode, elements_list& elements, bool parseTextN
 		{
 			for (unsigned int i = 0; i < node->v.element.children.length; i++)
 			{
-				create_node(static_cast<GumboNode*> (node->v.element.children.data[i]), elements, parseTextNode, true);
+				create_node(static_cast<GumboNode*> (node->v.element.children.data[i]), elements, parseTextNode, true, p_source);
 			}
 		}
 	}
@@ -328,6 +329,7 @@ void document::create_node(void* gnode, elements_list& elements, bool parseTextN
 	case GUMBO_NODE_TEXT:
 	{
 		auto text = dockit_editor::create_text(shared_from_this(), node->v.text.text, parseTextNode);
+		if (p_source && !text.empty()) p_source(text.front(), node->v.text.start_pos.offset, node->v.text.original_text.length);
 		elements.splice(elements.end(), text);
 	}
 	break;
@@ -335,6 +337,7 @@ void document::create_node(void* gnode, elements_list& elements, bool parseTextN
 	{
 		element::ptr ret = std::make_shared<el_cdata>(shared_from_this());
 		ret->set_data(node->v.text.text);
+		if (p_source) p_source(ret, node->v.text.start_pos.offset, node->v.text.original_text.length);
 		elements.push_back(ret);
 	}
 	break;
@@ -350,6 +353,7 @@ void document::create_node(void* gnode, elements_list& elements, bool parseTextN
 		if (!parseTextNode)
 		{
 			auto text = dockit_editor::create_text(shared_from_this(), node->v.text.text, false);
+			if (p_source && !text.empty()) p_source(text.front(), node->v.text.start_pos.offset, node->v.text.original_text.length);
 			elements.splice(elements.end(), text);
 			break;
 		}
@@ -360,6 +364,7 @@ void document::create_node(void* gnode, elements_list& elements, bool parseTextN
 			parts.push_back(std::make_shared<el_space>(str.substr(i, 1).c_str(), shared_from_this()));
 		}
 		dockit_editor::mark_text_node(parts, str.c_str());
+		if (p_source && !parts.empty()) p_source(parts.front(), node->v.text.start_pos.offset, node->v.text.original_text.length);
 		elements.splice(elements.end(), parts);
 	}
 	break;

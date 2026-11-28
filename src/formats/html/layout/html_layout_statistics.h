@@ -14,7 +14,7 @@ namespace dockit {
 // 统计由宿主布局持有，关闭时不读取时钟
 struct HTMLLayoutStatistics {
 	enum Stage { REFRESH_REQUEST, REFRESH, STYLE, RENDER_TREE, MEASUREMENT, MEASUREMENT_HIT,
-		LAYOUT, GEOMETRY, PAINT, TEXT_INDEX, ANCHORS, TAB_ORDER, SCROLLBAR, INTERACTION, HOVER, COUNT };
+		LAYOUT, GEOMETRY, PAINT, TEXT_INDEX, ANCHORS, TAB_ORDER, SCROLLBAR, INTERACTION, HOVER, MARKDOWN_PARSE, MARKDOWN_RETAINED_NODE, MARKDOWN_REBUILT_NODE, COUNT };
 	// 仅调试构建提供完整计算参考路径，用于对照缓存结果
 	static bool reference_mode() {
 #ifdef DEBUG_ENABLED
@@ -33,7 +33,7 @@ struct HTMLLayoutStatistics {
 	godot::Dictionary snapshot() const {
 		static constexpr std::array names{ "refresh_requests", "refresh", "style", "render_tree", "measurement",
 			"measurement_cache_hits", "layout", "geometry", "paint", "text_index", "anchors", "tab_order",
-			"scrollbar", "interaction", "hover" };
+			"scrollbar", "interaction", "hover", "markdown_parse", "markdown_retained_node", "markdown_rebuilt_node" };
 		godot::Dictionary result;
 		for (size_t i = 0; i < COUNT; ++i) {
 			result[godot::String(names[i]) + "_count"] = static_cast<int64_t>(counts[i]);

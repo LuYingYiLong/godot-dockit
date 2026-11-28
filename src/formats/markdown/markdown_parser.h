@@ -76,6 +76,9 @@ struct MarkdownInlineSpan {
 	String text;
 	String html_open;
 	String html_close;
+	std::vector<int64_t> source_offsets;
+	bool soft_break = false;
+	bool hard_break = false;
 	String link_uri;
 	String image_uri;
 	String image_title;
@@ -246,6 +249,7 @@ struct MarkdownParseOptions {
 	bool parse_gfm = true;
 	bool parse_html = false;
 	bool parse_mermaid = false;
+	bool soft_break_as_line_break = false;
 };
 
 // 解析 Markdown

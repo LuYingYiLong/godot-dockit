@@ -21,3 +21,14 @@ In debug builds, set `DOCKIT_HTML_LAYOUT_REFERENCE=1` before launching the HTML
 suite to use the complete calculation reference path. Its `HTML layout signature`
 must match the normal run. Optimization-specific counter assertions are disabled
 for the reference run; behavior assertions remain enabled.
+
+Run `--script mixed_dom.gd` to check cross-block HTML containers, soft and hard
+breaks, Unicode/entity source positions, DOM identity, local updates, and streamed
+output against fresh full construction. `DOCKIT_MARKDOWN_FULL_BUILD=1` selects the
+full-construction reference path. The suite toggles this variable for reference
+snapshots, so its normal entry point should run with the variable unset.
+
+With HTMLLayout statistics enabled, `markdown_parse_count` counts parsed candidate
+groups, and `markdown_retained_node_count` / `markdown_rebuilt_node_count` count
+reused or changed reconciliation nodes. Raw HTML uses a complete candidate parse;
+ordinary Markdown updates parse only changed independent blocks.

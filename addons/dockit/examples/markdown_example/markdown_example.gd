@@ -85,6 +85,22 @@ func greet(name: String) -> void:
 
 The paragraph after this block is Markdown again.
 
+## Line breaks and shared HTML containers
+
+These two source lines
+form one paragraph by default.
+
+This line ends with a backslash.\\
+This line starts after a hard break.
+
+<div style="padding: 8px; border: 1px solid #696969;">
+This text starts inside the container.
+
+**This Markdown paragraph is still inside the same container.**
+</div>
+
+The paragraph after the closing tag is outside the container.
+
 ## Links and footnotes
 
 [Godot Dockit](https://godotengine.org/) renders this document locally.

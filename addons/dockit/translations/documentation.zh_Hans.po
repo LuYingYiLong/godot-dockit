@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-26 15:37+0800\n"
+"POT-Creation-Date: 2026-11-28 23:16+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -363,13 +363,6 @@ msgid ""
 msgstr ""
 "激活此控件内可见的链接或表单控件。片段链接先请求锚点滚动，再发出 [signal link_pressed]。命令按钮发出 [signal "
 "button_pressed]。表单按钮、标签、开关和下拉框执行各自的操作。已派发激活时返回 [code]true[/code]。"
-
-#. doc_classes/MarkdownLabel.xml
-msgid ""
-"Emits [signal link_pressed] for the given URI. Fragment links scroll to a matching anchor first. "
-"Other URIs are reported by the signal and are not opened automatically."
-msgstr ""
-"为指定 URI 发出 [signal link_pressed] 信号。片段链接会先滚动到匹配的锚点。其他 URI 只通过信号报告，不会自动打开。"
 
 #. doc_classes/HTMLTouchEvent.xml
 msgid "Active contacts whose initial target matches this event's changed contact."
@@ -1744,18 +1737,6 @@ msgstr "清除 [param type] 对应的 MIME 数据；该参数为空时清除全�
 msgid "Clears the current document and its rendered content."
 msgstr "清除当前文档及其渲染内容。"
 
-#. doc_classes/RestructuredtextLabel.xml
-msgid "Returns the author stylesheet applied after the theme-generated defaults."
-msgstr "返回应用在主题生成的默认样式之后的作者样式表。"
-
-#. doc_classes/RestructuredtextLabel.xml
-msgid "Sets the author stylesheet for the rendered document. Changes to the resource reapply its CSS."
-msgstr "设置渲染文档使用的作者样式表。资源发生更改时会重新应用其中的 CSS。"
-
-#. doc_classes/RestructuredtextLabel.xml
-msgid "Optional author stylesheet applied after the theme-generated defaults. Linked CSS imports use the stylesheet resource's source path."
-msgstr "可选的作者样式表，会在主题生成的默认样式之后应用。链接的 CSS 导入会以样式表资源的源路径解析。"
-
 #. doc_classes/HTMLCanvasRenderingContext2D.xml
 msgid "Clears the current path."
 msgstr "清空当前路径。"
@@ -1878,6 +1859,18 @@ msgstr "上下文菜单中“复制”操作的项目 ID。"
 #. doc_classes/RestructuredtextLabel.xml
 msgid "Context menu item ID for the Select All action."
 msgstr "上下文菜单中“全选”操作的项目 ID。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Controls Markdown soft line breaks. The default follows CommonMark and renders a single newline "
+"as collapsible whitespace; choose [constant SOFT_BREAK_LINE_BREAK] to render it as a visible line"
+" break. Two trailing spaces or a trailing backslash always produce a hard line break. This "
+"setting does not change raw HTML whitespace or code block indentation; use CSS [code]white-"
+"space[/code] and [code]tab-size[/code] for those."
+msgstr ""
+"控制 Markdown 软换行。默认遵循 CommonMark，将单个换行显示为可折叠空白；选择 [constant SOFT_BREAK_LINE_BREAK] "
+"可将其显示为可见换行。行尾两个空格或反斜杠始终产生硬换行。此设置不改变原始 HTML 空白或代码块缩进；请使用 CSS [code]white-space[/code] 和 [code]tab-"
+"size[/code] 控制它们。"
 
 #. doc_classes/LatexLabel3D.xml
 msgid "Controls [member double_sided]."
@@ -2670,6 +2663,12 @@ msgstr ""
 "为 [param uri] 发出 [signal link_pressed]；如果链接指向当前文档中的锚点，则滚动到该锚点；启用 [member open_external_links] "
 "后，还会打开 HTTP 或 HTTPS 链接。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Emits [signal link_pressed] for the given URI. Fragment links scroll to a matching anchor first. "
+"Other URIs are reported by the signal and are not opened automatically."
+msgstr "为指定 URI 发出 [signal link_pressed] 信号。片段链接会先滚动到匹配的锚点。其他 URI 只通过信号报告，不会自动打开。"
+
 #. doc_classes/HTMLDialogElement.xml
 msgid "Emitted after [method close] closes an open dialog and [HTMLLabel] processes focus restoration."
 msgstr "[method close] 关闭已打开的对话框，并且 [HTMLLabel] 处理完焦点恢复后发出。"
@@ -2747,8 +2746,7 @@ msgstr ""
 msgid ""
 "Emitted when a link is activated. [param uri] is its target URI. MarkdownLabel does not open "
 "links automatically; connect to this signal to handle navigation."
-msgstr ""
-"激活链接时发出。[param uri] 是目标 URI。MarkdownLabel 不会自动打开链接；可连接此信号自行处理导航。"
+msgstr "激活链接时发出。[param uri] 是目标 URI。MarkdownLabel 不会自动打开链接；可连接此信号自行处理导航。"
 
 #. doc_classes/HTMLLabel.xml
 msgid "Emitted when a local or remote page cannot be loaded."
@@ -3169,6 +3167,14 @@ msgstr "为 [code]true[/code] 时，启用配置的“复制”和“全选”�
 msgid "If [code]true[/code], internal vertical scrolling is active."
 msgstr "为 [code]true[/code] 时，启用内部垂直滚动。"
 
+# | msgid "" "If [code]true[/code], interprets raw HTML blocks and inline HTML in the Markdown source.
+# | Markdown" " and HTML share one DOM and CSS cascade, including HTML inside Markdown table cells.
+# | Theme items " "provide default CSS; author styles can override them. HTML scripts and behavior
+# | scripts are not " "executed.\n" "Selection, copying, search, anchors, and link hit testing use the
+# | shared layout. The editor's " "Markdown preview enables this property. Linked stylesheets and
+# style
+# | elements apply throughout " "the document; include local stylesheet files in exports when loading
+# | raw Markdown at runtime."
 #. doc_classes/MarkdownLabel.xml
 msgid ""
 "If [code]true[/code], interprets raw HTML blocks and inline HTML in the Markdown source. Markdown"
@@ -3177,12 +3183,17 @@ msgid ""
 "executed.\n"
 "Selection, copying, search, anchors, and link hit testing use the shared layout. The editor's "
 "Markdown preview enables this property. Linked stylesheets and style elements apply throughout "
-"the document; include local stylesheet files in exports when loading raw Markdown at runtime."
+"the document; include local stylesheet files in exports when loading raw Markdown at runtime. Raw"
+" HTML and generated Markdown share one HTML tree, so a container can span Markdown blocks "
+"separated by blank lines. Markdown syntax resumes after an HTML block ends; a blank line does not"
+" close an HTML element. Existing Markdown parsing inside inline HTML and table cells remains "
+"available as a Dockit extension."
 msgstr ""
-"为 [code]true[/code] 时，解释 Markdown 源码中的原始 HTML 块和行内 HTML。Markdown 与 HTML 共用 DOM 和 CSS 级联，包括 "
-"Markdown 表格单元格内的 HTML。主题项目提供默认 CSS，作者样式可以覆盖它们。不执行 HTML 脚本和行为脚本\n"
-"选择、复制、搜索、锚点和链接命中使用共享布局。编辑器的 Markdown 预览启用此属性。链接样式表和 style 元素作用于整个文档；运行时加载原始 Markdown "
-"时，请将本地样式表文件纳入导出"
+"若为 [code]true[/code]，则解释 Markdown 源码中的原始 HTML 块和内联 HTML。Markdown 和 HTML 共用同一棵 DOM 与 CSS 级联，包括 "
+"Markdown 表格单元格内的 HTML。主题项提供默认 CSS，作者样式可以覆盖它们。不执行 HTML 脚本和行为脚本。\n"
+"选区、复制、搜索、锚点和链接命中使用共享布局。编辑器的 Markdown 预览启用此属性。链接的样式表和 style 元素作用于整个文档；运行时加载原始 Markdown "
+"时，请在导出中包含本地样式表文件。原始 HTML 与生成的 Markdown 共用一棵 HTML 树，因此容器可以跨越由空行分隔的 Markdown 块。HTML 块结束后恢复 Markdown"
+" 语法解析；空行不会关闭 HTML 元素。内联 HTML 和表格单元格内的 Markdown 解析仍作为 Dockit 扩展提供。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid "If [code]true[/code], keyboard shortcuts (Ctrl+C, Ctrl+A) are handled by the control."
@@ -3627,10 +3638,6 @@ msgstr "此规则代码块中的嵌套规则。"
 msgid "Nested script math style."
 msgstr "嵌套上下标样式。"
 
-#. doc_classes/MarkdownLabel.xml
-msgid "Returns the serialized inner HTML of the current rendered document body. It includes HTML generated from Markdown and embedded HTML when parsing is enabled, but does not include the applied stylesheets."
-msgstr "返回当前已渲染文档 body 的序列化 HTML 内容。该内容包含由 Markdown 生成的 HTML，以及启用 HTML 解析时嵌入的 HTML，但不包含已应用的样式表。"
-
 # | msgid "Returns the number of pages in this layout."
 #. doc_classes/CSSStyleDeclaration.xml
 msgid "Number of declarations in this block."
@@ -3763,6 +3770,12 @@ msgid ""
 "resource refreshes the layout. Theme-generated CSS supplies defaults and can be overridden by "
 "this stylesheet."
 msgstr "可选的作者样式表，应用于 Markdown 文档中的样式之后。资源变化时刷新布局。主题生成的 CSS 提供默认值，可由此样式表覆盖"
+
+#. doc_classes/RestructuredtextLabel.xml
+msgid ""
+"Optional author stylesheet applied after the theme-generated defaults. Linked CSS imports use the"
+" stylesheet resource's source path."
+msgstr "可选的作者样式表，会在主题生成的默认样式之后应用。链接的 CSS 导入会以样式表资源的源路径解析。"
 
 #. doc_classes/HTMLLabel.xml
 msgid ""
@@ -4158,6 +4171,14 @@ msgstr "从父元素移除当前元素及其子树，并使其句柄失效。对
 #. doc_classes/MermaidRender.xml
 msgid "Renders Mermaid diagrams and exposes Merman's diagram data."
 msgstr "渲染 Mermaid 图表并提供 Merman 的图表数据。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Renders a Markdown soft line break as an explicit HTML line break."
+msgstr "将 Markdown 软换行渲染为显式的 HTML 换行。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Renders a Markdown soft line break as collapsible HTML whitespace, following CommonMark."
+msgstr "遵循 CommonMark，将 Markdown 软换行渲染为可折叠的 HTML 空白。"
 
 #. doc_classes/PDFReader.xml
 msgid "Renders page content in grayscale."
@@ -5361,6 +5382,10 @@ msgid ""
 " are ASCII case-insensitive. An explicitly empty attribute returns an empty string."
 msgstr "返回属性值。属性不存在时返回 [param default_value]。属性名称的 ASCII 字母不区分大小写。显式指定的空属性返回空字符串。"
 
+#. doc_classes/RestructuredtextLabel.xml
+msgid "Returns the author stylesheet applied after the theme-generated defaults."
+msgstr "返回应用在主题生成的默认样式之后的作者样式表。"
+
 #. doc_classes/HTMLLabel.xml
 #. doc_classes/HTMLLayout.xml
 msgid ""
@@ -5772,6 +5797,17 @@ msgstr "返回用于选择和搜索的文档索引文本。"
 msgid "Returns the inline CSS value, or an empty string if the property has no serializable inline value."
 msgstr "返回内联 CSS 值。属性没有可序列化的内联值时返回空字符串。"
 
+#. doc_classes/MarkdownLabel.xml
+#. doc_classes/RestructuredtextLabel.xml
+msgid ""
+"Returns the internal [HTMLLayout] currently used by this control, or [code]null[/code] if its "
+"canvas has not been created yet. The layout is required by the control and is not a scene-tree "
+"child to remove. Do not call [method Object.free] on it or otherwise invalidate it, as doing so "
+"may cause a crash."
+msgstr ""
+"返回此控件当前使用的内部 [HTMLLayout]；画布尚未创建时返回 [code]null[/code]。该布局对象是控件正常工作的必需对象，不是要从场景树中移除的子节点。不要对它调用 "
+"[method Object.free]，也不要以其他方式使其失效，否则可能导致崩溃。"
+
 # | msgid "" "Returns the internal [PopupMenu] used for the context menu. The menu is lazily created
 # on
 # | first " "access."
@@ -5979,15 +6015,6 @@ msgstr "返回已渲染的顶层 Markdown 块数量。绘制节点尚未创建�
 msgid "Returns the number of rendered top-level blocks."
 msgstr "返回已渲染的顶层内容块数量。"
 
-#. doc_classes/RestructuredtextLabel.xml
-msgid "Returns the serialized inner HTML of the current rendered document body. It contains the HTML generated from reStructuredText and does not include the applied stylesheets."
-msgstr "返回当前已渲染文档 body 的序列化 HTML 内容。该内容包含由 reStructuredText 生成的 HTML，但不包含已应用的样式表。"
-
-#. doc_classes/MarkdownLabel.xml
-#. doc_classes/RestructuredtextLabel.xml
-msgid "Returns the internal [HTMLLayout] currently used by this control, or [code]null[/code] if its canvas has not been created yet. The layout is required by the control and is not a scene-tree child to remove. Do not call [method Object.free] on it or otherwise invalidate it, as doing so may cause a crash."
-msgstr "返回此控件当前使用的内部 [HTMLLayout]；画布尚未创建时返回 [code]null[/code]。该布局对象是控件正常工作的必需对象，不是要从场景树中移除的子节点。不要对它调用 [method Object.free]，也不要以其他方式使其失效，否则可能导致崩溃。"
-
 # | msgid "Returns the number of pages in this layout."
 #. doc_classes/CSSStyleDeclaration.xml
 msgid "Returns the number of unique property names in this declaration block."
@@ -6156,6 +6183,19 @@ msgstr "返回从样式表根节点到此规则的规则索引序列，索引从
 #. doc_classes/CSSStyleDeclaration.xml
 msgid "Returns the serialized declarations, or an empty string for a stale handle."
 msgstr "返回序列化后的声明；句柄已失效时返回空字符串。"
+
+#. doc_classes/RestructuredtextLabel.xml
+msgid ""
+"Returns the serialized inner HTML of the current rendered document body. It contains the HTML "
+"generated from reStructuredText and does not include the applied stylesheets."
+msgstr "返回当前已渲染文档 body 的序列化 HTML 内容。该内容包含由 reStructuredText 生成的 HTML，但不包含已应用的样式表。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns the serialized inner HTML of the current rendered document body. It includes HTML "
+"generated from Markdown and embedded HTML when parsing is enabled, but does not include the "
+"applied stylesheets."
+msgstr "返回当前已渲染文档 body 的序列化 HTML 内容。该内容包含由 Markdown 生成的 HTML，以及启用 HTML 解析时嵌入的 HTML，但不包含已应用的样式表。"
 
 # | msgid "Returns the selected plain text, or an empty string if nothing is selected."
 #. doc_classes/CSSRule.xml
@@ -6744,6 +6784,10 @@ msgid ""
 "Sets the additional font size applied to rendered text. The value is clamped to the range "
 "[code]0[/code] to [code]16[/code] and emits [signal extra_font_size_changed]."
 msgstr "设置应用于渲染文本的额外字号。值会限制在 [code]0[/code] 到 [code]16[/code] 范围内，并发出 [signal extra_font_size_changed]。"
+
+#. doc_classes/RestructuredtextLabel.xml
+msgid "Sets the author stylesheet for the rendered document. Changes to the resource reapply its CSS."
+msgstr "设置渲染文档使用的作者样式表。资源发生更改时会重新应用其中的 CSS。"
 
 #. doc_classes/RestructuredtextLabel.xml
 msgid ""
@@ -8563,7 +8607,8 @@ msgid ""
 "access] and [member root_subfolder] define their base directory.\n"
 "Internal document links emit [signal link_pressed]. Connect to that signal to load another "
 "document and scroll to any fragment in the destination.\n"
-"A [CSSStyleSheet] assigned to [member stylesheet] is applied after the theme-generated defaults, so CSS can refine the rendered HTML without changing the RST source."
+"A [CSSStyleSheet] assigned to [member stylesheet] is applied after the theme-generated defaults, "
+"so CSS can refine the rendered HTML without changing the RST source."
 msgstr ""
 "[RestructuredtextLabel] 可以渲染已导入的 [RSTDocument] 资源或原始 reStructuredText "
 "文本。支持标题与锚点、段落、列表、代码块、表格、告警块、图片、目录树、文档链接、下载、文本选择、搜索和外部 HTTP 链接。\n"

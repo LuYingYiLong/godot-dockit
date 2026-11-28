@@ -157,6 +157,7 @@ class HTMLLayout : public godot::RefCounted {
 	
 	dockit::HTMLTextLanguageRange get_text_language_range_at(int64_t p_offset, const godot::String& p_fallback) const;
 	godot::Vector2i get_element_text_range(const godot::Ref<HTMLElement>& p_element) const;	// 返回元素子树在排版文本中的字符范围
+	std::vector<dockit::HTMLTextSourceRange> get_text_source_ranges() const; // 批量读取 DOM 文本到排版字符的对应范围
 	int64_t document_text_offset(const dockit::HTMLBoundary& p_boundary, bool p_forward = true) const;
 	dockit::HTMLBoundary text_boundary_at(int64_t p_offset) const;
 	godot::TypedArray<godot::Rect2> range_client_rects(const HTMLRange& p_range) const;
@@ -486,6 +487,9 @@ public:
 	godot::TypedArray<HTMLElement> get_elements_by_name(const godot::String& p_name) const;		// 按 name 属性查找文档元素
 	godot::Ref<HTMLTextNode> create_text_node(const godot::String& p_data);						// 创建分离文本节点
 	godot::Ref<HTMLCommentNode> create_comment(const godot::String& p_data);					// 创建分离注释节点
+	godot::Ref<HTMLDocumentFragment> parse_fragment_with_sources(const godot::String& p_html,
+		std::vector<dockit::HTMLParsedSourceSpan>& r_sources); // 解析完整正文并记录原始 HTML 字节范围
+
 	godot::Ref<HTMLDocumentFragment> parse_fragment(
 		const godot::String& p_html,
 		const godot::Ref<HTMLElement>& p_context = {}

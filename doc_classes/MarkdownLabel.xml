@@ -471,7 +471,7 @@
 		</member>
 		<member name="parse_html" type="bool" setter="set_parse_html" getter="is_parsing_html" default="false">
 			If [code]true[/code], interprets raw HTML blocks and inline HTML in the Markdown source. Markdown and HTML share one DOM and CSS cascade, including HTML inside Markdown table cells. Theme items provide default CSS; author styles can override them. HTML scripts and behavior scripts are not executed.
-			Selection, copying, search, anchors, and link hit testing use the shared layout. The editor's Markdown preview enables this property. Linked stylesheets and style elements apply throughout the document; include local stylesheet files in exports when loading raw Markdown at runtime.
+			Selection, copying, search, anchors, and link hit testing use the shared layout. The editor's Markdown preview enables this property. Linked stylesheets and style elements apply throughout the document; include local stylesheet files in exports when loading raw Markdown at runtime. Raw HTML and generated Markdown share one HTML tree, so a container can span Markdown blocks separated by blank lines. Markdown syntax resumes after an HTML block ends; a blank line does not close an HTML element. Existing Markdown parsing inside inline HTML and table cells remains available as a Dockit extension.
 		</member>
 		<member name="stylesheet" type="CSSStyleSheet" setter="set_stylesheet" getter="get_stylesheet">
 			Optional author stylesheet applied after the styles in the Markdown document. Changing the resource refreshes the layout. Theme-generated CSS supplies defaults and can be overridden by this stylesheet.
@@ -497,6 +497,9 @@
 		</member>
 		<member name="shortcut_keys_enabled" type="bool" setter="set_shortcut_keys_enabled" getter="is_shortcut_keys_enabled" default="true">
 			If [code]true[/code], keyboard shortcuts (Ctrl+C, Ctrl+A) are handled by the control.
+		</member>
+		<member name="soft_break_mode" type="int" setter="set_soft_break_mode" getter="get_soft_break_mode" enum="MarkdownLabel.SoftBreakMode" default="0">
+			Controls Markdown soft line breaks. The default follows CommonMark and renders a single newline as collapsible whitespace; choose [constant SOFT_BREAK_LINE_BREAK] to render it as a visible line break. Two trailing spaces or a trailing backslash always produce a hard line break. This setting does not change raw HTML whitespace or code block indentation; use CSS [code]white-space[/code] and [code]tab-size[/code] for those.
 		</member>
 		<member name="streaming_enabled" type="bool" setter="set_streaming_enabled" getter="is_streaming_enabled" default="false">
 			If [code]true[/code], [method append_text] performs incremental re-parsing. Enable this for real-time text streaming scenarios.
@@ -532,6 +535,12 @@
 		</signal>
 	</signals>
 	<constants>
+		<constant name="SOFT_BREAK_SPACE" value="0" enum="SoftBreakMode">
+			Renders a Markdown soft line break as collapsible HTML whitespace, following CommonMark.
+		</constant>
+		<constant name="SOFT_BREAK_LINE_BREAK" value="1" enum="SoftBreakMode">
+			Renders a Markdown soft line break as an explicit HTML line break.
+		</constant>
 		<constant name="MENU_COPY" value="0" enum="MenuItems">
 			Context menu item ID for the Copy action.
 		</constant>

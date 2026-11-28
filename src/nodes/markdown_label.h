@@ -303,6 +303,11 @@ public:
 		MENU_MAX
 	};
 
+	enum SoftBreakMode {
+		SOFT_BREAK_SPACE,
+		SOFT_BREAK_LINE_BREAK,
+	};
+
 	enum Access {
 		ACCESS_RESOURCES,
 		ACCESS_USER_DATA,
@@ -331,6 +336,7 @@ private:
 	int32_t extra_font_size = 0;
 	bool parse_latex = false;
 	bool parse_html = false;
+	SoftBreakMode soft_break_mode = SOFT_BREAK_SPACE;
 	Ref<CSSStyleSheet> stylesheet;
 	bool parse_gfm = true;
 	bool parse_mermaid = false;
@@ -378,6 +384,8 @@ public:
 	void set_stylesheet(const Ref<CSSStyleSheet>& p_stylesheet); // 设置参与全文级联的作者样式表
 	Ref<CSSStyleSheet> get_stylesheet() const; // 获取作者样式表
 	void set_parse_latex(bool p_enabled);														// 设置是否解析 LaTeX 语法
+	void set_soft_break_mode(SoftBreakMode p_mode); // 设置 Markdown 软换行的显示方式
+	SoftBreakMode get_soft_break_mode() const; // 获取 Markdown 软换行的显示方式
 	void set_parse_html(bool p_enabled);														// 设置是否解析 HTML 语法
 	bool is_parsing_html() const;																// 返回是否解析 HTML
 	bool is_parsing_latex() const;																// 返回是否解析 LaTeX
@@ -482,3 +490,5 @@ public:
 VARIANT_ENUM_CAST(MarkdownLabel::MenuItems);
 VARIANT_ENUM_CAST(MarkdownLabel::Access);
 VARIANT_ENUM_CAST(MarkdownLabel::WordSelectionMode);
+
+VARIANT_ENUM_CAST(MarkdownLabel::SoftBreakMode);
