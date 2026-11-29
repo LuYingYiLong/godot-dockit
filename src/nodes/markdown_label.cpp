@@ -2205,6 +2205,8 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 
 	if (p_what == NOTIFICATION_DRAG_END) {
 		selection_drag_attempt = false;
+		pressed_html_layout.unref();
+		pressed_html_link = 0;
 	}
 
 	if (p_what == NOTIFICATION_INTERNAL_PROCESS) {
@@ -2841,12 +2843,6 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 						return;
 					}
 					pressed_html_link = pressed_html_layout->find_link_at(html_position).id;
-					if (label->is_html_interaction_enabled()) {
-						html_interaction.set_layout(pressed_html_layout);
-						html_interaction.press(dockit::pointer_input_from_mouse(*mouse_button.ptr(), html_position,
-							double_click ? 2 : 1));
-					if (html_interaction.has_focused_element() && !has_focus()) grab_focus();
-					}
 					over_selectable_text = pressed_html_layout->hit_test_selectable_text(html_position, &pressed_blank);
 					pressed_blank = pressed_blank && pressed_html_link == 0;
 				}
@@ -2856,7 +2852,8 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 					pressed_blank = content == ParagraphHit::OUTSIDE;
 				}
 				const bool selectable = label->is_selection_enabled() && over_selectable_text;
-				if (selectable && pressed_markdown && !double_click && label->is_drag_and_drop_selection_enabled() && is_position_inside_selection(press_position)) {
+				if (selectable && !double_click && label->is_drag_and_drop_selection_enabled() &&
+					is_position_inside_selection(press_position)) {
 					selection_drag_attempt = true;
 					pressed_markdown = false;
 					if (!has_focus()) {
@@ -2864,6 +2861,12 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 					}
 					accept_event();
 					return;
+				}
+				if (pressed_html_layout.is_valid() && label->is_html_interaction_enabled()) {
+					html_interaction.set_layout(pressed_html_layout);
+					html_interaction.press(dockit::pointer_input_from_mouse(*mouse_button.ptr(), html_position,
+						double_click ? 2 : 1));
+					if (html_interaction.has_focused_element() && !has_focus()) grab_focus();
 				}
 				if (selectable) {
 					selection_origin = selection_point_at(press_position);
@@ -2904,7 +2907,7 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 			}
 
 			const Vector2 up_position = mouse_button->get_position();
-			const bool clicked = !selection_dragged && !mouse_button->is_canceled() &&
+			const bool clicked = !selection_drag_attempt && !selection_dragged && !mouse_button->is_canceled() &&
 				up_position.distance_squared_to(press_position) <= DRAG_DEADZONE_SQUARED && get_html_visible_rect().has_point(up_position);
 			const bool blank_clicked = std::exchange(pressed_blank, false) && clicked;
 			if (blank_clicked) clear_selection();
@@ -2931,6 +2934,10 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 					const HTMLLayout::LinkHit hit = html == pressed_html_layout
 						? html->find_link_at(html_position) : HTMLLayout::LinkHit{};
 					if (pressed_html_link != 0 && pressed_html_link == hit.id) link_uri = hit.uri;
+				}
+				if (selection_drag_attempt) {
+					selection_drag_attempt = false;
+					if (is_position_inside_selection(up_position)) clear_selection();
 				}
 				pressed_html_link = 0;
 				pressed_html_layout.unref();

@@ -116,6 +116,40 @@ func _click_at(p_position: Vector2) -> void:
 	await _settle()
 
 
+func _try_drag_selected_text(p_label: MarkdownLabel, p_enabled: bool) -> Dictionary:
+	p_label.drag_and_drop_selection_enabled = p_enabled
+	p_label.text = "Selected Markdown text for dragging"
+	await _settle()
+	p_label.select_all()
+	var paragraph: HTMLElement = p_label.get_html_layout().get_body().query_selector("p")
+	var canvas: Control = p_label.get_node("_MarkdownScroll/_MarkdownMargin/_MarkdownCanvas") as Control
+	var start_position: Vector2 = canvas.get_global_transform_with_canvas() * paragraph.get_bounding_rect().get_center()
+	var down: InputEventMouseButton = InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = start_position
+	down.global_position = start_position
+	get_root().push_input(down, true)
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.position = start_position + Vector2(48.0, 0.0)
+	motion.global_position = motion.position
+	motion.relative = Vector2(48.0, 0.0)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	get_root().push_input(motion, true)
+	await process_frame
+	var result: Dictionary = {
+		"dragging": get_root().gui_is_dragging(),
+		"data": get_root().gui_get_drag_data(),
+	}
+	var up: InputEventMouseButton = InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.position = motion.position
+	up.global_position = motion.position
+	get_root().push_input(up, true)
+	await _settle()
+	return result
+
+
 func _settle() -> void:
 	await process_frame
 	await process_frame
@@ -163,6 +197,14 @@ func _run() -> void:
 	_check(body.get_children().size() == 2, "Issue #5: outside paragraph was assigned to the div")
 	_check(label.get_rendered_html().contains("Outside <strong>Markdown</strong>"), "Markdown after a closed HTML container was lost")
 	await _compare(label, issue_source, "Issue #5")
+	var drag_label: MarkdownLabel = _label("Drag selected text")
+	var drag_result: Dictionary = await _try_drag_selected_text(drag_label, true)
+	_check(drag_result.dragging and drag_result.data == "Selected Markdown text for dragging",
+		"drag_and_drop_selection_enabled did not provide the selected text as drag data")
+	var disabled_drag_result: Dictionary = await _try_drag_selected_text(drag_label, false)
+	_check(not disabled_drag_result.dragging and disabled_drag_result.data == null,
+		"Disabling drag_and_drop_selection_enabled still started a drag")
+	drag_label.queue_free()
 	var updated: String = issue_source.replace("Content Line 3", "Updated third line")
 	label.text = updated
 	await _settle()
