@@ -116,6 +116,7 @@ void initialize_dockit_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(HTMLKeyboardEvent);
 		GDREGISTER_CLASS(HTMLFocusEvent);
 		GDREGISTER_CLASS(HTMLSubmitEvent);
+		GDREGISTER_CLASS(HTMLFormDataEvent);
 		GDREGISTER_CLASS(HTMLInputEvent);
 		GDREGISTER_CLASS(HTMLCompositionEvent);
 		GDREGISTER_CLASS(HTMLDataTransfer);

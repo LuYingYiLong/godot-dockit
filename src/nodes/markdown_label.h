@@ -170,6 +170,7 @@ private:
 	std::optional<HTMLScrollbarGesture> html_scrollbar_drag;
 	godot::Ref<HTMLLayout> hovered_html_scrollbar_layout;
 	godot::Ref<HTMLLayout> touch_layout;
+	Vector2 touch_layout_origin;
 	int touch_pointer_id = -1;
 	void update_html_scrollbar_hover(const godot::Ref<HTMLLayout>& p_layout, const godot::Vector2& p_point = {});
 	Ref<HTMLLayout> pressed_html_layout;

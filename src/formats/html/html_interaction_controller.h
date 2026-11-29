@@ -106,7 +106,6 @@ namespace dockit {
 		struct DialogFocusState {
 			godot::Ref<HTMLDialogElement> dialog;
 			godot::Ref<HTMLElement> previous;
-			bool modal = false;
 		};
 		std::vector<DialogFocusState> dialog_focus;
 		bool activate_click(
@@ -116,13 +115,13 @@ namespace dockit {
 			uintptr_t p_expected_link = 0
 		);
 		bool set_focused_element(const godot::Ref<HTMLElement>& p_element, bool p_keyboard);
-	bool activate_form_button(const godot::Ref<HTMLElement>& p_button);
-	bool submit_form(const godot::Ref<HTMLFormElement>& p_form, const godot::Ref<HTMLElement>& p_submitter);
+		bool activate_form_button(const godot::Ref<HTMLElement>& p_button);
+		bool submit_form(const godot::Ref<HTMLFormElement>& p_form, const godot::Ref<HTMLElement>& p_submitter);
 
 	public:
 		void set_focus_hooks(FocusHooks p_hooks);
 		void set_host(std::shared_ptr<HTMLInteractionHost> p_host);
-		void remember_dialog_focus(const godot::Ref<HTMLDialogElement>& p_dialog, bool p_modal);
+		void remember_dialog_focus(const godot::Ref<HTMLDialogElement>& p_dialog);
 		void dialog_opened();
 		void dialog_closed(const godot::Ref<HTMLDialogElement>& p_dialog);
 		bool handle_dialog_escape(const godot::InputEventKey& p_event);

@@ -8,6 +8,7 @@
 #include "formats/html/elements/html_input_element.h"
 #include "formats/html/elements/html_input_node.h"
 #include "formats/html/events/html_event.h"
+#include "formats/html/html_form_actions.h"
 #include "formats/html/html_layout.h"
 
 #include <godot_cpp/classes/input.hpp>
@@ -21,6 +22,8 @@ using namespace godot;
 
 namespace dockit {
 	namespace {
+		constexpr int POINTER_KIND_TOUCH = 1;
+
 		int touch_pointer_id(int p_device, int p_index) {
 			const uint32_t device = static_cast<uint32_t>(p_device) & 0x7fff;
 			const uint32_t index = static_cast<uint32_t>(p_index) & 0xff;
@@ -70,7 +73,7 @@ namespace dockit {
 		result.buttons = p_event.is_pressed() ? 1 : 0;
 		result.detail = p_event.is_double_tap() ? 2 : 1;
 		result.pointer_id = touch_pointer_id(p_event.get_device(), p_event.get_index());
-		result.pointer_kind = 1;
+		result.pointer_kind = POINTER_KIND_TOUCH;
 		result.primary = p_event.get_index() == 0;
 		return result;
 	}
@@ -81,7 +84,7 @@ namespace dockit {
 		result.button = -1;
 		result.buttons = 1;
 		result.pointer_id = touch_pointer_id(p_event.get_device(), p_event.get_index());
-		result.pointer_kind = 1;
+		result.pointer_kind = POINTER_KIND_TOUCH;
 		result.primary = p_event.get_index() == 0;
 		return result;
 	}
@@ -94,13 +97,13 @@ namespace dockit {
 			p_type == StringName("pointermove") || p_type == StringName("pointerover") || p_type == StringName("pointerout") ||
 			p_type == StringName("pointerenter") || p_type == StringName("pointerleave") || p_type == StringName("pointercancel");
 		if (p_type == StringName("pointerdown")) dom.begin_pointer(p_input.pointer_id);
-		if (p_target.is_null() || !p_target->is_valid()) {
-			if (p_type == StringName("pointerup") || p_type == StringName("pointercancel")) dom.end_pointer(p_input.pointer_id);
-			return true;
-		}
 		Ref<HTMLElement> dispatch_target = p_target;
 		if (pointer && p_type != StringName("pointerdown")) {
 			if (const Ref<HTMLElement> captured = dom.get_pointer_capture(p_input.pointer_id); captured.is_valid()) dispatch_target = captured;
+		}
+		if (dispatch_target.is_null() || !dispatch_target->is_valid()) {
+			if (p_type == StringName("pointerup") || p_type == StringName("pointercancel")) dom.end_pointer(p_input.pointer_id);
+			return true;
 		}
 		Ref<HTMLMouseEvent> event;
 		Ref<HTMLPointerEvent> pointer_event;
@@ -126,7 +129,7 @@ namespace dockit {
 		event->set_meta_pressed(p_input.meta);
 		if (pointer_event.is_valid()) {
 			pointer_event->set_pointer_id(p_input.pointer_id);
-			pointer_event->set_pointer_type(p_input.pointer_kind == 1 ? StringName("touch") :
+			pointer_event->set_pointer_type(p_input.pointer_kind == POINTER_KIND_TOUCH ? StringName("touch") :
 				p_input.pointer_kind == 2 ? StringName("pen") : StringName("mouse"));
 			pointer_event->set_is_primary(p_input.primary);
 		}
@@ -233,15 +236,12 @@ namespace dockit {
 		if (layout.is_valid()) layout->set_interaction_host(host);
 	}
 
-	void HTMLInteractionController::remember_dialog_focus(const Ref<HTMLDialogElement>& p_dialog, bool p_modal) {
+	void HTMLInteractionController::remember_dialog_focus(const Ref<HTMLDialogElement>& p_dialog) {
 		if (p_dialog.is_null()) return;
 		const auto entry = std::find_if(dialog_focus.begin(), dialog_focus.end(),
 			[&](const DialogFocusState& p_state) { return p_state.dialog == p_dialog; });
-		if (entry != dialog_focus.end()) {
-			entry->modal = p_modal;
-			return;
-		}
-		dialog_focus.push_back({ p_dialog, focused_element, p_modal });
+		if (entry != dialog_focus.end()) return;
+		dialog_focus.push_back({ p_dialog, focused_element });
 	}
 
 	void HTMLInteractionController::dialog_opened() {
@@ -485,61 +485,13 @@ namespace dockit {
 	}
 
 	bool HTMLInteractionController::submit_form(const Ref<HTMLFormElement>& p_form, const Ref<HTMLElement>& p_submitter) {
-		if (layout.is_null() || p_form.is_null() || p_submitter.is_null() ||
-			!layout->is_element_connected(p_form) || !layout->is_element_connected(p_submitter)) return false;
-		const auto form = p_form->lock_element();
-		const auto submitter = p_submitter->lock_element();
-		if (!form || !submitter || forms::button_action(*submitter) != forms::ButtonAction::SUBMIT ||
-			forms::owner(*submitter) != form || forms::is_disabled(*submitter)) return false;
-		if (!p_form->has_attribute("novalidate") && !p_submitter->has_attribute("formnovalidate")) {
-			const auto invalid_controls = forms::invalid_controls(*form);
-			Ref<HTMLElement> first_invalid;
-			for (const auto& control : invalid_controls) {
-				const Ref<HTMLElement> element = layout->get_dom().make_element(control);
-				if (!first_invalid.is_valid()) first_invalid = element;
-				Ref<HTMLEvent> invalid;
-				invalid.instantiate();
-				invalid->set_type(StringName("invalid"));
-				invalid->set_bubbles(false);
-				invalid->set_cancelable(true);
-				invalid->set_composed(true);
-				invalid->mark_trusted();
-				layout->get_dom().dispatch_event(element, invalid);
-			}
-			if (first_invalid.is_valid()) {
-				if (layout->is_element_connected(first_invalid)) focus(first_invalid, true);
-				return true;
-			}
+		if (layout.is_null() || p_form.is_null() || p_submitter.is_null() || !layout->is_element_connected(p_submitter)) return false;
+		const HTMLFormActions::SubmitResult result = HTMLFormActions::submit(*layout.ptr(), p_form, p_submitter);
+		if (result.status == HTMLFormActions::SubmitStatus::REJECTED) return false;
+		if (result.status == HTMLFormActions::SubmitStatus::INVALID &&
+			result.first_invalid.is_valid() && layout->is_element_connected(result.first_invalid)) {
+			focus(result.first_invalid, true);
 		}
-		Ref<HTMLSubmitEvent> submit;
-		submit.instantiate();
-		submit->set_type(StringName("submit"));
-		submit->set_bubbles(true);
-		submit->set_cancelable(true);
-		submit->set_composed(true);
-		submit->mark_trusted();
-		submit->set_submitter(p_submitter);
-		layout->get_dom().dispatch_event(p_form, submit);
-		if (submit->is_default_prevented() || !layout->is_element_connected(p_form)) return true;
-
-		String method = p_submitter->get_attribute("formmethod");
-		if (method.is_empty()) method = p_form->get_attribute("method");
-		if (method.to_lower() == "dialog") {
-			for (auto ancestor = form->parent(); ancestor; ancestor = ancestor->parent()) {
-				if (ancestor->tag() != litehtml::_id("dialog")) continue;
-				const Ref<HTMLDialogElement> dialog = layout->get_dom().make_element(ancestor);
-				if (dialog.is_valid()) dialog->close(p_submitter->get_attribute("value"));
-				break;
-			}
-		}
-		Ref<HTMLEvent> formdata;
-		formdata.instantiate();
-		formdata->set_type(StringName("formdata"));
-		formdata->set_bubbles(false);
-		formdata->set_cancelable(false);
-		formdata->set_composed(false);
-		formdata->mark_trusted();
-		layout->get_dom().dispatch_event(p_form, formdata);
 		return true;
 	}
 
@@ -554,10 +506,9 @@ namespace dockit {
 		else if (const Ref<HTMLInputElement> input = p_button; input.is_valid()) form = input->get_form();
 		if (form.is_null()) return true;
 		if (action == forms::ButtonAction::RESET) {
-			Ref<HTMLEvent> reset = make_dom_event(StringName("reset"), true, true);
-			layout->get_dom().dispatch_event(form, reset);
-			if (!reset->is_default_prevented()) form->reset();
-			return true;
+			bool prevented = false;
+			const Error error = HTMLFormActions::reset(*layout.ptr(), form, prevented);
+			return prevented || error == OK;
 		}
 		return submit_form(form, p_button);
 	}
@@ -571,7 +522,7 @@ namespace dockit {
 		pressed_element = layout->get_element_at(p_input.position);
 		pressed_button = layout->get_button_ancestor(pressed_element);
 		pressed_link = layout->find_link_at(p_input.position).id;
-		if (p_input.button == MOUSE_BUTTON_LEFT)
+		if (p_input.pointer_kind == POINTER_KIND_TOUCH || p_input.button == MOUSE_BUTTON_LEFT)
 			set_focused_element(layout->is_focusable(pressed_element) ? pressed_element : Ref<HTMLElement>(), false);
 		pointer_active = true;
 		mouse_suppressed = !dispatch_html_pointer_event(*layout.ptr(), StringName("pointerdown"), pressed_element, p_input, true);
@@ -657,8 +608,8 @@ namespace dockit {
 			}
 			else {
 				r_result.activation_target = button;
-				if (host && host->activate_control) {
-					r_result.host_default_action = host->activate_control(*layout.ptr(), button, p_input.position);
+				if (host && host->controls && host->controls->activate_control) {
+					r_result.host_default_action = host->controls->activate_control(*layout.ptr(), button, p_input.position);
 				} else {
 					r_result.host_default_action = activate_form_button(button);
 				}
@@ -709,8 +660,8 @@ namespace dockit {
 			}
 		}
 		if (control_target.is_valid()) {
-			if (host && host->activate_control) {
-				r_result.host_default_action = host->activate_control(*layout.ptr(), control_target, p_input.position);
+			if (host && host->controls && host->controls->activate_control) {
+				r_result.host_default_action = host->controls->activate_control(*layout.ptr(), control_target, p_input.position);
 			} else if (control_target->get_tag_name() == "select") {
 				r_result.host_default_action = focus(control_target, false);
 			} else if (const Ref<HTMLInputElement> picker = control_target; picker.is_valid()) {
@@ -749,7 +700,8 @@ namespace dockit {
 		result.handled = true;
 		dispatch_html_pointer_event(*layout.ptr(), StringName("pointerup"), target.is_valid() ? target : pressed_element, p_input, false);
 		if (!mouse_suppressed) dispatch_html_pointer_event(*layout.ptr(), StringName("mouseup"), target, p_input, false);
-		result.clicked = p_input.button == MOUSE_BUTTON_LEFT && p_click_allowed && !mouse_suppressed &&
+		result.clicked = (p_input.pointer_kind == POINTER_KIND_TOUCH || p_input.button == MOUSE_BUTTON_LEFT) &&
+			p_click_allowed && !mouse_suppressed &&
 			p_input.position.distance_squared_to(pressed_position) <= 16.0f &&
 			(target == pressed_element || (button.is_valid() && button == pressed_button));
 		if (result.clicked) activate_click(target, p_input, result);

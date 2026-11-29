@@ -7289,6 +7289,18 @@ msgid ""
 "reset."
 msgstr "触发提交的按钮；脚本提交或重置时为 [code]null[/code]。"
 
+#. doc_classes/HTMLFormDataEvent.xml
+msgid "A form event that exposes the entries collected for submission."
+msgstr "提供本次表单提交数据项的表单事件。"
+
+#. doc_classes/HTMLFormDataEvent.xml
+msgid "The [code]formdata[/code] event is dispatched after a form passes validation and its successful controls are collected. Its [member form_data] can be edited by listeners; the resulting entries are reported through [signal HTMLLabel.form_submitted]."
+msgstr "表单通过验证并收集成功控件的数据后会派发 [code]formdata[/code] 事件。监听器可以修改其 [member form_data]，修改后的数据会通过 [signal HTMLLabel.form_submitted] 报告。"
+
+#. doc_classes/HTMLFormDataEvent.xml
+msgid "The ordered submission entries. Each dictionary contains [code]name[/code] and [code]value[/code]."
+msgstr "按顺序排列的提交数据项。每个字典包含 [code]name[/code] 和 [code]value[/code]。"
+
 #. doc_classes/HTMLButtonElement.xml
 msgid "The button's source [code]name[/code] attribute."
 msgstr "按钮的源 [code]name[/code] 属性。"

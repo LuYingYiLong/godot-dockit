@@ -6,8 +6,10 @@ var _touch_down_events: int
 var _touch_up_events: int
 var _touch_pointer_type: StringName
 var _invalid_events: int
+var _invalid_was_cancelable: bool
 var _submit_events: int
 var _formdata_events: int
+var _formdata_entries: Array[Dictionary]
 var _reset_events: int
 
 
@@ -35,16 +37,18 @@ func _on_touch_up(event: HTMLPointerEvent) -> void:
 	_touch_pointer_type = event.pointer_type
 
 
-func _on_invalid(_event: HTMLEvent) -> void:
+func _on_invalid(p_event: HTMLEvent) -> void:
 	_invalid_events += 1
+	_invalid_was_cancelable = p_event.cancelable
 
 
 func _on_submit(_event: HTMLEvent) -> void:
 	_submit_events += 1
 
 
-func _on_formdata(_event: HTMLEvent) -> void:
+func _on_formdata(p_event: HTMLFormDataEvent) -> void:
 	_formdata_events += 1
+	_formdata_entries = p_event.form_data
 
 
 func _on_reset(_event: HTMLEvent) -> void:
@@ -216,6 +220,8 @@ Footnote reference [1]_.
 	var touch_target: HTMLElement = body.query_selector("#rst-touch-target")
 	touch_target.add_event_listener("pointerdown", _on_touch_down)
 	touch_target.add_event_listener("pointerup", _on_touch_up)
+	var touch_clicks: Array[int] = [0,]
+	touch_target.add_event_listener("click", func(_event: HTMLEvent) -> void: touch_clicks[0] += 1)
 	var touch_position: Vector2 = document_canvas.get_global_transform_with_canvas() * touch_target.get_bounding_rect().get_center()
 	var screen_down: InputEventScreenTouch = InputEventScreenTouch.new()
 	screen_down.index = 0
@@ -227,7 +233,8 @@ Footnote reference [1]_.
 	get_root().push_input(screen_down, true)
 	get_root().push_input(screen_up, true)
 	await _settle()
-	_check(_touch_down_events == 1 and _touch_up_events == 1, "RST host did not route touch as pointer events")
+	_check(_touch_down_events == 1 and _touch_up_events == 1 and touch_clicks[0] == 1 and
+		touch_target.matches(":focus"), "RST host did not focus and activate the touch target")
 	_check(_touch_pointer_type == &"touch", "RST touch pointer events did not report the touch pointer type")
 	_check(body.set_inner_html("<form><input id='rst-required' name='value' required><button id='rst-submit'>Submit</button><button id='rst-reset' type='reset'>Reset</button></form>") == OK,
 		"RST form interaction DOM update failed")
@@ -256,12 +263,21 @@ Footnote reference [1]_.
 	await _settle()
 	_check(rst_click_events[0] == 1, "RST click event was not dispatched to the submitter")
 	_check(_invalid_events == 1 and _submit_events == 0, "RST host did not run form validation before submit")
+	_check(not _invalid_was_cancelable, "RST invalid event was incorrectly cancelable")
 	_check(rst_required.matches(":focus"), "RST host did not focus the first invalid form control")
 	rst_required.value = "valid"
+	rst_form.add_event_listener("submit", _prevent_default)
 	get_root().push_input(form_down, true)
 	get_root().push_input(form_up, true)
 	await _settle()
-	_check(_submit_events == 1 and _formdata_events == 1, "RST host did not complete the form submit event sequence")
+	_check(_submit_events == 1 and _formdata_events == 0, "Canceled RST submit did not stop before formdata")
+	rst_form.remove_event_listener("submit", _prevent_default)
+	get_root().push_input(form_down, true)
+	get_root().push_input(form_up, true)
+	await _settle()
+	_check(_submit_events == 2 and _formdata_events == 1, "RST host did not complete the form submit event sequence")
+	_check(_formdata_entries.size() == 1 and _formdata_entries[0].name == "value" and
+		_formdata_entries[0].value == "valid", "RST formdata event did not expose collected entries")
 	rst_required.value = "changed"
 	var reset_point: Vector2 = document_canvas.get_global_transform_with_canvas() * rst_reset.get_bounding_rect().get_center()
 	form_down.position = reset_point
@@ -270,6 +286,13 @@ Footnote reference [1]_.
 	get_root().push_input(form_up, true)
 	await _settle()
 	_check(_reset_events == 1 and rst_required.value.is_empty(), "RST host did not dispatch reset and restore form defaults")
+	rst_required.value = "keep"
+	rst_form.add_event_listener("reset", _prevent_default)
+	get_root().push_input(form_down, true)
+	get_root().push_input(form_up, true)
+	await _settle()
+	_check(_reset_events == 2 and rst_required.value == "keep", "Canceled RST reset changed its form controls")
+	rst_form.remove_event_listener("reset", _prevent_default)
 	label.rst_text = "Stable heading\n==============\n\nFirst paragraph"
 	await _settle()
 	var stable_heading: HTMLElement = label.get_html_layout().get_body().query_selector("h1")

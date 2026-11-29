@@ -8,11 +8,19 @@ var _keydown_events: int
 var _click_events: int
 var _touch_down_events: int
 var _touch_up_events: int
+var _touch_cancel_events: int
 var _touch_pointer_type: StringName
+var _touch_capture_target: HTMLElement
+var _touch_capture_start: Vector2
+var _touch_capture_moves: Array[Vector2]
+var _submitted_entries: Array[Dictionary]
+var _formdata_entries: Array[Dictionary]
+var _formdata_initial_value: Variant
 var _form_submit_events: int
 var _submit_dom_events: int
 var _formdata_events: int
 var _invalid_events: int
+var _invalid_was_cancelable: bool
 
 
 func _initialize() -> void:
@@ -56,20 +64,43 @@ func _on_touch_up(event: HTMLPointerEvent) -> void:
 	_touch_pointer_type = event.pointer_type
 
 
-func _on_form_submitted(_form: HTMLFormElement, _entries: Array[Dictionary], _submitter: HTMLElement) -> void:
+func _on_touch_cancel(_event: HTMLPointerEvent) -> void:
+	_touch_cancel_events += 1
+
+
+func _capture_touch(event: HTMLPointerEvent) -> void:
+	_touch_capture_start = event.position
+	_touch_capture_target.set_pointer_capture(event.pointer_id)
+
+
+func _record_touch_move(event: HTMLPointerEvent) -> void:
+	_touch_capture_moves.append(event.position)
+
+
+func _on_form_submitted(_form: HTMLFormElement, p_entries: Array[Dictionary], _submitter: HTMLElement) -> void:
 	_form_submit_events += 1
+	_submitted_entries = p_entries
 
 
 func _on_submit_event(_event: HTMLEvent) -> void:
 	_submit_dom_events += 1
 
 
-func _on_formdata_event(_event: HTMLEvent) -> void:
+func _on_formdata_event(p_event: HTMLFormDataEvent) -> void:
 	_formdata_events += 1
+	_formdata_entries = p_event.form_data
+	if not p_event.form_data.is_empty():
+		var entries: Array[Dictionary] = p_event.form_data
+		_formdata_initial_value = entries[0]["value"]
+		var entry: Dictionary = entries[0]
+		entry["value"] = "changed by formdata"
+		entries[0] = entry
+		p_event.form_data = entries
 
 
-func _on_invalid_event(_event: HTMLEvent) -> void:
+func _on_invalid_event(p_event: HTMLEvent) -> void:
 	_invalid_events += 1
+	_invalid_was_cancelable = p_event.cancelable
 
 
 func _click_at(p_position: Vector2) -> void:
@@ -260,17 +291,24 @@ func _run() -> void:
 	var submit_position: Vector2 = form_canvas.get_global_transform_with_canvas() * submit_button.get_bounding_rect().get_center()
 	await _click_at(submit_position)
 	_check(_invalid_events == 1 and _submit_dom_events == 0, "Shared host did not validate required fields before submit")
+	_check(not _invalid_was_cancelable, "invalid event was incorrectly cancelable")
 	_check(required_field.matches(":focus"), "Shared host did not focus the first invalid form control")
 	required_field.value = "valid"
 	await _click_at(submit_position)
 	_check(_submit_dom_events == 1 and _formdata_events == 1, "Shared host did not complete the form submit event sequence")
+	_check(_formdata_entries.size() == 1 and _formdata_entries[0].name == "field" and
+		_formdata_initial_value == "valid" and _formdata_entries[0].value == "changed by formdata",
+		"formdata event did not expose editable collected entries")
 	label.text = "<button id='touch-target'>Touch</button>"
 	await _settle()
 	var touch_target: HTMLElement = label.get_html_layout().get_body().query_selector("#touch-target")
 	touch_target.add_event_listener("pointerdown", _on_touch_down)
 	touch_target.add_event_listener("pointerup", _on_touch_up)
+	touch_target.add_event_listener("pointercancel", _on_touch_cancel)
+	touch_target.add_event_listener("click", _on_click)
 	var touch_canvas: Control = label.get_node("_MarkdownScroll/_MarkdownMargin/_MarkdownCanvas") as Control
 	var touch_position: Vector2 = touch_canvas.get_global_transform_with_canvas() * touch_target.get_bounding_rect().get_center()
+	var touch_clicks_before: int = _click_events
 	var screen_down: InputEventScreenTouch = InputEventScreenTouch.new()
 	screen_down.index = 0
 	screen_down.position = touch_position
@@ -283,6 +321,34 @@ func _run() -> void:
 	await _settle()
 	_check(_touch_down_events == 1 and _touch_up_events == 1, "Markdown host did not route touch as pointer events")
 	_check(_touch_pointer_type == &"touch", "Touch pointer events did not report the touch pointer type")
+	_check(_click_events == touch_clicks_before + 1 and touch_target.matches(":focus"),
+		"Touch activation did not focus and click the primary target")
+	screen_down.position = touch_position
+	get_root().push_input(screen_down, true)
+	screen_up.position = touch_position
+	screen_up.canceled = true
+	get_root().push_input(screen_up, true)
+	await _settle()
+	_check(_touch_cancel_events == 1 and _click_events == touch_clicks_before + 1,
+		"Canceled touch incorrectly activated its target")
+	touch_target.add_event_listener("pointerdown", _capture_touch)
+	touch_target.add_event_listener("pointermove", _record_touch_move)
+	_touch_capture_target = touch_target
+	_touch_capture_moves.clear()
+	screen_up.canceled = false
+	get_root().push_input(screen_down, true)
+	var touch_delta: Vector2 = Vector2(80.0, 45.0)
+	var screen_drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	screen_drag.index = 0
+	screen_drag.position = touch_position + touch_delta
+	screen_drag.relative = touch_delta
+	get_root().push_input(screen_drag, true)
+	screen_up.position = touch_position + touch_delta
+	get_root().push_input(screen_up, true)
+	await _settle()
+	_check(not _touch_capture_moves.is_empty() and
+		_touch_capture_moves.back().is_equal_approx(_touch_capture_start + touch_delta),
+		"Captured Markdown touch movement used coordinates from a different layout space")
 	var native_html_label: HTMLLabel = HTMLLabel.new()
 	native_html_label.size = Vector2(400.0, 300.0)
 	get_root().add_child(native_html_label)
@@ -320,6 +386,8 @@ func _run() -> void:
 	native_html_label.form_submitted.connect(_on_form_submitted)
 	native_html_label.text = "<form><input name='value' value='ok'><button id='submit-form' type='submit'>Submit</button></form>"
 	await _settle()
+	var native_form: HTMLFormElement = native_html_label.query_selector("form") as HTMLFormElement
+	native_form.add_event_listener("formdata", _on_formdata_event)
 	var native_submit_button: HTMLElement = native_html_label.query_selector("#submit-form")
 	var submit_point: Vector2 = native_canvas.get_global_transform_with_canvas() * native_submit_button.get_bounding_rect().get_center()
 	var submit_down: InputEventMouseButton = InputEventMouseButton.new()
@@ -332,7 +400,8 @@ func _run() -> void:
 	get_root().push_input(submit_down, true)
 	get_root().push_input(submit_up, true)
 	await _settle()
-	_check(_form_submit_events == 1, "Shared control activation submitted the form more than once or not at all")
+	_check(_form_submit_events == 1 and _formdata_events == 2 and _submitted_entries[0].value == "changed by formdata",
+		"HTMLLabel did not preserve formdata event edits in its submission signal")
 	native_html_label.queue_free()
 	label.text = "<input id=\"shared-checkbox\" type=\"checkbox\">"
 	await _settle()

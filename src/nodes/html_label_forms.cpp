@@ -6,6 +6,7 @@
 #include "formats/html/elements/html_details_element.h"
 #include "formats/html/elements/html_details_node.h"
 #include "formats/html/elements/html_select_node.h"
+#include "formats/html/html_form_actions.h"
 #include "formats/html/paint/html_paint_recorder.h"
 
 #include <godot_cpp/classes/input_event_key.hpp>
@@ -28,50 +29,25 @@ Error HTMLLabel::submit_form(const Ref<HTMLFormElement>& p_form, const Ref<HTMLE
 Error HTMLLabel::submit_form_at(const Ref<HTMLFormElement>& p_form, const Ref<HTMLElement>& p_submitter,
 	const Vector2i& p_image_coordinates) {
 	if (source_dirty || !layout->is_element_connected(p_form)) return ERR_INVALID_PARAMETER;
-	const auto form = p_form->lock_element();
-	const auto submitter = p_form->lock_related_element(p_submitter);
-	if (p_submitter.is_valid() && (!submitter || forms::button_action(*submitter) != forms::ButtonAction::SUBMIT ||
-		forms::owner(*submitter) != form || forms::is_disabled(*submitter))) return ERR_INVALID_PARAMETER;
-	if (!form->get_attr("novalidate") && !(submitter && submitter->get_attr("formnovalidate"))) {
-		const auto invalid_controls = forms::invalid_controls(*form);
-		if (!invalid_controls.empty()) {
-			Ref<HTMLElement> first_invalid;
-			for (const auto& invalid : invalid_controls) {
-				const Ref<HTMLElement> control = layout->get_dom().make_element(invalid);
-				if (!first_invalid.is_valid()) first_invalid = control;
-				Ref<HTMLEvent> event = dockit::make_dom_event(StringName("invalid"), false, true);
-				layout->get_dom().dispatch_event(control, event);
+	const dockit::HTMLFormActions::SubmitResult result = dockit::HTMLFormActions::submit(
+		*layout.ptr(), p_form, p_submitter, p_image_coordinates);
+	if (result.status == dockit::HTMLFormActions::SubmitStatus::REJECTED) return ERR_INVALID_PARAMETER;
+	if (result.status == dockit::HTMLFormActions::SubmitStatus::INVALID) {
+		const ObjectID id(get_instance_id());
+		if (result.first_invalid.is_valid() && layout->is_element_connected(result.first_invalid))
+			focus_element(result.first_invalid);
+		if (auto* label = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(id))) {
+			if (label->layout->is_element_connected(p_form) && label->layout->is_element_connected(result.first_invalid)) {
+				label->emit_signal("form_validation_failed", p_form, result.first_invalid);
 			}
-			const ObjectID id(get_instance_id());
-			focus_element(first_invalid);
-			if (auto* label = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(id))) {
-				if (label->layout->is_element_connected(p_form) && label->layout->is_element_connected(first_invalid)) {
-					label->emit_signal("form_validation_failed", p_form, first_invalid);
-				}
-			}
-			return ERR_INVALID_DATA;
 		}
+		return ERR_INVALID_DATA;
 	}
-	// 校验通过后才派发可取消的 submit；被取消时提交中止，但不视为错误。
-	if (dispatch_form_event(StringName("submit"), p_form, p_submitter)) return OK;
-	const auto entries = p_form->collect_form_data(p_submitter, p_image_coordinates);
+	if (result.status == dockit::HTMLFormActions::SubmitStatus::CANCELED) return OK;
+	if (result.error != OK) return result.error;
 	const ObjectID id(get_instance_id());
-	const char* method = submitter ? submitter->get_attr("formmethod") : nullptr;
-	if (!method) method = form->get_attr("method", "");
-	if (litehtml::lowcase(method) == "dialog") {
-		for (auto ancestor = form->parent(); ancestor; ancestor = ancestor->parent()) {
-			if (ancestor->tag() != litehtml::_id("dialog")) continue;
-			const Ref<HTMLDialogElement> dialog = layout->get_dom().make_element(ancestor);
-			if (dialog.is_valid()) {
-				const char* value = submitter ? submitter->get_attr("value") : nullptr;
-				const Error error = dialog->close(value ? Variant(String::utf8(value)) : Variant());
-				if (error != OK) return error;
-			}
-			break;
-		}
-	}
 	if (auto* label = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(id))) {
-		label->emit_signal("form_submitted", p_form, entries, p_submitter);
+		label->emit_signal("form_submitted", p_form, result.form_data, p_submitter);
 	}
 	return OK;
 }
@@ -136,9 +112,9 @@ bool HTMLLabel::activate_form_control(const Ref<HTMLElement>& p_element, const V
 	if (action == forms::ButtonAction::SUBMIT) {
 		submit_form_at(form, p_element, p_image_coordinates);
 	} else if (form.is_valid()) {
-		// reset 只对重置按钮激活可取消；程序化 reset() 不派发。
-		if (dispatch_form_event(StringName("reset"), form, Ref<HTMLElement>())) return true;
-		if (form->reset() == OK) emit_signal("form_reset", form);
+		bool prevented = false;
+		const Error error = dockit::HTMLFormActions::reset(*layout.ptr(), form, prevented);
+		if (!prevented && error == OK) emit_signal("form_reset", form);
 	}
 	return true;
 }

@@ -3,6 +3,7 @@
 
 #include "formats/html/markup/html_markup.h"
 #include "formats/html/resources/html_resource_paths.h"
+#include "formats/html/html_dialog_host_helper.h"
 #include "formats/html/elements/html_element.h"
 #include "formats/html/layout/html_geometry.h"
 #include "formats/html/paint/html_paint_run.h"
@@ -1230,21 +1231,10 @@ void MarkdownLabelCanvas::_bind_methods() {
 void MarkdownLabelCanvas::set_label(MarkdownLabel* p_label) {
 	label = p_label;
 	auto host = std::make_shared<dockit::HTMLInteractionHost>();
-	host->remember_dialog_focus = [this](HTMLLayout&, const Ref<HTMLDialogElement>& p_dialog, bool p_modal) {
-		html_interaction.remember_dialog_focus(p_dialog, p_modal);
-	};
-	host->dialog_opened = [this](HTMLLayout&) {
-		set_focus_mode(Control::FOCUS_ALL);
-		grab_focus();
-		callable_mp(this, &MarkdownLabelCanvas::focus_modal_dialog).call_deferred();
-	};
-	host->dialog_closed = [this](HTMLLayout&, const Ref<HTMLDialogElement>& p_dialog, const String&) {
-		html_interaction.dialog_closed(p_dialog);
-		bool has_focusable = false;
-		html_interaction.refresh_focus_order(has_focusable);
-		set_focus_mode(label && label->is_html_interaction_enabled() && has_focusable ? Control::FOCUS_ALL : Control::FOCUS_CLICK);
-		return false;
-	};
+	host->dialogs = dockit::make_html_dialog_host(this, &html_interaction,
+		callable_mp(this, &MarkdownLabelCanvas::focus_modal_dialog), [this]() {
+			return label && label->is_html_interaction_enabled();
+		});
 	html_interaction.set_host(std::move(host));
 	mark_layout_dirty();
 }
@@ -1256,6 +1246,7 @@ void MarkdownLabelCanvas::focus_modal_dialog() {
 void MarkdownLabelCanvas::set_markdown_text(const String& p_text) {
 	if (touch_layout.is_valid()) html_interaction.cancel();
 	touch_layout.unref();
+	touch_layout_origin = {};
 	touch_pointer_id = -1;
 	raw_text = p_text;
 	reset_source_line_starts();
@@ -1385,6 +1376,7 @@ void MarkdownLabelCanvas::finish_stream() {
 void MarkdownLabelCanvas::clear_document() {
 	if (touch_layout.is_valid()) html_interaction.cancel();
 	touch_layout.unref();
+	touch_layout_origin = {};
 	touch_pointer_id = -1;
 	layout_document.clear();
 	raw_text = String();
@@ -2180,6 +2172,7 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 		html_interaction.cancel();
 		html_interaction.blur();
 		touch_layout.unref();
+		touch_layout_origin = {};
 		touch_pointer_id = -1;
 		update_html_scrollbar_hover({});
 		pressed_blank = false;
@@ -2191,6 +2184,7 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 		html_interaction.cancel();
 		html_interaction.blur();
 		touch_layout.unref();
+		touch_layout_origin = {};
 		touch_pointer_id = -1;
 		pressed_html_link = 0;
 		pressed_html_layout.unref();
@@ -2751,6 +2745,7 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 			const Ref<HTMLLayout> html = html_at_position(pointer.position, html_position);
 			if (html.is_null()) return;
 			touch_layout = html;
+			touch_layout_origin = pointer.position - html_position;
 			touch_pointer_id = pointer.pointer_id;
 			html_interaction.set_layout(html);
 			html_interaction.press(dockit::pointer_input_from_touch(*touch.ptr(), html_position));
@@ -2759,9 +2754,7 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 			return;
 		}
 		if (touch_pointer_id != pointer.pointer_id || touch_layout.is_null()) return;
-		Vector2 release_position = pointer.position;
-		Vector2 html_position;
-		if (html_at_position(pointer.position, html_position) == touch_layout) release_position = html_position;
+		const Vector2 release_position = pointer.position - touch_layout_origin;
 		if (touch->is_canceled()) html_interaction.cancel();
 		else {
 			const auto outcome = html_interaction.release(
@@ -2769,6 +2762,7 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 			if (!outcome.link_uri.is_empty()) label->activate_link_uri(outcome.link_uri);
 		}
 		touch_layout.unref();
+		touch_layout_origin = {};
 		touch_pointer_id = -1;
 		accept_event();
 		return;
@@ -2777,9 +2771,7 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 	if (touch_drag.is_valid() && label->is_html_interaction_enabled() && touch_layout.is_valid()) {
 		const dockit::HTMLPointerInput pointer = dockit::pointer_input_from_touch_drag(*touch_drag.ptr(), touch_drag->get_position());
 		if (pointer.pointer_id == touch_pointer_id) {
-			Vector2 html_position;
-			const Vector2 move_position = touch_layout == html_at_position(pointer.position, html_position) ?
-				html_position : pointer.position;
+			const Vector2 move_position = pointer.position - touch_layout_origin;
 			html_interaction.move(dockit::pointer_input_from_touch_drag(*touch_drag.ptr(), move_position));
 			accept_event();
 		}
@@ -3452,6 +3444,7 @@ void MarkdownLabel::set_html_interaction_enabled(bool p_enabled) {
 			canvas->html_interaction.cancel();
 			canvas->html_interaction.blur();
 			canvas->touch_layout.unref();
+			canvas->touch_layout_origin = {};
 			canvas->touch_pointer_id = -1;
 		}
 		bool has_html_focusable = false;

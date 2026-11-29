@@ -832,8 +832,6 @@ private:
 	bool activate_form_control(const godot::Ref<HTMLElement>& p_element, const godot::Vector2i& p_image_coordinates = {});
 	godot::Error submit_form_at(const godot::Ref<HTMLFormElement>& p_form, const godot::Ref<HTMLElement>& p_submitter,
 		const godot::Vector2i& p_image_coordinates);
-	bool dispatch_form_event(const godot::StringName& p_type, const godot::Ref<HTMLFormElement>& p_form,
-		const godot::Ref<HTMLElement>& p_submitter);
 	bool dispatch_control_event(const godot::StringName& p_type, const godot::Ref<HTMLElement>& p_element);
 	bool dispatch_input_event(const godot::StringName& p_type, const godot::Ref<HTMLElement>& p_element,
 		const godot::StringName& p_input_type, const godot::String& p_data, bool p_is_composing = false);

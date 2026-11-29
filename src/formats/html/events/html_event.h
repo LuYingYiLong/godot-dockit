@@ -250,6 +250,19 @@ public:
 	void set_submitter(const godot::Ref<HTMLElement>& p_submitter) { submitter = p_submitter; }	// 设置提交控件
 };
 
+class HTMLFormDataEvent : public HTMLEvent {
+	GDCLASS(HTMLFormDataEvent, HTMLEvent)
+
+	godot::TypedArray<godot::Dictionary> form_data;
+
+protected:
+	static void _bind_methods();
+
+public:
+	godot::TypedArray<godot::Dictionary> get_form_data() const { return form_data; }					// 返回本次提交的数据项
+	void set_form_data(const godot::TypedArray<godot::Dictionary>& p_form_data);					// 设置本次提交的数据项
+};
+
 class HTMLInputEvent : public HTMLEvent {
 	GDCLASS(HTMLInputEvent, HTMLEvent)
 

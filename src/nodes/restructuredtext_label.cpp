@@ -3,6 +3,7 @@
 #include "formats/rst/rst_document_parser.h"
 #include "formats/rst/rst_reference_index.h"
 #include "formats/html/elements/html_element.h"
+#include "formats/html/html_dialog_host_helper.h"
 #include "formats/html/dom/html_document_fragment.h"
 #include "formats/html/resources/html_resource_paths.h"
 #include "formats/html/text/html_font_config.h"
@@ -464,22 +465,10 @@ void RSTDocumentCanvas::_bind_methods() {
 void RSTDocumentCanvas::set_document_view(RestructuredtextLabel* p_document_view) {
 	document_view = p_document_view;
 	auto host = std::make_shared<dockit::HTMLInteractionHost>();
-	host->remember_dialog_focus = [this](HTMLLayout&, const Ref<HTMLDialogElement>& p_dialog, bool p_modal) {
-		html_interaction.remember_dialog_focus(p_dialog, p_modal);
-	};
-	host->dialog_opened = [this](HTMLLayout&) {
-		set_focus_mode(Control::FOCUS_ALL);
-		grab_focus();
-		callable_mp(this, &RSTDocumentCanvas::focus_modal_dialog).call_deferred();
-	};
-	host->dialog_closed = [this](HTMLLayout&, const Ref<HTMLDialogElement>& p_dialog, const String&) {
-		html_interaction.dialog_closed(p_dialog);
-		bool has_focusable = false;
-		html_interaction.refresh_focus_order(has_focusable);
-		set_focus_mode(document_view && document_view->is_html_interaction_enabled() && has_focusable ?
-			Control::FOCUS_ALL : Control::FOCUS_CLICK);
-		return false;
-	};
+	host->dialogs = dockit::make_html_dialog_host(this, &html_interaction,
+		callable_mp(this, &RSTDocumentCanvas::focus_modal_dialog), [this]() {
+			return document_view && document_view->is_html_interaction_enabled();
+		});
 	html_interaction.set_host(std::move(host));
 	mark_layout_dirty();
 }

@@ -283,6 +283,17 @@ void HTMLSubmitEvent::_bind_methods() {
 		PROPERTY_USAGE_NONE), "set_submitter", "get_submitter");
 }
 
+void HTMLFormDataEvent::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_form_data"), &HTMLFormDataEvent::get_form_data);
+	ClassDB::bind_method(D_METHOD("set_form_data", "form_data"), &HTMLFormDataEvent::set_form_data);
+
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "form_data"), "set_form_data", "get_form_data");
+}
+
+void HTMLFormDataEvent::set_form_data(const TypedArray<Dictionary>& p_form_data) {
+	form_data = p_form_data;
+}
+
 void HTMLInputEvent::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_data"), &HTMLInputEvent::get_data);
 	ClassDB::bind_method(D_METHOD("set_data", "data"), &HTMLInputEvent::set_data);
@@ -499,6 +510,7 @@ namespace dockit {
 			factories.insert(StringName("focusout"), &instantiate_event<HTMLFocusEvent>);
 			factories.insert(StringName("submit"), &instantiate_event<HTMLSubmitEvent>);
 			factories.insert(StringName("reset"), &instantiate_event<HTMLSubmitEvent>);
+			factories.insert(StringName("formdata"), &instantiate_event<HTMLFormDataEvent>);
 			factories.insert(StringName("beforeinput"), &instantiate_event<HTMLInputEvent>);
 			factories.insert(StringName("input"), &instantiate_event<HTMLInputEvent>);
 			for (const StringName& type : { StringName("compositionstart"), StringName("compositionupdate"), StringName("compositionend") })

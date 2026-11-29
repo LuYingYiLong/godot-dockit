@@ -82,6 +82,24 @@ corner_radius_bottom_right = 4
 corner_radius_bottom_left = 4
 corner_detail = 3
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_lbrml"]
+content_margin_left = 12.0
+content_margin_top = 4.0
+content_margin_right = 12.0
+content_margin_bottom = 4.0
+bg_color = Color(0.39151636, 0.39151636, 0.39151636, 0.75000006)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.8001019, 0.8001019, 0.8001019, 0.25)
+border_blend = true
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+corner_detail = 3
+
 [sub_resource type="FontVariation" id="FontVariation_2q7up"]
 variation_embolden = 0.54
 
@@ -292,6 +310,7 @@ Button/styles/focus = SubResource("StyleBoxFlat_bteom")
 Button/styles/hover = SubResource("StyleBoxFlat_2q7up")
 Button/styles/normal = SubResource("StyleBoxFlat_np46m")
 Button/styles/pressed = SubResource("StyleBoxFlat_pf3tg")
+CheckBox/styles/hover_pressed = SubResource("StyleBoxFlat_lbrml")
 HBoxContainer/constants/separation = 8
 HSplitContainer/constants/separation = 8
 LargeLabel/font_sizes/font_size = 32

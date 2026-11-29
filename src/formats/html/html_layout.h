@@ -44,6 +44,7 @@ class RSTDocumentCanvas;
 
 namespace dockit {
 	struct HTMLInteractionHost;
+	class HTMLFormActions;
 }
 
 namespace dockit {
@@ -124,6 +125,7 @@ class HTMLLayout : public godot::RefCounted {
 	GDCLASS(HTMLLayout, godot::RefCounted)
 
 	friend class dockit::HTMLInteractionController;
+	friend class dockit::HTMLFormActions;
 	friend bool dockit::dispatch_html_pointer_event(HTMLLayout&, const godot::StringName&,
 		const godot::Ref<HTMLElement>&, const dockit::HTMLPointerInput&, bool, const godot::Ref<HTMLElement>&);
 	friend void dockit::dispatch_html_hover_events(HTMLLayout&, const godot::TypedArray<HTMLElement>&,

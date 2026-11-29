@@ -2,10 +2,15 @@
 
 #include "html_button_element.h"
 
+namespace dockit {
+class HTMLFormActions;
+}
+
 class HTMLFormElement : public HTMLElement {
 	GDCLASS(HTMLFormElement, HTMLElement)
 
 	friend class HTMLLabel;
+	friend class dockit::HTMLFormActions;
 	godot::TypedArray<godot::Dictionary> collect_form_data(const godot::Ref<HTMLElement>& p_submitter,
 		const godot::Vector2i& p_image_coordinates) const;
 

@@ -99,13 +99,13 @@ Error HTMLDialogElement::open_dialog(bool p_modal) {
 
 	const auto host = owner->get_interaction_host();
 	if (connected) {
-		if (host && host->remember_dialog_focus)
-			host->remember_dialog_focus(*owner, Ref<HTMLDialogElement>(this), p_modal);
+		if (host && host->dialogs && host->dialogs->remember_dialog_focus)
+			host->dialogs->remember_dialog_focus(*owner, Ref<HTMLDialogElement>(this), p_modal);
 	}
 	if (p_modal) owner->push_modal(node);
 	const Error error = set_attribute("open", "");
 	if (error == OK && p_modal && get_owner() == owner && is_modal()) {
-		if (host && host->dialog_opened) host->dialog_opened(*owner);
+		if (host && host->dialogs && host->dialogs->dialog_opened) host->dialogs->dialog_opened(*owner);
 	}
 	return error;
 }
@@ -120,8 +120,8 @@ Error HTMLDialogElement::close(const Variant& p_return_value) {
 	const String value = get_return_value();
 	auto* owner = get_owner();
 	const auto host = owner ? owner->get_interaction_host() : nullptr;
-	const bool closed_by_host = owner && host && host->dialog_closed &&
-		host->dialog_closed(*owner, Ref<HTMLDialogElement>(this), value);
+	const bool closed_by_host = owner && host && host->dialogs && host->dialogs->dialog_closed &&
+		host->dialogs->dialog_closed(*owner, Ref<HTMLDialogElement>(this), value);
 	if (!closed_by_host) callable_mp(this, &HTMLDialogElement::emit_closed).call_deferred(value);
 	return OK;
 }

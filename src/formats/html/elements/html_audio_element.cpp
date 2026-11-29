@@ -197,7 +197,8 @@ void HTMLAudioElement::set_muted(bool p_muted) {
 		node->muted = p_muted;
 		node->mute_overridden = true;
 		if (auto* owner = get_owner(); owner && is_connected()) {
-			if (const auto host = playback_host(); host && host->set_audio_volume) host->set_audio_volume(*owner, *this);
+			if (const auto host = playback_host(); host && host->media && host->media->set_audio_volume)
+				host->media->set_audio_volume(*owner, *this);
 		}
 	}
 }
@@ -209,7 +210,8 @@ void HTMLAudioElement::set_volume(double p_volume) {
 	if (const auto node = get_audio_node()) {
 		node->volume = std::clamp(p_volume, 0.0, 1.0);
 		if (auto* owner = get_owner(); owner && is_connected()) {
-			if (const auto host = playback_host(); host && host->set_audio_volume) host->set_audio_volume(*owner, *this);
+			if (const auto host = playback_host(); host && host->media && host->media->set_audio_volume)
+				host->media->set_audio_volume(*owner, *this);
 		}
 	}
 }
@@ -218,7 +220,8 @@ double HTMLAudioElement::get_current_time() const { const auto node = get_audio_
 void HTMLAudioElement::set_current_time(double p_time) {
 	if (!std::isfinite(p_time)) return;
 	if (auto* owner = get_owner(); owner && is_connected()) {
-		if (const auto host = playback_host(); host && host->seek_audio) host->seek_audio(*owner, Ref<HTMLAudioElement>(this), p_time);
+		if (const auto host = playback_host(); host && host->media && host->media->seek_audio)
+			host->media->seek_audio(*owner, Ref<HTMLAudioElement>(this), p_time);
 	}
 }
 
@@ -229,11 +232,13 @@ bool HTMLAudioElement::is_paused() const { const auto node = get_audio_node(); r
 Error HTMLAudioElement::play() {
 	auto* owner = get_owner();
 	const auto host = playback_host();
-	return owner && host && host->play_audio ? host->play_audio(*owner, Ref<HTMLAudioElement>(this)) : ERR_UNCONFIGURED;
+	return owner && host && host->media && host->media->play_audio ?
+		host->media->play_audio(*owner, Ref<HTMLAudioElement>(this)) : ERR_UNCONFIGURED;
 }
 
 void HTMLAudioElement::pause() {
 	if (auto* owner = get_owner(); owner && is_connected()) {
-		if (const auto host = playback_host(); host && host->pause_audio) host->pause_audio(*owner, *this);
+		if (const auto host = playback_host(); host && host->media && host->media->pause_audio)
+			host->media->pause_audio(*owner, *this);
 	}
 }

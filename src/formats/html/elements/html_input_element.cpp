@@ -194,7 +194,8 @@ TypedArray<HTMLInputFile> HTMLInputElement::get_files() const {
 Error HTMLInputElement::show_picker() {
 	auto* owner = get_owner();
 	const auto host = owner ? owner->get_interaction_host() : nullptr;
-	return host && host->open_input_picker ? host->open_input_picker(*owner, Ref<HTMLInputElement>(this)) : ERR_UNAVAILABLE;
+	return host && host->controls && host->controls->open_input_picker ?
+		host->controls->open_input_picker(*owner, Ref<HTMLInputElement>(this)) : ERR_UNAVAILABLE;
 }
 
 int64_t HTMLInputElement::get_selection_start() const {

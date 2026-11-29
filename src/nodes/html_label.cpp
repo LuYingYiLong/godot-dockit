@@ -720,7 +720,10 @@ void HTMLLabelCanvas::update_cursor(const std::optional<Vector2>& p_point) {
 HTMLLabel::HTMLLabel() {
 	layout.instantiate();
 	interaction_host = std::make_shared<dockit::HTMLInteractionHost>();
-	interaction_host->activate_control = [this](HTMLLayout& p_layout, const Ref<HTMLElement>& p_element, const Vector2& p_position) {
+	interaction_host->controls = std::make_shared<dockit::HTMLControlHost>();
+	interaction_host->dialogs = std::make_shared<dockit::HTMLDialogHost>();
+	interaction_host->media = std::make_shared<dockit::HTMLMediaHost>();
+	interaction_host->controls->activate_control = [this](HTMLLayout& p_layout, const Ref<HTMLElement>& p_element, const Vector2& p_position) {
 		if (&p_layout != layout.ptr() || p_element.is_null()) return false;
 		const Ref<HTMLInputElement> image = p_element;
 		if (image.is_valid() && image->get_input() && image->get_input()->type() == dockit::HTMLInputNode::Type::IMAGE) {
@@ -729,51 +732,51 @@ HTMLLabel::HTMLLabel() {
 		}
 		return activate_element(p_element);
 	};
-	interaction_host->open_input_picker = [this](HTMLLayout& p_layout, const Ref<HTMLInputElement>& p_element) {
+	interaction_host->controls->open_input_picker = [this](HTMLLayout& p_layout, const Ref<HTMLInputElement>& p_element) {
 		return &p_layout == layout.ptr() ? open_input_picker(p_element) : ERR_UNAVAILABLE;
 	};
-	interaction_host->remember_dialog_focus = [this](HTMLLayout& p_layout, const Ref<HTMLDialogElement>& p_dialog, bool p_modal) {
+	interaction_host->dialogs->remember_dialog_focus = [this](HTMLLayout& p_layout, const Ref<HTMLDialogElement>& p_dialog, bool p_modal) {
 		if (&p_layout == layout.ptr()) remember_dialog_focus(p_dialog, p_modal);
 	};
-	interaction_host->dialog_opened = [this](HTMLLayout& p_layout) {
+	interaction_host->dialogs->dialog_opened = [this](HTMLLayout& p_layout) {
 		if (&p_layout == layout.ptr()) on_dialog_opened();
 	};
-	interaction_host->dialog_closed = [this](HTMLLayout& p_layout, const Ref<HTMLDialogElement>& p_dialog, const String& p_value) {
+	interaction_host->dialogs->dialog_closed = [this](HTMLLayout& p_layout, const Ref<HTMLDialogElement>& p_dialog, const String& p_value) {
 		if (&p_layout != layout.ptr()) return false;
 		queue_dialog_closed(p_dialog, p_value);
 		return true;
 	};
-	interaction_host->play_audio = [this](HTMLLayout& p_layout, const Ref<HTMLAudioElement>& p_element) {
+	interaction_host->media->play_audio = [this](HTMLLayout& p_layout, const Ref<HTMLAudioElement>& p_element) {
 		return &p_layout == layout.ptr() ? play_audio(p_element) : ERR_UNAVAILABLE;
 	};
-	interaction_host->pause_audio = [this](HTMLLayout& p_layout, const HTMLAudioElement& p_element) {
+	interaction_host->media->pause_audio = [this](HTMLLayout& p_layout, const HTMLAudioElement& p_element) {
 		if (&p_layout == layout.ptr()) pause_audio(p_element);
 	};
-	interaction_host->seek_audio = [this](HTMLLayout& p_layout, const Ref<HTMLAudioElement>& p_element, double p_time) {
+	interaction_host->media->seek_audio = [this](HTMLLayout& p_layout, const Ref<HTMLAudioElement>& p_element, double p_time) {
 		if (&p_layout == layout.ptr()) seek_audio(p_element, p_time);
 	};
-	interaction_host->set_audio_volume = [this](HTMLLayout& p_layout, const HTMLAudioElement& p_element) {
+	interaction_host->media->set_audio_volume = [this](HTMLLayout& p_layout, const HTMLAudioElement& p_element) {
 		if (&p_layout == layout.ptr()) set_audio_volume(p_element);
 	};
-	interaction_host->play_video = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element) {
+	interaction_host->media->play_video = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element) {
 		return &p_layout == layout.ptr() ? play_video(p_element) : ERR_UNAVAILABLE;
 	};
-	interaction_host->pause_video = [this](HTMLLayout& p_layout, const HTMLVideoElement& p_element) {
+	interaction_host->media->pause_video = [this](HTMLLayout& p_layout, const HTMLVideoElement& p_element) {
 		if (&p_layout == layout.ptr()) pause_video(p_element);
 	};
-	interaction_host->seek_video = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element, double p_time) {
+	interaction_host->media->seek_video = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element, double p_time) {
 		return &p_layout == layout.ptr() && p_element.is_valid() ? seek_video(*p_element.ptr(), p_time) : ERR_UNAVAILABLE;
 	};
-	interaction_host->set_video_volume = [this](HTMLLayout& p_layout, const HTMLVideoElement& p_element) {
+	interaction_host->media->set_video_volume = [this](HTMLLayout& p_layout, const HTMLVideoElement& p_element) {
 		if (&p_layout == layout.ptr()) set_video_volume(p_element);
 	};
-	interaction_host->enter_video_fullscreen = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element) {
+	interaction_host->media->enter_video_fullscreen = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element) {
 		return &p_layout == layout.ptr() ? enter_video_fullscreen(p_element) : ERR_UNAVAILABLE;
 	};
-	interaction_host->leave_video_fullscreen = [this](HTMLLayout& p_layout) {
+	interaction_host->media->leave_video_fullscreen = [this](HTMLLayout& p_layout) {
 		if (&p_layout == layout.ptr()) leave_video_fullscreen();
 	};
-	interaction_host->get_fullscreen_video = [this](HTMLLayout& p_layout) {
+	interaction_host->media->get_fullscreen_video = [this](HTMLLayout& p_layout) {
 		return &p_layout == layout.ptr() ? get_fullscreen_video() : Ref<HTMLVideoElement>();
 	};
 	session_storage.instantiate();

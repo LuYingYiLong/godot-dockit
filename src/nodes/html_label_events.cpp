@@ -146,21 +146,6 @@ bool HTMLLabelCanvas::dispatch_hover_events(const TypedArray<HTMLElement>& p_pre
 	return false;
 }
 
-bool HTMLLabel::dispatch_form_event(const StringName& p_type, const Ref<HTMLFormElement>& p_form,
-	const Ref<HTMLElement>& p_submitter) {
-	if (layout.is_null() || p_form.is_null() || !p_form->is_valid()) return false;
-	auto& dom = layout->get_dom();
-	Ref<HTMLSubmitEvent> event;
-	event.instantiate();
-	event->set_type(p_type);
-	event->set_bubbles(true);
-	event->set_cancelable(true);
-	event->set_submitter(p_submitter);
-	event->mark_trusted();
-	dom.dispatch_event(p_form, event);
-	return event->is_default_prevented();
-}
-
 bool HTMLLabel::dispatch_control_event(const StringName& p_type, const Ref<HTMLElement>& p_element) {
 	if (layout.is_null() || p_element.is_null() || !p_element->is_valid()) return false;
 	if (p_type == StringName("input")) return dispatch_input_event(p_type, p_element, {}, {}, false);

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HTMLFormDataEvent" inherits="HTMLEvent" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>
+		A form event that exposes the entries collected for submission.
+	</brief_description>
+	<description>
+		The [code]formdata[/code] event is dispatched after a form passes validation and its successful controls are collected. Its [member form_data] can be edited by listeners; the resulting entries are reported through [signal HTMLLabel.form_submitted].
+	</description>
+	<members>
+		<member name="form_data" type="Array[Dictionary]" setter="set_form_data" getter="get_form_data">
+			The ordered submission entries. Each dictionary contains [code]name[/code] and [code]value[/code].
+		</member>
+	</members>
+</class>
