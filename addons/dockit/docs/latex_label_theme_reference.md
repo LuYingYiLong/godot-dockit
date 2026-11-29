@@ -1,6 +1,6 @@
 # LatexLabel Theme Reference
 
-The example theme uses a dark background, light-colored formulas at 24 px, and a blue focus border. You can edit it in Godot's theme editor. [`latex_label_theme.tres`](../example/latex_label_theme.tres)
+The example theme uses a dark background, light-colored formulas at 24 px, and a blue focus border. You can edit it in Godot's theme editor. [`latex_label_theme.tres`](../examples/latex_example/latex_label_theme.tres)
 
 ## Apply the Theme
 

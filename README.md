@@ -6,9 +6,9 @@
 
 ### <img src="addons/dockit/icons/markdown_label.svg" width=18 /> Interactive Markdown
 
-Add a `MarkdownLabel` to a scene and set its `text` property. It supports selection, search, links, and streaming text. 
+Add a `MarkdownLabel` to a scene and set its `text` property. It supports selection, search, links, and streaming text.
 
-Enable `parse_html` to render HTML and CSS throughout Markdown, including HTML containers inside table cells. Godot Theme styles provide the default CSS; `MarkdownLabel.stylesheet` can override them.
+Enable `parse_html` to render raw inline and block HTML in the same DOM and CSS layout as Markdown. HTML containers can span blank lines, and HTML inside Markdown table cells uses the same layout, selection, search, and link hit testing. Godot Theme styles provide the defaults; document stylesheets and `MarkdownLabel.stylesheet` can override them. HTML scripts and GDScript behavior scripts are not executed by `MarkdownLabel`.
 
 ### <img src="addons/dockit/icons/restructuredtext_label.svg" width=18 /> reStructuredText documents
 

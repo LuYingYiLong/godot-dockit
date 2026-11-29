@@ -1,6 +1,6 @@
 # MarkdownLabel Theme Reference
 
-`MarkdownLabel` is a GDExtension control that uses Godot's theme system for all visual styling. Its theme items belong to the `MarkdownLabel` theme type.
+`MarkdownLabel` is a GDExtension control that uses Godot theme items for its default fonts, colors, spacing, and panels. Its theme items belong to the `MarkdownLabel` theme type. When HTML parsing is enabled, document CSS and `MarkdownLabel.stylesheet` can override the CSS-backed defaults.
 
 ## Set the Theme Type Variation
 
@@ -55,8 +55,8 @@ These constants control the insets between the control edges and the rendered do
 | `list_marker_font_size` | int | 16 |
 | `table_header_font_size` | int | 16 |
 | `table_cell_font_size` | int | 16 |
-| `h1_font_size` … `h6_font_size` | int | 28, 24, 21, 19, 17, 15 |
-| `footnote_ref_font_size` | int | `text_font_size` − 4 (about 12) |
+| `h1_font_size` … `h6_font_size` | int | 36, 26, 20, 18, 12, 10 |
+| `footnote_ref_font_size` | int | 12 at the default Godot font size; scales with the project default font size |
 | `footnote_text_font_size` | int | `text_font_size` (16) |
 
 `MarkdownLabel.extra_font_size` is added to all font sizes. It defaults to 0.
@@ -79,7 +79,7 @@ Add these items under **Font Sizes** in the Theme editor. In a `.tres` Theme res
 | `table_header_font_color` | Color | `text_font_color` |
 | `table_cell_font_color` | Color | `text_font_color` |
 | `h1_font_color` … `h6_font_color` | Color | `text_font_color` |
-| `footnote_ref_font_color` | Color | `link_color` |
+| `footnote_ref_font_color` | Color | `Color(0.809, 0.809, 0.809)` |
 | `footnote_text_font_color` | Color | `text_font_color` |
 | `font_outline_color` | Color | `Color.BLACK` |
 | `font_shadow_color` | Color | Transparent black |
@@ -106,12 +106,14 @@ Missing StyleBoxes use their built-in fallback styles where provided. Set `table
 
 ### Constants
 
-#### Basic Layout
+#### Layout
 
 | Property | Type | Default | Description |
 |--------|------|--------|------|
-| `line_separation` | int | 2 | Line spacing in pixels |
-| `paragraph_separation` | int | 10 | Paragraph spacing in pixels |
+| `paragraph_separation` | int | 10 | Space after paragraphs, lists, blockquotes, code blocks, tables, footnotes, and display math |
+| `footnote_space_before` | int | 16 | Space before the footnote definitions |
+| `footnote_line_separation` | int | `line_separation` (2) | Extra gap added to each footnote text line height |
+| `line_separation` | int | 2 | Fallback value for `footnote_line_separation` when that item is unset |
 
 #### Text Effects
 
@@ -131,39 +133,13 @@ Shadow rendering is disabled by the default transparent `font_shadow_color`. Set
 | `list_indent` | int | 26 | List indentation |
 | `list_marker_gap` | int | 6 | Gap between the marker and the text |
 
-#### Blockquotes
-
-| Property | Type | Default | Description |
-|--------|------|--------|------|
-| `blockquote_indent` | int | 25 | Blockquote indentation |
-| `blockquote_line_gap` | int | 14 | Gap between lines within a blockquote |
-
 #### Tables
 
 | Property | Type | Default | Description |
 |--------|------|--------|------|
-| `table_striped` | int | 0 | Row striping interval. `0` disables striping. `2` alternates styles every two rows. |
+| `table_striped` | int | 1 | Any non-zero value gives even table rows the `table_striped_panel`; `0` disables striping |
 
-#### Block Spacing
-
-Each block type has its own spacing before and after it. The properties are named `<block_type>_space_before` and `<block_type>_space_after`.
-
-| Property | Type | Default | Block Type |
-|--------|------|--------|------------|
-| `heading_space_before` | int | 0 | Headings of all levels share this property |
-| `heading_space_after` | int | `paragraph_separation` | Headings |
-| `code_block_space_before` | int | 0 | Code blocks |
-| `code_block_space_after` | int | `paragraph_separation` | Code blocks |
-| `table_space_before` | int | 0 | Tables |
-| `table_space_after` | int | `paragraph_separation` | Tables |
-| `blockquote_space_before` | int | 0 | Blockquotes |
-| `blockquote_space_after` | int | `paragraph_separation` | Blockquotes |
-| `list_space_before` | int | 0 | Ordered, unordered, and task lists |
-| `list_space_after` | int | `paragraph_separation` | Lists |
-| `text_space_before` | int | 0 | Regular paragraphs |
-| `text_space_after` | int | `paragraph_separation` | Regular paragraphs |
-| `footnotes_space_before` | int | 0 | Footnote definitions |
-| `footnotes_space_after` | int | `paragraph_separation` | Footnote definitions |
+Use the `blockquote_panel` StyleBox to change blockquote padding, border, and background. Block spacing is controlled by the shared `paragraph_separation` constant rather than per-block spacing constants.
 
 ### Icons
 
@@ -179,7 +155,7 @@ Unset icons fall back to the addon's built-in icons.
 
 ## Inline Font Selection
 
-For each parsed inline span, the control selects a font in this order.
+Markdown-generated inline content uses these theme fonts.
 
 1. Footnote references (`[^id]`) use `footnote_ref_font` and `footnote_ref_font_size`, with a superscript offset.
 2. Inline code (`` `code` ``) uses `code_text_font`.
@@ -188,7 +164,7 @@ For each parsed inline span, the control selects a font in this order.
 5. Italic text (`*text*`) uses `italic_font`.
 6. Other spans use the current block's default font, such as `text_font` for body text or `h1_font` for a level-one heading.
 
-> Footnote reference markers use `footnote_ref_font_color` and are drawn as superscripts with a vertical offset of `footnote_ref_font_size × 0.35`. Set the `footnote_ref` StyleBox to add a background. The footnote definitions at the end of the document (the `[^id]: text` list) use `footnote_text_font`, `footnote_text_font_size`, and `footnote_text_font_color`.
+> Footnote reference markers use `footnote_ref_font_color` and are positioned as superscripts by the default CSS. Set the `footnote_ref` StyleBox to add a background. The footnote definitions at the end of the document (the `[^id]: text` list) use `footnote_text_font`, `footnote_text_font_size`, and `footnote_text_font_color`.
 
 ---
 
@@ -235,7 +211,12 @@ func _ready() -> void:
 	# Spacing
 	label.add_theme_constant_override("line_separation", 2)
 	label.add_theme_constant_override("paragraph_separation", 12)
-	label.add_theme_constant_override("blockquote_border_width", 4)
+	var blockquote_panel: StyleBoxFlat = StyleBoxFlat.new()
+	blockquote_panel.bg_color = Color(0.12, 0.12, 0.12, 1.0)
+	blockquote_panel.set_border_width(SIDE_LEFT, 4)
+	blockquote_panel.set_border_color(SIDE_LEFT, Color(0.3, 0.6, 1.0))
+	blockquote_panel.set_content_margin_all(8.0)
+	label.add_theme_stylebox_override("blockquote_panel", blockquote_panel)
 	label.add_theme_constant_override("list_indent", 24)
 	label.add_theme_constant_override("outline_size", 1)
 	label.add_theme_constant_override("shadow_outline_size", 1)

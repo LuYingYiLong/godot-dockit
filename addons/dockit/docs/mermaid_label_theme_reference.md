@@ -1,6 +1,6 @@
 # MermaidLabel Theme Reference
 
-The example theme uses dark nodes, light text, and blue connectors. Open the resource in Godot to edit its four diagram colors. [Example theme](../example/mermaid_label_theme.tres)
+The example theme uses dark nodes, light text, and blue connectors. Open the resource in Godot to edit its four diagram colors. [Example theme](../examples/mermaid_example/mermaid_label_theme.tres)
 
 ## Apply the Theme
 

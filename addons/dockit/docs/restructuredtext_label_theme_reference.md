@@ -1,6 +1,6 @@
 # RestructuredtextLabel Theme Reference
 
-`RestructuredtextLabel` uses Godot's theme system to style reStructuredText content. All RST styling items use one theme type: `RestructuredtextLabel`. Assign a `Theme` to the viewer or an ancestor `Control`, then edit that type in the Theme editor. The bundled example is [`restructuredtext_theme.tres`](../examples/restructuredtext_theme.tres).
+`RestructuredtextLabel` uses Godot's theme system to style reStructuredText content. All RST styling items use one theme type: `RestructuredtextLabel`. Assign a `Theme` to the viewer or an ancestor `Control`, then edit that type in the Theme editor. The bundled example is [`restructuredtext_theme.tres`](../examples/restructuredtext_example/restructuredtext_theme.tres).
 
 ## Author Stylesheet
 
