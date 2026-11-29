@@ -5,6 +5,7 @@
 #include "formats/html/css/css_style_sheet.h"
 #include <godot_cpp/classes/control.hpp>
 #include <map>
+#include <unordered_map>
 #include <utility>
 
 struct MarkdownThemeCache;
@@ -81,6 +82,7 @@ class MarkdownLayoutDocument {
 	int64_t mapping_cursor = 0;
 	const std::vector<int64_t>* mapping_line_starts = nullptr;
 	std::vector<MarkdownGeneratedChunk> generated_chunks;
+	std::unordered_map<const HTMLNode*, bool> source_open_attributes;
 	std::vector<int64_t> resolve_sources(const godot::String& p_text);
 	godot::String mapped_code(const godot::String& p_text);
 

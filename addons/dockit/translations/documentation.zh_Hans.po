@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-28 23:16+0800\n"
+"POT-Creation-Date: 2026-11-29 16:22+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -2842,6 +2842,20 @@ msgstr ""
 #. doc_classes/HTMLLabel.xml
 msgid "Emitted with the first control that fails form validation."
 msgstr "表单验证失败时发出，并传入第一个未通过验证的控件。"
+
+#. doc_classes/RestructuredtextLabel.xml
+msgid ""
+"Enables DOM pointer and keyboard events, plus click actions for [code]<details>[/code] and "
+"checkbox or radio inputs in the internal HTML layout. Disabling this property keeps links, "
+"footnotes, text selection, and scrolling available."
+msgstr "启用内部 HTML 布局的 DOM 指针和键盘事件，以及 [code]<details>[/code]、复选框和单选框的点击操作。关闭后，链接、脚注、文本选择和滚动仍可使用。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Enables DOM pointer and keyboard events, plus click actions for embedded HTML "
+"[code]<details>[/code] and checkbox or radio inputs. Disabling this property keeps links, "
+"footnotes, text selection, and scrolling available."
+msgstr "启用嵌入式 HTML 的 DOM 指针和键盘事件，以及 [code]<details>[/code]、复选框和单选框的点击操作。关闭后，链接、脚注、文本选择和滚动仍可使用。"
 
 #. doc_classes/PDFReader.xml
 msgid "Enables LCD text rendering."

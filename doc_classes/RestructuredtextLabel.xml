@@ -448,6 +448,9 @@
 		<member name="fit_content" type="bool" setter="set_fit_content" getter="is_fit_content_enabled" default="false">
 			If [code]true[/code], the control reports the rendered content height as its minimum height.
 		</member>
+		<member name="html_interaction_enabled" type="bool" setter="set_html_interaction_enabled" getter="is_html_interaction_enabled" default="true">
+			Enables DOM pointer and keyboard events, plus click actions for [code]&lt;details&gt;[/code] and checkbox or radio inputs in the internal HTML layout. Disabling this property keeps links, footnotes, text selection, and scrolling available.
+		</member>
 		<member name="open_external_links" type="bool" setter="set_open_external_links" getter="get_open_external_links" default="true">
 			If [code]true[/code], activated HTTP and HTTPS links are opened with the system's default application.
 		</member>

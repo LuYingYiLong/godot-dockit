@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-28 23:16+0800\n"
+"POT-Creation-Date: 2026-11-29 16:22+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -181,6 +181,11 @@ msgstr "包含透明内容"
 #. src/nodes/latex_label_3d.cpp
 msgid "Horizontal Alignment"
 msgstr "水平对齐"
+
+#. src/nodes/markdown_label.cpp
+#. src/nodes/restructuredtext_label.cpp
+msgid "Html Interaction Enabled"
+msgstr "启用 HTML 交互"
 
 #. src/nodes/latex_label.cpp
 msgid "Label Settings"

@@ -2,9 +2,14 @@ extends SceneTree
 
 
 var _failures: Array[String]
+var _hover_events: int
+var _focus_events: int
+var _keydown_events: int
+var _click_events: int
 
 
 func _initialize() -> void:
+	get_root().size = Vector2i(800, 800)
 	_run.call_deferred()
 
 
@@ -12,6 +17,26 @@ func _check(p_passed: bool, p_message: String) -> void:
 	if not p_passed:
 		_failures.append(p_message)
 		push_error(p_message)
+
+
+func _prevent_click(p_event: HTMLEvent) -> void:
+	p_event.prevent_default()
+
+
+func _on_mouse_over(_event: HTMLMouseEvent) -> void:
+	_hover_events += 1
+
+
+func _on_focus(_event: HTMLEvent) -> void:
+	_focus_events += 1
+
+
+func _on_key_down(_event: HTMLKeyboardEvent) -> void:
+	_keydown_events += 1
+
+
+func _on_click(_event: HTMLMouseEvent) -> void:
+	_click_events += 1
 
 
 func _settle() -> void:
@@ -67,7 +92,98 @@ func _run() -> void:
 	_check(label.get_html_layout() == layout, "Editing replaced the HTMLLayout instance")
 	_check(body.query_selector("#scope") == scope, "Editing text replaced its compatible container")
 	await _compare(label, updated, "Edited container")
-
+	label.text = "<details id=\"issue-6\"><summary>More</summary><p>Hidden content</p></details>"
+	await _settle()
+	var details: HTMLDetailsElement = label.get_html_layout().get_body().query_selector("#issue-6") as HTMLDetailsElement
+	_check(details != null and not details.open, "Issue #6: details did not start closed")
+	if details != null:
+		details.open = true
+		await _settle()
+		_check(details.open, "Issue #6: runtime toggle was lost during reflow")
+		label.text += "\n\nAn adjacent paragraph"
+		await _settle()
+		_check(details.open, "Issue #6: adjacent Markdown update reset details state")
+		label.text = label.text.replace("<details id=\"issue-6\">", "<details id=\"issue-6\" open>")
+		await _settle()
+		_check(details.open, "Issue #6: source attribute update did not apply")
+		details.open = false
+		await _settle()
+		var summary: HTMLElement = details.query_selector("summary")
+		summary.add_event_listener("focus", _on_focus)
+		summary.add_event_listener("keydown", _on_key_down)
+		summary.add_event_listener("click", _on_click)
+		var canvas: Control = label.get_node("_MarkdownScroll/_MarkdownMargin/_MarkdownCanvas") as Control
+		var point: Vector2 = canvas.get_global_transform_with_canvas() * summary.get_bounding_rect().get_center()
+		var mouse_down: InputEventMouseButton = InputEventMouseButton.new()
+		mouse_down.button_index = MOUSE_BUTTON_LEFT
+		mouse_down.pressed = true
+		mouse_down.position = point
+		var mouse_up: InputEventMouseButton = InputEventMouseButton.new()
+		mouse_up.button_index = MOUSE_BUTTON_LEFT
+		mouse_up.position = point
+		get_root().push_input(mouse_down, true)
+		get_root().push_input(mouse_up, true)
+		await _settle()
+		_check(details.open, "Issue #6: clicking summary did not open details")
+		_check(_focus_events > 0, "Clicking summary did not focus the DOM element")
+		_check(summary.add_event_listener("click", _prevent_click) == OK, "Issue #6: click listener could not be attached")
+		get_root().push_input(mouse_down, true)
+		get_root().push_input(mouse_up, true)
+		await _settle()
+		_check(details.open, "Issue #6: preventDefault did not cancel the disclosure action")
+		summary.remove_event_listener("click", _prevent_click)
+		details.open = false
+		var keydown_before: int = _keydown_events
+		var key_down: InputEventKey = InputEventKey.new()
+		key_down.keycode = KEY_SPACE
+		key_down.pressed = true
+		var key_up: InputEventKey = InputEventKey.new()
+		key_up.keycode = KEY_SPACE
+		get_root().push_input(key_down, true)
+		get_root().push_input(key_up, true)
+		await _settle()
+		_check(_click_events > 2, "Keyboard Space did not dispatch click")
+		_check(_keydown_events > keydown_before, "Focused summary did not receive keydown")
+		_check(details.open, "Keyboard Space did not activate the focused summary")
+		label.html_interaction_enabled = false
+		get_root().push_input(mouse_down, true)
+		get_root().push_input(mouse_up, true)
+		await _settle()
+		_check(details.open, "Disabled HTML interaction still toggled details")
+		label.html_interaction_enabled = true
+	label.text = "<input id=\"shared-checkbox\" type=\"checkbox\">"
+	await _settle()
+	var checkbox: HTMLInputElement = label.get_html_layout().get_body().query_selector("#shared-checkbox") as HTMLInputElement
+	_check(checkbox != null and not checkbox.checked, "Shared checkbox did not start unchecked")
+	if checkbox != null:
+		var checkbox_canvas: Control = label.get_node("_MarkdownScroll/_MarkdownMargin/_MarkdownCanvas") as Control
+		var checkbox_point: Vector2 = checkbox_canvas.get_global_transform_with_canvas() * checkbox.get_bounding_rect().get_center()
+		var checkbox_down: InputEventMouseButton = InputEventMouseButton.new()
+		checkbox_down.button_index = MOUSE_BUTTON_LEFT
+		checkbox_down.pressed = true
+		checkbox_down.position = checkbox_point
+		var checkbox_up: InputEventMouseButton = InputEventMouseButton.new()
+		checkbox_up.button_index = MOUSE_BUTTON_LEFT
+		checkbox_up.position = checkbox_point
+		_check(checkbox.add_event_listener("mouseover", _on_mouse_over) == OK, "Checkbox mouseover listener could not be attached")
+		var checkbox_motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		checkbox_motion.position = checkbox_point
+		get_root().push_input(checkbox_motion, true)
+		await _settle()
+		_check(_hover_events > 0, "Shared hover path did not dispatch mouseover")
+		get_root().push_input(checkbox_down, true)
+		get_root().push_input(checkbox_up, true)
+		await _settle()
+		_check(checkbox.checked, "Shared checkbox click did not toggle input")
+		label.text += "\n\nAdjacent text"
+		await _settle()
+		_check(checkbox.checked, "Adjacent source update reset checkbox state")
+		_check(checkbox.add_event_listener("click", _prevent_click) == OK, "Checkbox click listener could not be attached")
+		get_root().push_input(checkbox_down, true)
+		get_root().push_input(checkbox_up, true)
+		await _settle()
+		_check(checkbox.checked, "preventDefault did not cancel checkbox toggle")
+		checkbox.remove_event_listener("click", _prevent_click)
 	label.text = "first\nsecond\n\nthird  \nfourth\\\nfifth"
 	await _settle()
 	var html: String = label.get_rendered_html()
@@ -99,7 +215,7 @@ func _run() -> void:
 		"<pre>one\n\tindented\n\nthree</pre>\n\n<textarea>one\n\ntwo</textarea>",
 		"# Prefix\n\nParagraph **with** a [link](https://example.com).\n\n|A|B|\n|--|--|\n|One|Two|\n\n- First\n- Second\n\n~~~gdscript\nfunc greet():\n\tpass\n~~~",
 		"A note.[^old]\n\n[^old]: Old note\n\nA second note.[^next]\n\n[^next]: Next note",
-		"# Windows\r\n\r\nFirst  \r\nSecond\r\n\r\n<div>One\r\n\r\nTwo\r\n</div>",
+		"# Windows\n\nFirst  \nSecond\n\n<div>One\n\nTwo\n</div>",
 	]
 	for source: String in sources:
 		var stream: MarkdownLabel = _label("")

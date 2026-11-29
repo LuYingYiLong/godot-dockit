@@ -7,6 +7,7 @@
 #include "utils/style_box_css_helper.h"
 #include "formats/html/elements/html_element.h"
 #include "formats/html/dom/html_document_fragment.h"
+#include "formats/html/dom/html_dom_reconciler.h"
 #include "markdown_formula_texture.h"
 
 #include <godot_cpp/classes/os.hpp>
@@ -74,105 +75,6 @@ namespace {
 		}
 		return std::nullopt;
 	}
-	using NodeMap = std::unordered_map<const HTMLNode*, Ref<HTMLNode>>;
-	using NodeHashes = std::unordered_map<const HTMLNode*, uint64_t>;
-	uint64_t node_hash(const Ref<HTMLNode>& p_node, NodeHashes& r_hashes) {
-		const auto known = r_hashes.find(p_node.ptr());
-		if (known != r_hashes.end()) return known->second;
-		uint64_t hash = uint64_t(p_node->get_node_type());
-		const auto mix = [&](uint64_t p_value) { hash ^= p_value + UINT64_C(0x9e3779b97f4a7c15) + (hash << 6) + (hash >> 2); };
-		if (const Ref<HTMLElement> element = p_node; element.is_valid()) {
-			mix(element->get_tag_name().hash());
-			mix(element->get_attributes().hash());
-		}
-		else if (const Ref<HTMLTextNode> text = p_node; text.is_valid()) mix(text->get_data().hash());
-		else if (const Ref<HTMLCommentNode> comment = p_node; comment.is_valid()) mix(comment->get_data().hash());
-		const auto children = p_node->get_child_nodes();
-		for (int64_t i = 0; i < children.size(); ++i) mix(node_hash(children[i], r_hashes));
-		r_hashes[p_node.ptr()] = hash;
-		return hash;
-	}
-	void map_equal_tree(const Ref<HTMLNode>& p_new, const Ref<HTMLNode>& p_old, NodeMap& r_nodes) {
-		r_nodes[p_new.ptr()] = p_old;
-		const auto before = p_old->get_child_nodes();
-		const auto after = p_new->get_child_nodes();
-		for (int64_t i = 0; i < after.size(); ++i) map_equal_tree(after[i], before[i], r_nodes);
-	}
-	bool compatible_node(const Ref<HTMLNode>& p_old, const Ref<HTMLNode>& p_new) {
-		if (p_old->get_node_type() != p_new->get_node_type()) return false;
-		const Ref<HTMLElement> before = p_old;
-		const Ref<HTMLElement> after = p_new;
-		return before.is_null() || (before->get_tag_name() == after->get_tag_name() &&
-			before->get_attribute("id") == after->get_attribute("id"));
-	}
-	// 只在同一个父元素下匹配节点，避免把另一个容器的交互状态移过来
-	Error reconcile_children(const Ref<HTMLElement>& p_parent, const TypedArray<HTMLNode>& p_next,
-		NodeMap& r_nodes, NodeHashes& r_hashes, int32_t& r_retained, int32_t& r_rebuilt) {
-		const auto previous = p_parent->get_child_nodes();
-		std::unordered_map<uint64_t, std::deque<int64_t>> candidates;
-		for (int64_t i = 0; i < previous.size(); ++i) candidates[node_hash(previous[i], r_hashes)].push_back(i);
-		std::vector<int64_t> matches(p_next.size(), -1);
-		std::unordered_set<int64_t> used;
-		for (int64_t i = 0; i < p_next.size(); ++i) {
-			auto& equal = candidates[node_hash(p_next[i], r_hashes)];
-			for (auto it = equal.begin(); it != equal.end(); ++it) {
-				const Ref<HTMLNode> old = previous[*it];
-				if (!old->is_equal_node(p_next[i])) continue;
-				matches[i] = *it;
-				used.insert(*it);
-				equal.erase(it);
-				break;
-			}
-		}
-		Array children;
-		bool reordered = previous.size() != p_next.size();
-		for (int64_t i = 0; i < p_next.size(); ++i) {
-			const Ref<HTMLNode> next = p_next[i];
-			Ref<HTMLNode> chosen = next;
-			if (matches[i] >= 0) {
-				chosen = previous[matches[i]];
-				map_equal_tree(next, chosen, r_nodes);
-				++r_retained;
-			}
-			else if (i < previous.size() && !used.count(i) && compatible_node(previous[i], next)) {
-				chosen = previous[i];
-				used.insert(i);
-				r_nodes[next.ptr()] = chosen;
-				if (const Ref<HTMLElement> element = chosen; element.is_valid()) {
-					const Ref<HTMLElement> candidate = next;
-					const auto old_names = element->get_attribute_names();
-					const auto new_names = candidate->get_attribute_names();
-					for (int64_t j = 0; j < old_names.size(); ++j) {
-						if (!candidate->has_attribute(old_names[j])) element->remove_attribute(old_names[j]);
-					}
-					for (int64_t j = 0; j < new_names.size(); ++j) {
-						const String name = new_names[j];
-						if (!element->has_attribute(name) || element->get_attribute(name) != candidate->get_attribute(name))
-							element->set_attribute(name, candidate->get_attribute(name));
-					}
-					const Error error = reconcile_children(element, candidate->get_child_nodes(), r_nodes, r_hashes, r_retained, r_rebuilt);
-					if (error != OK) return error;
-				}
-				else if (const Ref<HTMLTextNode> text = chosen; text.is_valid()) {
-					const Ref<HTMLTextNode> candidate = next;
-					text->set_data(candidate->get_data());
-				}
-				else if (const Ref<HTMLCommentNode> comment = chosen; comment.is_valid()) {
-					const Ref<HTMLCommentNode> candidate = next;
-					comment->set_data(candidate->get_data());
-				}
-				++r_rebuilt;
-			}
-			else {
-				map_equal_tree(next, next, r_nodes);
-				++r_rebuilt;
-			}
-			if (i >= previous.size() || Ref<HTMLNode>(previous[i]) != chosen) reordered = true;
-			children.push_back(chosen);
-		}
-		return reordered ? p_parent->replace_children(children) : OK;
-	}
-
 	// 实体的多个 UTF-8 字节与解码后的字符共享同一个源码位置
 	std::vector<int64_t> decoded_origins(const String& p_html, const std::vector<int64_t>& p_origins) {
 		std::vector<int64_t> result;
@@ -477,7 +379,7 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	const bool reset = needs_reset || layout.is_null() || theme_css != css || resource_base != p_base || author_css != author ||
 		task_checked_icon_id != checked_icon_id || task_unchecked_icon_id != unchecked_icon_id;
 	const bool viewport_changed = !has_last_viewport_size || last_viewport_size != p_viewport;
-	if (reset) { textures.clear(); source_blocks.clear(); footnotes.clear(); }
+	if (reset) { textures.clear(); source_blocks.clear(); footnotes.clear(); source_open_attributes.clear(); }
 	if (reset || viewport_changed) {
 		source_lines.clear();
 		visual_source_lines.clear();
@@ -678,23 +580,25 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		}
 	}
 	// 先验证完整候选，再通过同文档的 DOM 接口提交差异
-	NodeMap matched;
-	NodeHashes hashes;
+	HTMLReconciledNodeMap matched;
+	std::unordered_map<const HTMLNode*, bool> next_source_open;
 	if (reference) {
 		Array children;
 		for (int64_t i = 0; i < candidates.size(); ++i) {
 			const Ref<HTMLNode> node = candidates[i];
 			children.push_back(node);
-			map_equal_tree(node, node, matched);
+			map_equal_html_tree(node, node, matched, next_source_open);
 		}
 		const Error error = body->replace_children(children);
 		if (error != OK) return error;
 		rebuilt_nodes = candidates.size();
 	}
 	else {
-		const Error error = reconcile_children(body, candidates, matched, hashes, retained_nodes, rebuilt_nodes);
+		const Error error = reconcile_html_children(body, candidates, matched, retained_nodes, rebuilt_nodes,
+			source_open_attributes, next_source_open);
 		if (error != OK) return error;
 	}
+	source_open_attributes = std::move(next_source_open);
 	for (const auto& group : groups) {
 		const auto utf8 = group.html.utf8();
 		std::vector<int64_t> byte_characters(utf8.length() + 1);
@@ -998,6 +902,7 @@ int64_t MarkdownLayoutDocument::rendered_offset_at(int64_t p_source) const {
 
 void MarkdownLayoutDocument::clear() {
 	layout.unref(); source_blocks.clear(); source_lines.clear(); rendered_source_offsets.clear(); visual_source_lines.clear(); textures.clear(); theme_css = String(); author_css = String(); footnotes.clear();
+	source_open_attributes.clear();
 	task_checked_icon_id = 0; task_unchecked_icon_id = 0;
 	has_last_viewport_size = false;
 	previous_has_raw_html = false;

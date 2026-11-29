@@ -2,6 +2,8 @@
 
 #include "formats/rst/rst_document.h"
 #include "formats/html/html_layout.h"
+#include "formats/html/html_interaction_controller.h"
+#include "formats/html/dom/html_dom_reconciler.h"
 #include "formats/html/css/css_style_sheet.h"
 
 #include <godot_cpp/classes/control.hpp>
@@ -42,6 +44,7 @@ struct RSTInlineSpan {
 
 class RSTDocumentCanvas : public Control {
 	GDCLASS(RSTDocumentCanvas, Control);
+	friend class RestructuredtextLabel;
 
 private:
 	RestructuredtextLabel* document_view = nullptr;
@@ -62,6 +65,15 @@ private:
 	float layout_width = 0.0f;
 	Dictionary anchor_offsets;
 	Ref<HTMLLayout> html_layout;
+	dockit::HTMLInteractionController html_interaction;
+	String rendered_source_html;
+	dockit::HTMLSourceOpenAttributes source_open_attributes;
+	String rendered_author_css;
+	String rendered_default_css;
+	String rendered_base_dir;
+	String rendered_source_path;
+	bool rebuilding_layout = false;
+	void on_html_edit();
 	struct HTMLScrollbarGesture {
 		Ref<HTMLLayout> layout;
 		dockit::HTMLScrollbarDrag drag;
@@ -159,6 +171,7 @@ private:
 	RSTDocumentCanvas* document_canvas = nullptr;
 	int32_t extra_font_size = 0;
 	bool open_external_links = true;
+	bool html_interaction_enabled = true;
 	bool selection_enabled = true;
 	WordSelectionMode word_selection_mode = WORD_SELECTION_MODE_AUTO;
 	bool deselect_on_focus_loss_enabled = true;
@@ -197,6 +210,8 @@ public:
 	int32_t get_extra_font_size() const;														// 返回附加字号
 	void set_open_external_links(bool p_enabled);												// 设置自动打开外部链接功能
 	bool get_open_external_links() const;														// 返回自动打开外部链接功能
+	void set_html_interaction_enabled(bool p_enabled);							// 设置嵌入 HTML 控件的交互状态
+	bool is_html_interaction_enabled() const;								// 返回嵌入 HTML 控件是否允许交互
 	void set_selection_enabled(bool p_enabled);													// 设置是否允许选择文本
 	bool is_selection_enabled() const;															// 返回是否启用文本选择功能
 	void set_deselect_on_focus_loss_enabled(bool p_enabled);									// 设置失焦时清除选区功能

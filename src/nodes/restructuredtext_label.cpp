@@ -3,6 +3,7 @@
 #include "formats/rst/rst_document_parser.h"
 #include "formats/rst/rst_reference_index.h"
 #include "formats/html/elements/html_element.h"
+#include "formats/html/dom/html_document_fragment.h"
 #include "formats/html/resources/html_resource_paths.h"
 #include "formats/html/text/html_font_config.h"
 #include "formats/html/paint/html_paint_run.h"
@@ -479,6 +480,13 @@ void RSTDocumentCanvas::set_rst_text(const String& p_text) {
 }
 
 void RSTDocumentCanvas::clear_document() {
+	html_interaction.cancel();
+	rendered_source_html = String();
+	source_open_attributes.clear();
+	rendered_author_css = String();
+	rendered_default_css = String();
+	rendered_base_dir = String();
+	rendered_source_path = String();
 	rst_text = String();
 	plain_text = String();
 	rendered_block_count = 0;
@@ -506,6 +514,10 @@ void RSTDocumentCanvas::mark_layout_dirty() {
 	}
 	layout_dirty = true;
 	queue_redraw();
+}
+
+void RSTDocumentCanvas::on_html_edit() {
+	if (!rebuilding_layout) mark_layout_dirty();
 }
 
 void RSTDocumentCanvas::update_html_scrollbar_hover(const Ref<HTMLLayout>& p_layout, const Vector2& p_point) {
@@ -1078,6 +1090,7 @@ void RSTDocumentCanvas::rebuild_layout() {
 		return;
 	}
 
+	rebuilding_layout = true;
 	layout_dirty = false;
 	layout_width = width;
 	anchor_offsets.clear();
@@ -1107,9 +1120,42 @@ void RSTDocumentCanvas::rebuild_layout() {
 	const String base_dir = document_view == nullptr ? String("res://") : document_view->get_resource_base_dir();
 	const String source_path = document_view != nullptr && document_view->get_document().is_valid()
 		? document_view->get_document()->get_source_path() : String();
-	const Error parse_error = html_layout->parse_source(html, base_dir, author_css, textures, source_path, true,
-		default_css, fonts, stylesheet_resources);
+	const bool same_configuration = !rendered_source_html.is_empty() && rendered_author_css == author_css &&
+		rendered_default_css == default_css && rendered_base_dir == base_dir && rendered_source_path == source_path;
+	const bool reuse_document = same_configuration && rendered_source_html == html;
+	Error parse_error = OK;
+	if (!same_configuration) {
+		parse_error = html_layout->parse_source(html, base_dir, author_css, textures, source_path, true,
+			default_css, fonts, stylesheet_resources);
+		if (parse_error == OK) {
+			source_open_attributes.clear();
+			dockit::HTMLReconciledNodeMap matched;
+			const auto children = html_layout->get_body()->get_child_nodes();
+			for (int64_t i = 0; i < children.size(); ++i)
+				dockit::map_equal_html_tree(children[i], children[i], matched, source_open_attributes);
+		}
+	}
+	else if (!reuse_document) {
+		const int64_t body_start = html.find("<body>");
+		const int64_t body_end = html.rfind("</body>");
+		if (body_start < 0 || body_end < body_start) parse_error = ERR_PARSE_ERROR;
+		else {
+			const String contents = html.substr(body_start + 6, body_end - body_start - 6);
+			const Ref<HTMLDocumentFragment> fragment = html_layout->parse_fragment(contents, html_layout->get_body());
+			if (fragment.is_null()) parse_error = ERR_PARSE_ERROR;
+			else {
+				dockit::HTMLReconciledNodeMap matched;
+				dockit::HTMLSourceOpenAttributes next_source_open;
+				int32_t retained = 0;
+				int32_t rebuilt = 0;
+				parse_error = dockit::reconcile_html_children(html_layout->get_body(), fragment->get_child_nodes(),
+					matched, retained, rebuilt, source_open_attributes, next_source_open);
+				if (parse_error == OK) source_open_attributes = std::move(next_source_open);
+			}
+		}
+	}
 	if (parse_error != OK) {
+		rebuilding_layout = false;
 		plain_text = String();
 		content_height = 1.0f;
 		set_custom_minimum_size(Vector2(1.0f, content_height));
@@ -1117,9 +1163,18 @@ void RSTDocumentCanvas::rebuild_layout() {
 		queue_redraw();
 		return;
 	}
+	if (same_configuration) html_layout->update_embedded_textures(textures);
+	rendered_source_html = html;
+	rendered_author_css = author_css;
+	rendered_default_css = default_css;
+	rendered_base_dir = base_dir;
+	rendered_source_path = source_path;
+	html_interaction.set_layout(html_layout);
+	html_layout->set_edit_callback(callable_mp(this, &RSTDocumentCanvas::on_html_edit));
 	const int32_t viewport_height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(get_size().y)));
 	const Error layout_error = html_layout->layout(Vector2i(std::max<int32_t>(1, static_cast<int32_t>(std::ceil(width))), viewport_height));
 	if (layout_error != OK) {
+		rebuilding_layout = false;
 		plain_text = String();
 		content_height = 1.0f;
 		set_custom_minimum_size(Vector2(1.0f, content_height));
@@ -1147,11 +1202,17 @@ void RSTDocumentCanvas::rebuild_layout() {
 	set_custom_minimum_size(Vector2(1.0f, content_height));
 	update_minimum_size();
 	queue_redraw();
+	rebuilding_layout = false;
 }
 
 void RSTDocumentCanvas::_notification(int p_what) {
 	if (p_what == NOTIFICATION_RESIZED || p_what == NOTIFICATION_THEME_CHANGED) mark_layout_dirty();
 	if (p_what == NOTIFICATION_MOUSE_EXIT) {
+		if (document_view != nullptr && document_view->is_html_interaction_enabled()) {
+			const auto hover = html_interaction.hover(std::nullopt);
+			if (hover == dockit::HTMLHoverUpdate::layout) mark_layout_dirty();
+			else if (hover == dockit::HTMLHoverUpdate::paint_only) queue_redraw();
+		}
 		update_html_scrollbar_hover(Ref<HTMLLayout>());
 		if (!html_scrollbar_drag) set_default_cursor_shape(CURSOR_ARROW);
 	}
@@ -1163,6 +1224,8 @@ void RSTDocumentCanvas::_notification(int p_what) {
 		}
 	}
 	if (p_what == NOTIFICATION_FOCUS_EXIT) {
+		html_interaction.cancel();
+		html_interaction.blur();
 		if (document_view != nullptr && document_view->is_deselect_on_focus_loss_enabled()) clear_selection();
 		selection_drag_attempt = false;
 		if (html_scrollbar_drag) {
@@ -1349,6 +1412,11 @@ void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 				accept_event();
 				return;
 			}
+			if (document_view != nullptr && document_view->is_html_interaction_enabled() && html_layout.is_valid()) {
+				html_interaction.set_layout(html_layout);
+				html_interaction.press(dockit::pointer_input_from_mouse(*mouse_button.ptr(), point,
+					double_click ? 2 : 1));
+			}
 
 			dragging_selection = can_select;
 			if (can_select) {
@@ -1382,7 +1450,13 @@ void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 
 			if (!selection_dragged) {
 				const Vector2 release_position = mouse_button->get_position();
-				const String uri = link_uri_at_position(release_position);
+				const bool interactive = document_view != nullptr && document_view->is_html_interaction_enabled() &&
+					html_interaction.is_pointer_active();
+				const auto outcome = interactive ? html_interaction.release(
+					dockit::pointer_input_from_mouse(*mouse_button.ptr(), release_position),
+					!mouse_button->is_canceled() && release_position.distance_squared_to(press_position) <= 16.0f) :
+					dockit::HTMLInteractionController::ReleaseResult();
+				const String uri = interactive ? outcome.link_uri : link_uri_at_position(release_position);
 				if (!uri.is_empty() && document_view != nullptr) {
 					document_view->activate_link_uri(uri);
 				}
@@ -1394,6 +1468,9 @@ void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 						v_scroll->set_value(std::min<float>(std::max<float>(0.0f, footnote_target - 8.0f), max_scroll));
 					}
 				}
+			}
+			else if (html_interaction.is_pointer_active()) {
+				html_interaction.release(dockit::pointer_input_from_mouse(*mouse_button.ptr(), mouse_button->get_position()), false);
 			}
 			dragging_selection = false;
 			selection_dragged = false;
@@ -1425,6 +1502,11 @@ void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 	}
 
 	if (mouse_motion.is_valid() && dragging_selection) {
+		if (document_view != nullptr && document_view->is_html_interaction_enabled()) {
+			const auto hover = html_interaction.hover(mouse_motion->get_position());
+			if (hover == dockit::HTMLHoverUpdate::layout) mark_layout_dirty();
+			else if (hover == dockit::HTMLHoverUpdate::paint_only) queue_redraw();
+		}
 		const Vector2 delta = mouse_motion->get_position() - press_position;
 		if (std::abs(delta.x) > 3.0f || std::abs(delta.y) > 3.0f) {
 			if (!selection_dragged) {
@@ -1443,6 +1525,11 @@ void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 	if (mouse_motion.is_valid()) {
 		// Update cursor based on what's under the mouse
 		const Vector2 mouse_position = mouse_motion->get_position();
+		if (document_view != nullptr && document_view->is_html_interaction_enabled()) {
+			const auto hover = html_interaction.hover(mouse_position);
+			if (hover == dockit::HTMLHoverUpdate::layout) mark_layout_dirty();
+			else if (hover == dockit::HTMLHoverUpdate::paint_only) queue_redraw();
+		}
 		const bool in_canvas = Rect2(Vector2(), get_size()).has_point(mouse_position);
 		update_html_scrollbar_hover(in_canvas ? html_layout : Ref<HTMLLayout>(), mouse_position);
 		if (html_layout.is_valid() && html_layout->scrollbar_at(mouse_position)) {
@@ -1459,6 +1546,15 @@ void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 	}
 
 	const Ref<InputEventKey> key = p_event;
+	if (key.is_valid() && document_view != nullptr && document_view->is_html_interaction_enabled() &&
+		html_interaction.has_focused_element()) {
+		const auto result = html_interaction.dispatch_key(*key.ptr());
+		if (!result.link_uri.is_empty()) document_view->activate_link_uri(result.link_uri);
+		if (!result.default_allowed) {
+			accept_event();
+			return;
+		}
+	}
 	if (key.is_valid() && key->is_pressed() && !key->is_echo()) {
 		if (document_view != nullptr && document_view->is_shortcut_keys_enabled() && key->is_action("ui_text_select_all", true)) {
 			select_all();
@@ -1530,6 +1626,8 @@ void RestructuredtextLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_extra_font_size"), &RestructuredtextLabel::get_extra_font_size);
 	ClassDB::bind_method(D_METHOD("set_open_external_links", "enabled"), &RestructuredtextLabel::set_open_external_links);
 	ClassDB::bind_method(D_METHOD("get_open_external_links"), &RestructuredtextLabel::get_open_external_links);
+	ClassDB::bind_method(D_METHOD("set_html_interaction_enabled", "enabled"), &RestructuredtextLabel::set_html_interaction_enabled);
+	ClassDB::bind_method(D_METHOD("is_html_interaction_enabled"), &RestructuredtextLabel::is_html_interaction_enabled);
 	ClassDB::bind_method(D_METHOD("set_selection_enabled", "enabled"), &RestructuredtextLabel::set_selection_enabled);
 	ClassDB::bind_method(D_METHOD("is_selection_enabled"), &RestructuredtextLabel::is_selection_enabled);
 	ClassDB::bind_method(D_METHOD("set_word_selection_mode", "mode"), &RestructuredtextLabel::set_word_selection_mode);
@@ -1583,6 +1681,7 @@ void RestructuredtextLabel::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "root_subfolder", PROPERTY_HINT_DIR), "set_root_subfolder", "get_root_subfolder");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "extra_font_size", PROPERTY_HINT_RANGE, "0,16,1"), "set_extra_font_size", "get_extra_font_size");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "open_external_links"), "set_open_external_links", "get_open_external_links");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "html_interaction_enabled"), "set_html_interaction_enabled", "is_html_interaction_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "autowrap_mode", PROPERTY_HINT_ENUM, "Off,Arbitrary,Word,Word (Smart)"), "set_autowrap_mode", "get_autowrap_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "autowrap_trim_flags", PROPERTY_HINT_FLAGS, "Trim Spaces After Break:64,Trim Spaces Before Break:128"), "set_autowrap_trim_flags", "get_autowrap_trim_flags");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "fit_content"), "set_fit_content", "is_fit_content_enabled");
@@ -1821,6 +1920,19 @@ void RestructuredtextLabel::set_open_external_links(bool p_enabled) {
 
 bool RestructuredtextLabel::get_open_external_links() const {
 	return open_external_links;
+}
+
+void RestructuredtextLabel::set_html_interaction_enabled(bool p_enabled) {
+	if (html_interaction_enabled == p_enabled) return;
+	html_interaction_enabled = p_enabled;
+	if (document_canvas != nullptr && !p_enabled) {
+		document_canvas->html_interaction.cancel();
+		document_canvas->html_interaction.blur();
+	}
+}
+
+bool RestructuredtextLabel::is_html_interaction_enabled() const {
+	return html_interaction_enabled;
 }
 
 Error RestructuredtextLabel::load_rst_file(const String& p_path) {

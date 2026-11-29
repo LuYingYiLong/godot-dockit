@@ -200,6 +200,7 @@
     <ClCompile Include="src\formats\html\css\html_style_sheet.cpp" />
     <ClCompile Include="src\formats\html\dom\html_document_fragment.cpp" />
     <ClCompile Include="src\formats\html\dom\html_dom.cpp" />
+    <ClCompile Include="src\formats\html\dom\html_dom_reconciler.cpp" />
     <ClCompile Include="src\formats\html\dom\html_dom_events.cpp" />
     <ClCompile Include="src\formats\html\dom\html_dom_mutations.cpp" />
     <ClCompile Include="src\formats\html\dom\html_mutation_observer.cpp" />
@@ -240,6 +241,7 @@
     <ClCompile Include="src\formats\html\events\html_window.cpp" />
     <ClCompile Include="src\formats\html\html_behavior.cpp" />
     <ClCompile Include="src\formats\html\html_document.cpp" />
+    <ClCompile Include="src\formats\html\html_interaction_controller.cpp" />
     <ClCompile Include="src\formats\html\html_layout.cpp" />
     <ClCompile Include="src\formats\html\layout\grid\litehtml_grid_placement.cpp" />
     <ClCompile Include="src\formats\html\layout\grid\litehtml_grid_tracks.cpp" />
@@ -441,6 +443,7 @@
     <ClInclude Include="src\formats\html\css\html_style_sheet.h" />
     <ClInclude Include="src\formats\html\dom\html_document_fragment.h" />
     <ClInclude Include="src\formats\html\dom\html_dom.h" />
+    <ClInclude Include="src\formats\html\dom\html_dom_reconciler.h" />
     <ClInclude Include="src\formats\html\dom\html_mutation_observer.h" />
     <ClInclude Include="src\formats\html\dom\html_node.h" />
     <ClInclude Include="src\formats\html\dom\html_range.h" />
@@ -489,6 +492,7 @@
     <ClInclude Include="src\formats\html\events\html_window.h" />
     <ClInclude Include="src\formats\html\html_behavior.h" />
     <ClInclude Include="src\formats\html\html_document.h" />
+    <ClInclude Include="src\formats\html\html_interaction_controller.h" />
     <ClInclude Include="src\formats\html\html_layout.h" />
     <ClInclude Include="src\formats\html\layout\grid\litehtml_grid_placement.h" />
     <ClInclude Include="src\formats\html\layout\grid\litehtml_grid_tracks.h" />

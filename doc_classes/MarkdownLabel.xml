@@ -453,6 +453,9 @@
 		<member name="fit_content" type="bool" setter="set_fit_content" getter="is_fit_content_enabled" default="false">
 			If [code]true[/code], the control reports the rendered content height as its minimum height.
 		</member>
+		<member name="html_interaction_enabled" type="bool" setter="set_html_interaction_enabled" getter="is_html_interaction_enabled" default="true">
+			Enables DOM pointer and keyboard events, plus click actions for embedded HTML [code]&lt;details&gt;[/code] and checkbox or radio inputs. Disabling this property keeps links, footnotes, text selection, and scrolling available.
+		</member>
 		<member name="layout_flush_interval_msec" type="int" setter="set_layout_flush_interval_msec" getter="get_layout_flush_interval_msec" default="33">
 			Deferred streaming layout flush interval in milliseconds. Clamped to [code][1, 1000][/code].
 		</member>

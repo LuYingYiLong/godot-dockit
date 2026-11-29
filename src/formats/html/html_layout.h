@@ -31,14 +31,28 @@
 namespace godot {
 	class CanvasItem;
 	class InputEvent;
+	class InputEventKey;
 	class Node;
 	class StyleBox;
 	class Texture2D;
 	class Tween;
 }
 
+class HTMLLayout;
+class HTMLElement;
+class RSTDocumentCanvas;
+
 namespace dockit {
+	struct HTMLPointerInput;
+	bool dispatch_html_pointer_event(HTMLLayout& p_layout, const godot::StringName& p_type,
+		const godot::Ref<HTMLElement>& p_target, const HTMLPointerInput& p_input, bool p_cancelable,
+		const godot::Ref<HTMLElement>& p_related_target);
+	void dispatch_html_hover_events(HTMLLayout& p_layout, const godot::TypedArray<HTMLElement>& p_previous,
+		const godot::Vector2& p_position);
+	bool dispatch_html_key_event(HTMLLayout& p_layout, const godot::StringName& p_type,
+		const godot::Ref<HTMLElement>& p_target, const godot::InputEventKey& p_event);
 	class HTMLDOM;
+	class HTMLInteractionController;
 	class MarkdownLayoutDocument;
 	class HTMLPaintRecorder;
 	class HTMLTextControlNode;
@@ -105,6 +119,13 @@ namespace dockit { struct HTMLLayoutStatistics; }
 class HTMLLayout : public godot::RefCounted {
 	GDCLASS(HTMLLayout, godot::RefCounted)
 
+	friend class dockit::HTMLInteractionController;
+	friend bool dockit::dispatch_html_pointer_event(HTMLLayout&, const godot::StringName&,
+		const godot::Ref<HTMLElement>&, const dockit::HTMLPointerInput&, bool, const godot::Ref<HTMLElement>&);
+	friend void dockit::dispatch_html_hover_events(HTMLLayout&, const godot::TypedArray<HTMLElement>&,
+		const godot::Vector2&);
+	friend bool dockit::dispatch_html_key_event(HTMLLayout&, const godot::StringName&,
+		const godot::Ref<HTMLElement>&, const godot::InputEventKey&);
 	friend class HTMLElement;
 	friend class HTMLNode;
 	friend class HTMLWindow;
@@ -150,6 +171,7 @@ class HTMLLayout : public godot::RefCounted {
 	friend class ::HTMLLabelCanvas;
 	friend class ::HTMLPrintLayout;
 	friend class MarkdownLabelCanvas;
+	friend class RSTDocumentCanvas;
 	friend class HTMLRange;
 	friend class HTMLAnimation;
 	friend class dockit::HTMLDOM;

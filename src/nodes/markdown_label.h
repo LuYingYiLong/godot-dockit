@@ -1,6 +1,7 @@
 #pragma once
 
 #include "formats/html/layout/html_geometry.h"
+#include "formats/html/html_interaction_controller.h"
 #include "formats/html/text/html_text_selection.h"
 #include "formats/markdown/markdown_parser.h"
 #include "formats/markdown/markdown_layout_document.h"
@@ -141,6 +142,7 @@ private:
 	std::vector<MarkdownCanvasItem> items;
 	std::vector<MarkdownCanvasLine> lines;
 	bool layout_dirty = true;
+	bool rebuilding_layout = false;
 	bool dragging_selection = false;
 	bool selection_dragged = false;
 	bool selection_drag_attempt = false;
@@ -169,6 +171,7 @@ private:
 	godot::Ref<HTMLLayout> hovered_html_scrollbar_layout;
 	void update_html_scrollbar_hover(const godot::Ref<HTMLLayout>& p_layout, const godot::Vector2& p_point = {});
 	Ref<HTMLLayout> pressed_html_layout;
+	dockit::HTMLInteractionController html_interaction;
 	uintptr_t pressed_html_link = 0;
 	Dictionary anchor_offsets;
 	struct HTMLAnchorSource {
@@ -217,6 +220,7 @@ private:
 	void update_pointer(const Vector2& p_position);
 	void queue_pointer_update();
 	void refresh_pointer();
+	static void refresh_after_html_edit(uint64_t p_canvas);
 	int64_t hit_test_document(const Vector2& p_position) const;
 	String link_uri_at_position(const Vector2& p_position) const;
 	String link_uri_at_character(int64_t p_character) const;
@@ -336,6 +340,7 @@ private:
 	int32_t extra_font_size = 0;
 	bool parse_latex = false;
 	bool parse_html = false;
+	bool html_interaction_enabled = true;
 	SoftBreakMode soft_break_mode = SOFT_BREAK_SPACE;
 	Ref<CSSStyleSheet> stylesheet;
 	bool parse_gfm = true;
@@ -388,6 +393,8 @@ public:
 	SoftBreakMode get_soft_break_mode() const; // 获取 Markdown 软换行的显示方式
 	void set_parse_html(bool p_enabled);														// 设置是否解析 HTML 语法
 	bool is_parsing_html() const;																// 返回是否解析 HTML
+	void set_html_interaction_enabled(bool p_enabled);							// 设置嵌入 HTML 控件的交互状态
+	bool is_html_interaction_enabled() const;								// 返回嵌入 HTML 控件是否允许交互
 	bool is_parsing_latex() const;																// 返回是否解析 LaTeX
 	void set_parse_gfm(bool p_enabled);															// 设置是否解析 GFM 语法
 	bool is_parsing_gfm() const;																// 返回是否解析 GFM

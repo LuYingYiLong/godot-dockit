@@ -1494,6 +1494,14 @@ void MarkdownLabelCanvas::refresh_after_html_resource(uint64_t p_canvas) {
 	}
 }
 
+void MarkdownLabelCanvas::refresh_after_html_edit(uint64_t p_canvas) {
+	if (auto* canvas = Object::cast_to<MarkdownLabelCanvas>(ObjectDB::get_instance(ObjectID(p_canvas)))) {
+		if (canvas->rebuilding_layout) return;
+		canvas->mark_layout_dirty();
+		callable_mp(canvas, &MarkdownLabelCanvas::rebuild_layout).call_deferred();
+	}
+}
+
 bool MarkdownLabelCanvas::process_pending_local_images() {
 	if (s_pending_local_image_uris.empty()) {
 		return false;
@@ -1958,6 +1966,7 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	const float width = std::max<float>(1.0f, get_size().x);
 	const int32_t height = is_inside_tree() ? std::max(1, int(get_viewport_rect().size.y)) : 1;
 	if (!layout_dirty && std::abs(width - layout_width) < 0.01f && height == layout_html_height) return;
+	rebuilding_layout = true;
 	layout_dirty = false;
 	layout_width = width;
 	layout_html_height = height;
@@ -1983,6 +1992,7 @@ void MarkdownLabelCanvas::rebuild_layout() {
 		Vector2i(std::max(1, int(width)), height), label ? label->get_resource_base_dir() : String("res://"),
 		label ? label->get_stylesheet() : Ref<CSSStyleSheet>());
 	if (error != OK) {
+		rebuilding_layout = false;
 		if (label) label->emit_signal("render_warning", "Could not build the Markdown HTML tree; keeping the previous preview.", 0);
 		return;
 	}
@@ -1997,6 +2007,8 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	plain_text = error == OK && html.is_valid() ? html->get_plain_text() : String();
 	content_height = error == OK && html.is_valid() ? std::max(1, html->get_content_size().y) : 1;
 	if (html.is_valid()) {
+		html_interaction.set_layout(html);
+		html->set_edit_callback(callable_mp_static(&MarkdownLabelCanvas::refresh_after_html_edit).bind(get_instance_id()));
 		html->set_resource_layout_callback(callable_mp_static(&MarkdownLabelCanvas::refresh_after_html_resource).bind(get_instance_id()));
 		MarkdownCanvasItem item;
 		item.type = MARKDOWN_BLOCK_HTML;
@@ -2028,6 +2040,7 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	update_internal_processing();
 	queue_pointer_update();
 	if (label) label->notify_canvas_layout_changed();
+	rebuilding_layout = false;
 }
 
 double MarkdownLabelCanvas::get_offset_for_source_line(double p_line, int32_t p_line_count) {
@@ -2116,6 +2129,11 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 	}
 
 	if (p_what == NOTIFICATION_MOUSE_EXIT) {
+		if (label != nullptr && label->is_html_interaction_enabled()) {
+			const auto hover = html_interaction.hover(std::nullopt);
+			if (hover == dockit::HTMLHoverUpdate::layout) mark_layout_dirty();
+			else if (hover == dockit::HTMLHoverUpdate::paint_only) queue_redraw();
+		}
 		update_html_scrollbar_hover({});
 		pressed_html_link = 0;
 		pressed_markdown = false;
@@ -2133,6 +2151,8 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 	}
 
 	if (p_what == NOTIFICATION_FOCUS_EXIT || p_what == NOTIFICATION_EXIT_TREE) {
+		html_interaction.cancel();
+		html_interaction.blur();
 		pressed_html_link = 0;
 		pressed_html_layout.unref();
 		pressed_markdown = false;
@@ -2747,6 +2767,12 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 						return;
 					}
 					pressed_html_link = pressed_html_layout->find_link_at(html_position).id;
+					if (label->is_html_interaction_enabled()) {
+						html_interaction.set_layout(pressed_html_layout);
+						html_interaction.press(dockit::pointer_input_from_mouse(*mouse_button.ptr(), html_position,
+							double_click ? 2 : 1));
+					if (html_interaction.has_focused_element() && !has_focus()) grab_focus();
+					}
 					over_selectable_text = pressed_html_layout->hit_test_selectable_text(html_position, &pressed_blank);
 					pressed_blank = pressed_blank && pressed_html_link == 0;
 				}
@@ -2821,15 +2847,21 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 			if (pressed_html_layout.is_valid()) {
 				Vector2 html_position;
 				const Ref<HTMLLayout> html = clicked ? html_at_position(up_position, html_position) : Ref<HTMLLayout>();
-				const HTMLLayout::LinkHit hit = html == pressed_html_layout
-					? html->find_link_at(html_position) : HTMLLayout::LinkHit{};
-				const bool link_clicked = pressed_html_link != 0 && pressed_html_link == hit.id;
+				String link_uri;
+				if (label->is_html_interaction_enabled() && html_interaction.is_pointer_active()) {
+					const auto outcome = html_interaction.release(dockit::pointer_input_from_mouse(*mouse_button.ptr(),
+						html == pressed_html_layout ? html_position : up_position), clicked && html == pressed_html_layout);
+					link_uri = outcome.link_uri;
+				}
+				else {
+					const HTMLLayout::LinkHit hit = html == pressed_html_layout
+						? html->find_link_at(html_position) : HTMLLayout::LinkHit{};
+					if (pressed_html_link != 0 && pressed_html_link == hit.id) link_uri = hit.uri;
+				}
 				pressed_html_link = 0;
 				pressed_html_layout.unref();
 				accept_event();
-				if (link_clicked) {
-					label->activate_link_uri(hit.uri);
-				}
+				if (!link_uri.is_empty()) label->activate_link_uri(link_uri);
 				return;
 			}
 
@@ -2883,6 +2915,14 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 			return;
 		}
 		const Vector2 current_position = mouse_motion->get_position();
+		if (label->is_html_interaction_enabled()) {
+			Vector2 html_position;
+			const Ref<HTMLLayout> html = html_at_position(current_position, html_position);
+			if (html.is_valid()) html_interaction.set_layout(html);
+			const auto hover = html_interaction.hover(html.is_valid() ? std::optional<Vector2>(html_position) : std::nullopt);
+			if (hover == dockit::HTMLHoverUpdate::layout) mark_layout_dirty();
+			else if (hover == dockit::HTMLHoverUpdate::paint_only) queue_redraw();
+		}
 		const bool moved = current_position.distance_squared_to(press_position) > DRAG_DEADZONE_SQUARED;
 		if (moved) {
 			pressed_blank = false;
@@ -2912,6 +2952,14 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 
 	const Ref<InputEventKey> key_event = p_event;
 	if (key_event.is_valid() && key_event->is_pressed()) {
+		if (label->is_html_interaction_enabled() && html_interaction.has_focused_element()) {
+			const auto result = html_interaction.dispatch_key(*key_event.ptr());
+			if (!result.link_uri.is_empty()) label->activate_link_uri(result.link_uri);
+			if (!result.default_allowed) {
+				accept_event();
+				return;
+			}
+		}
 		if (label->is_shortcut_keys_enabled() && key_event->is_action("ui_text_select_all", true)) {
 			select_all();
 			accept_event();
@@ -2938,6 +2986,12 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 			return;
 		}
 		return;
+	}
+	const Ref<InputEventKey> key_release = p_event;
+	if (key_release.is_valid() && label->is_html_interaction_enabled() && html_interaction.has_focused_element()) {
+		const auto result = html_interaction.dispatch_key(*key_release.ptr());
+		if (!result.link_uri.is_empty()) label->activate_link_uri(result.link_uri);
+		if (!result.default_allowed) accept_event();
 	}
 }
 
@@ -2996,6 +3050,9 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_parse_html", "enabled"), &MarkdownLabel::set_parse_html);
 	ClassDB::bind_method(D_METHOD("is_parsing_html"), &MarkdownLabel::is_parsing_html);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "parse_html"), "set_parse_html", "is_parsing_html");
+	ClassDB::bind_method(D_METHOD("set_html_interaction_enabled", "enabled"), &MarkdownLabel::set_html_interaction_enabled);
+	ClassDB::bind_method(D_METHOD("is_html_interaction_enabled"), &MarkdownLabel::is_html_interaction_enabled);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "html_interaction_enabled"), "set_html_interaction_enabled", "is_html_interaction_enabled");
 
 	ClassDB::bind_method(D_METHOD("set_parse_gfm", "enabled"), &MarkdownLabel::set_parse_gfm);
 	ClassDB::bind_method(D_METHOD("is_parsing_gfm"), &MarkdownLabel::is_parsing_gfm);
@@ -3298,6 +3355,22 @@ void MarkdownLabel::set_parse_html(bool p_enabled) {
 
 bool MarkdownLabel::is_parsing_html() const {
 	return parse_html;
+}
+
+void MarkdownLabel::set_html_interaction_enabled(bool p_enabled) {
+	if (html_interaction_enabled == p_enabled) return;
+	html_interaction_enabled = p_enabled;
+	if (canvas != nullptr) {
+		if (!p_enabled) {
+			canvas->html_interaction.cancel();
+			canvas->html_interaction.blur();
+		}
+		canvas->queue_pointer_update();
+	}
+}
+
+bool MarkdownLabel::is_html_interaction_enabled() const {
+	return html_interaction_enabled;
 }
 
 String MarkdownLabel::get_markdown_text() const {

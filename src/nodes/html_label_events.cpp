@@ -6,6 +6,7 @@
 #include "formats/html/events/html_event.h"
 #include "formats/html/events/html_window.h"
 #include "formats/html/html_layout.h"
+#include "formats/html/html_interaction_controller.h"
 
 #include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
@@ -132,136 +133,34 @@ bool HTMLLabelCanvas::dispatch_pointer_event(const StringName& p_type, const Ref
 bool HTMLLabelCanvas::dispatch_pointer_event(const StringName& p_type, const Ref<HTMLElement>& p_target,
 	const PointerInfo& p_info, bool p_cancelable, const Ref<HTMLElement>& p_related_target) {
 	if (!label || label->layout.is_null()) return true;
-	if (p_target.is_null() || !p_target->is_valid()) return true;
-	auto& dom = label->layout->get_dom();
-	const bool pointer = p_type == StringName("pointerdown") || p_type == StringName("pointerup") ||
-		p_type == StringName("pointermove") || p_type == StringName("pointerover") || p_type == StringName("pointerout") ||
-		p_type == StringName("pointerenter") || p_type == StringName("pointerleave") || p_type == StringName("pointercancel");
-	if (p_type == StringName("pointerdown")) dom.begin_pointer(p_info.pointer_id);
-	Ref<HTMLElement> dispatch_target = p_target;
-	if (pointer && p_type != StringName("pointerdown")) {
-		if (const Ref<HTMLElement> captured = dom.get_pointer_capture(p_info.pointer_id); captured.is_valid()) dispatch_target = captured;
-	}
-	Ref<HTMLMouseEvent> event;
-	Ref<HTMLPointerEvent> pointer_event;
-	if (pointer) {
-		pointer_event.instantiate();
-		event = pointer_event;
-	}
-	else event.instantiate();
-	const bool bubbles = p_type != StringName("mouseenter") && p_type != StringName("mouseleave") &&
-		p_type != StringName("pointerenter") && p_type != StringName("pointerleave");
-	event->set_type(p_type);
-	event->set_bubbles(bubbles);
-	event->set_cancelable(p_cancelable);
-	event->set_composed(true);
-	event->mark_trusted();
-	const int button = p_info.button;
-	event->set_button(button);
-	event->set_buttons(p_info.buttons);
-	event->set_detail(p_info.detail);
-	event->set_position(p_info.position - label->get_visible_rect().position);
-	event->set_related_target(p_related_target);
-	event->set_shift_pressed(p_info.shift);
-	event->set_ctrl_pressed(p_info.ctrl);
-	event->set_alt_pressed(p_info.alt);
-	event->set_meta_pressed(p_info.meta);
-	if (pointer_event.is_valid()) {
-		pointer_event->set_pointer_id(p_info.pointer_id);
-		pointer_event->set_pointer_type(p_info.kind == PointerKind::TOUCH ? StringName("touch") :
-			p_info.kind == PointerKind::PEN ? StringName("pen") : StringName("mouse"));
-		pointer_event->set_is_primary(p_info.primary);
-	}
-	dom.dispatch_event(dispatch_target, event);
-	const bool not_canceled = !event->is_default_prevented();
-	if (p_type == StringName("pointerup") || p_type == StringName("pointercancel")) dom.end_pointer(p_info.pointer_id);
-	return not_canceled;
+	dockit::HTMLPointerInput input;
+	input.position = p_info.position - label->get_visible_rect().position;
+	input.button = p_info.button;
+	input.buttons = p_info.buttons;
+	input.detail = p_info.detail;
+	input.pointer_id = p_info.pointer_id;
+	input.pointer_kind = p_info.kind == PointerKind::TOUCH ? 1 : p_info.kind == PointerKind::PEN ? 2 : 0;
+	input.primary = p_info.primary;
+	input.shift = p_info.shift;
+	input.ctrl = p_info.ctrl;
+	input.alt = p_info.alt;
+	input.meta = p_info.meta;
+	return dockit::dispatch_html_pointer_event(*label->layout.ptr(), p_type, p_target, input, p_cancelable, p_related_target);
 }
 
 bool HTMLLabelCanvas::dispatch_hover_events(const TypedArray<HTMLElement>& p_previous, const Vector2& p_position) {
-	if (!label || label->layout.is_null()) return false;
-	const TypedArray<HTMLElement> next = label->layout->get_hovered_elements();
-	std::vector<Ref<HTMLElement>> leaving;
-	std::vector<Ref<HTMLElement>> entering;
-	Ref<HTMLElement> old_target;
-	Ref<HTMLElement> new_target;
-	for (int64_t index = 0; index < p_previous.size(); ++index) {
-		const Ref<HTMLElement> element = p_previous[index];
-		if (element.is_null() || !element->is_valid() || !element->is_connected()) continue;
-		if (old_target.is_null()) old_target = element;
-		bool present = false;
-		for (int64_t other = 0; other < next.size(); ++other) {
-			const Ref<HTMLElement> candidate = next[other];
-			if (candidate.ptr() == element.ptr()) {
-				present = true;
-				break;
-			}
-		}
-		if (!present) leaving.push_back(element);
-	}
-	for (int64_t index = next.size() - 1; index >= 0; --index) {
-		const Ref<HTMLElement> element = next[index];
-		if (element.is_null() || !element->is_valid() || !element->is_connected()) continue;
-		new_target = element;
-		bool present = false;
-		for (int64_t other = 0; other < p_previous.size(); ++other) {
-			const Ref<HTMLElement> candidate = p_previous[other];
-			if (candidate.ptr() == element.ptr()) {
-				present = true;
-				break;
-			}
-		}
-		if (!present) entering.push_back(element);
-	}
-	PointerInfo info;
-	info.position = p_position;
-	info.button = -1;
-	info.buttons = int(Input::get_singleton()->get_mouse_button_mask());
-	if (old_target != new_target && old_target.is_valid()) {
-		dispatch_pointer_event(StringName("pointerout"), old_target, info, false, new_target);
-		for (const Ref<HTMLElement>& element : leaving)
-			dispatch_pointer_event(StringName("pointerleave"), element, info, false, new_target);
-		dispatch_pointer_event(StringName("mouseout"), old_target, info, false, new_target);
-		for (const Ref<HTMLElement>& element : leaving)
-			dispatch_pointer_event(StringName("mouseleave"), element, info, false, new_target);
-	}
-	if (old_target != new_target && new_target.is_valid()) {
-		dispatch_pointer_event(StringName("pointerover"), new_target, info, false, old_target);
-		for (const Ref<HTMLElement>& element : entering)
-			dispatch_pointer_event(StringName("pointerenter"), element, info, false, old_target);
-		dispatch_pointer_event(StringName("mouseover"), new_target, info, false, old_target);
-		for (const Ref<HTMLElement>& element : entering)
-			dispatch_pointer_event(StringName("mouseenter"), element, info, false, old_target);
-	}
+	if (label && label->layout.is_valid())
+		dockit::dispatch_html_hover_events(*label->layout.ptr(), p_previous, p_position - label->get_visible_rect().position);
 	return false;
 }
 
 bool HTMLLabelCanvas::dispatch_key_event(const StringName& p_type, const InputEventKey& p_key) {
 	if (!label || label->layout.is_null()) return false;
-	auto& dom = label->layout->get_dom();
-	const bool pressed = p_type == StringName("keydown");
-	Ref<HTMLKeyboardEvent> event;
-	event.instantiate();
-	event->set_type(p_type);
-	event->set_bubbles(true);
-	event->set_cancelable(pressed);
-	event->mark_trusted();
-	event->set_keycode(int(p_key.get_keycode()));
-	event->set_physical_keycode(int(p_key.get_physical_keycode()));
-	event->set_key_label(int(p_key.get_key_label()));
-	event->set_unicode(int(p_key.get_unicode()));
-	event->set_shift_pressed(p_key.is_shift_pressed());
-	event->set_ctrl_pressed(p_key.is_ctrl_pressed());
-	event->set_alt_pressed(p_key.is_alt_pressed());
-	event->set_meta_pressed(p_key.is_meta_pressed());
-	event->set_echo(p_key.is_echo());
 	Ref<HTMLElement> target = focused_element;
 	if (target.is_null() || !target->is_valid()) {
 		target = label->layout->get_body();
-		if (target.is_null()) return false;
 	}
-	dom.dispatch_event(target, event);
-	return event->is_default_prevented();
+	return dockit::dispatch_html_key_event(*label->layout.ptr(), p_type, target, p_key);
 }
 
 void HTMLLabelCanvas::dispatch_blur_events(const Ref<HTMLElement>& p_previous, const Ref<HTMLElement>& p_next) {

@@ -534,6 +534,9 @@
     <ClCompile Include="src\formats\html\dom\html_dom.cpp">
       <Filter>Source Files\formats\html\dom</Filter>
     </ClCompile>
+    <ClCompile Include="src\formats\html\dom\html_dom_reconciler.cpp">
+      <Filter>Source Files\formats\html\dom</Filter>
+    </ClCompile>
     <ClCompile Include="src\formats\html\dom\html_dom_events.cpp">
       <Filter>Source Files\formats\html\dom</Filter>
     </ClCompile>
@@ -658,6 +661,9 @@
       <Filter>Source Files\formats\html</Filter>
     </ClCompile>
     <ClCompile Include="src\formats\html\html_document.cpp">
+      <Filter>Source Files\formats\html</Filter>
+    </ClCompile>
+    <ClCompile Include="src\formats\html\html_interaction_controller.cpp">
       <Filter>Source Files\formats\html</Filter>
     </ClCompile>
     <ClCompile Include="src\formats\html\html_layout.cpp">
@@ -1253,6 +1259,9 @@
     <ClInclude Include="src\formats\html\dom\html_dom.h">
       <Filter>Header Files\formats\html\dom</Filter>
     </ClInclude>
+    <ClInclude Include="src\formats\html\dom\html_dom_reconciler.h">
+      <Filter>Header Files\formats\html\dom</Filter>
+    </ClInclude>
     <ClInclude Include="src\formats\html\dom\html_mutation_observer.h">
       <Filter>Header Files\formats\html\dom</Filter>
     </ClInclude>
@@ -1401,6 +1410,9 @@
       <Filter>Header Files\formats\html</Filter>
     </ClInclude>
     <ClInclude Include="src\formats\html\html_document.h">
+      <Filter>Header Files\formats\html</Filter>
+    </ClInclude>
+    <ClInclude Include="src\formats\html\html_interaction_controller.h">
       <Filter>Header Files\formats\html</Filter>
     </ClInclude>
     <ClInclude Include="src\formats\html\html_layout.h">

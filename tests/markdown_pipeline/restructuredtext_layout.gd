@@ -14,6 +14,11 @@ func _check(p_passed: bool, p_message: String) -> void:
 		push_error(p_message)
 
 
+func _settle() -> void:
+	await process_frame
+	await process_frame
+
+
 func _run() -> void:
 	var label: RestructuredtextLabel = RestructuredtextLabel.new()
 	label.size = Vector2(620.0, 520.0)
@@ -98,6 +103,37 @@ Footnote reference [1]_.
 	await process_frame
 	await process_frame
 	_check(wrapped_height > label.get_content_height() + 10.0, "RST autowrap mode was not mapped to HTML layout")
+	_check(label.html_interaction_enabled, "RST HTML interaction should be enabled by default")
+	var body: HTMLElement = label.get_html_layout().get_body()
+	_check(body.set_inner_html("<details id=\"rst-disclosure\"><summary>More</summary><p>Content</p></details>") == OK, "RST DOM edit failed")
+	await process_frame
+	await process_frame
+	var disclosure: HTMLDetailsElement = body.query_selector("#rst-disclosure") as HTMLDetailsElement
+	_check(disclosure != null and not disclosure.open, "RST disclosure did not start closed")
+	if disclosure != null:
+		var summary: HTMLElement = disclosure.query_selector("summary")
+		var canvas: Control = label.get_node("RSTScrollContainer/RSTMarginContainer/RSTDocumentCanvas") as Control
+		var point: Vector2 = canvas.get_global_transform_with_canvas() * summary.get_bounding_rect().get_center()
+		var mouse_down: InputEventMouseButton = InputEventMouseButton.new()
+		mouse_down.button_index = MOUSE_BUTTON_LEFT
+		mouse_down.pressed = true
+		mouse_down.position = point
+		var mouse_up: InputEventMouseButton = InputEventMouseButton.new()
+		mouse_up.button_index = MOUSE_BUTTON_LEFT
+		mouse_up.position = point
+		get_root().push_input(mouse_down, true)
+		get_root().push_input(mouse_up, true)
+		await process_frame
+		await process_frame
+		_check(disclosure.open, "RST summary click did not open details")
+	label.rst_text = "Stable heading\n==============\n\nFirst paragraph"
+	await _settle()
+	var stable_heading: HTMLElement = label.get_html_layout().get_body().query_selector("h1")
+	_check(stable_heading != null, "RST heading was not rendered")
+	label.rst_text = "Stable heading\n==============\n\nUpdated paragraph"
+	await _settle()
+	_check(label.get_html_layout().get_body().query_selector("h1") == stable_heading,
+		"RST source update replaced an unchanged DOM element")
 	label.clear_document()
 	await process_frame
 	_check(label.get_selected_text().is_empty() and label.get_rendered_block_count() == 0, "Clearing RST left stale HTML content")
