@@ -3,16 +3,21 @@ extends Control
 
 const DEFAULT_MARKDOWN: String = """# Streaming mixed-layout preview
 
-This scene sends the source to [MarkdownLabel] in small chunks. Try a tiny chunk size, pause and resume, then compare deferred layout on and off.
+This scene appends editable Markdown in chunks. Small chunks split HTML tags and cross the Markdown-to-HTML boundary below.
 
-## Markdown and inline HTML
+## Markdown before the HTML block
 
-A stream can cross **formatting markers**, `inline code`, links, and a footnote.[^stream]
+A stream can cross **formatting markers**, `inline code`, links, and a footnote.[^stream] The disclosure below is one HTML block in the same layout.
 
-<div style="padding: 12px; border: 2px solid #60a5fa; border-radius: 8px; background-color: #172033;">
-  <h3 style="color: #93c5fd;">An HTML block in the stream</h3>
-  <p>Its layout arrives a few characters at a time, including <strong>nested markup</strong>.</p>
-</div>
+<details id="stream-details" style="padding: 8px; border: 1px solid #60a5fa; border-radius: 6px;">
+<summary>Toggle this disclosure after it appears</summary>
+<p>The DOM handle becomes available when the element is parsed. Its <strong>toggle</strong> event reports state, and this <a href="https://godotengine.org/">link</a> reports through <code>link_pressed</code>.</p>
+<label><input id="stream-check" type="checkbox"> Mark this streamed control</label>
+</details>
+
+## Markdown after the HTML block
+
+This heading and paragraph should return to Markdown after the closing `</details>` tag. Pause at a boundary to flush pending layout, then resume and compare deferred layout with immediate updates.
 
 ## Mixed table cells
 
@@ -62,22 +67,31 @@ func stream_message(label: MarkdownLabel, message: String) -> void:
 @onready var _flush_interval: SpinBox = %FlushIntervalSpinBox
 @onready var _deferred_layout: CheckBox = %DeferredLayoutCheckBox
 @onready var _scroll_follow: CheckBox = %ScrollFollowCheckBox
+@onready var _html_interaction: CheckBox = %HTMLInteractionCheckBox
 @onready var _progress_bar: ProgressBar = %ProgressBar
 @onready var _stream_timer: Timer = %StreamTimer
 
 
-var _source_text: String = ""
-var _next_character: int = 0
-var _chunk_count: int = 0
-var _started_at_msec: int = 0
-var _is_streaming: bool = false
-var _is_paused: bool = false
+var _source_text: String
+var _next_character: int
+var _chunk_count: int
+var _started_at_msec: int
+var _characters_per_second: float
+var _is_streaming: bool
+var _is_paused: bool
+var _connected_details: HTMLDetailsElement
+var _connected_checkbox: HTMLInputElement
+var _details_state: String = "not in preview yet"
+var _checkbox_state: String = "not in preview yet"
+var _layout_state: String = "not rendered yet"
+var _preview_html_length: int
+var _has_preview_snapshot: bool
+var _last_interaction_event: String = "Pause or finish to sync streamed HTML interaction state"
 
 
 func _ready() -> void:
 	_code_edit.text = DEFAULT_MARKDOWN
 	_stream_timer.wait_time = _interval.value / 1000.0
-	_markdown_label.streaming_enabled = true
 	_chunk_size.get_line_edit().caret_blink = true
 	_interval.get_line_edit().caret_blink = true
 	_max_unstable_lines.get_line_edit().caret_blink = true
@@ -91,8 +105,16 @@ func _on_start_button_pressed() -> void:
 	_next_character = 0
 	_chunk_count = 0
 	_started_at_msec = Time.get_ticks_msec()
+	_characters_per_second = 0.0
 	_is_streaming = true
 	_is_paused = false
+	_last_interaction_event = "Streaming started"
+	_disconnect_preview_dom_state()
+	_details_state = "not in preview yet"
+	_checkbox_state = "not in preview yet"
+	_layout_state = "deferred preview; DOM snapshot syncs on pause or completion"
+	_preview_html_length = 0
+	_has_preview_snapshot = false
 	_markdown_label.clear()
 	_apply_layout_options()
 	_start_button.disabled = true
@@ -112,8 +134,16 @@ func _on_pause_button_pressed() -> void:
 	if _is_paused:
 		_stream_timer.stop()
 		_markdown_label.flush_pending_layout()
+		_sync_preview_dom_state()
+		_layout_state = "paused layout snapshot"
+		_last_interaction_event = "Paused; pending layout flushed"
 		_pause_button.text = "Resume"
 	else:
+		_disconnect_preview_dom_state()
+		_details_state = "awaiting next pause or completion"
+		_checkbox_state = "awaiting next pause or completion"
+		_layout_state = "streaming; next interaction sync is on pause or completion"
+		_last_interaction_event = "Streaming resumed"
 		_stream_timer.start()
 		_pause_button.text = "Pause"
 
@@ -126,6 +156,14 @@ func _on_reset_button_pressed() -> void:
 	_chunk_count = 0
 	_is_streaming = false
 	_is_paused = false
+	_characters_per_second = 0.0
+	_disconnect_preview_dom_state()
+	_details_state = "not in preview yet"
+	_checkbox_state = "not in preview yet"
+	_layout_state = "preview cleared"
+	_preview_html_length = 0
+	_has_preview_snapshot = false
+	_last_interaction_event = "Preview cleared"
 	_start_button.disabled = false
 	_pause_button.disabled = true
 	_pause_button.text = "Pause"
@@ -162,6 +200,25 @@ func _on_scroll_follow_toggled(enabled: bool) -> void:
 	_markdown_label.scroll_following = enabled
 
 
+func _on_html_interaction_toggled(enabled: bool) -> void:
+	_markdown_label.html_interaction_enabled = enabled
+	_last_interaction_event = "HTML interaction enabled" if enabled else "HTML interaction disabled"
+
+
+func _on_preview_link_pressed(uri: String) -> void:
+	_last_interaction_event = "Link signal: " + uri
+
+
+func _on_stream_details_toggled(is_open: bool) -> void:
+	_details_state = "open" if is_open else "closed"
+	_last_interaction_event = "Details toggle event: " + ("open" if is_open else "closed")
+
+
+func _on_stream_checkbox_changed(_event: HTMLEvent) -> void:
+	_checkbox_state = "checked" if _connected_checkbox != null and _connected_checkbox.checked else "unchecked"
+	_last_interaction_event = "Checkbox change event"
+
+
 func _apply_layout_options() -> void:
 	_markdown_label.deferred_layout_enabled = _deferred_layout.button_pressed
 	_markdown_label.max_unstable_lines = int(_max_unstable_lines.value)
@@ -174,14 +231,58 @@ func _finish_stream() -> void:
 	_markdown_label.finish_stream()
 	_is_streaming = false
 	_is_paused = false
+	_sync_preview_dom_state()
+	_layout_state = "final layout flushed"
 	_start_button.disabled = false
 	_pause_button.disabled = true
 	_pause_button.text = "Pause"
 	_update_progress()
+	_last_interaction_event = "Stream complete; final layout flushed"
+
+
+func _sync_preview_dom_state() -> void:
+	# 读取布局访问器会触发待处理排版，因此只在暂停和完成时同步 DOM
+	var preview_html: String = _markdown_label.get_rendered_html()
+	_preview_html_length = preview_html.length()
+	_has_preview_snapshot = true
+	var layout: HTMLLayout = _markdown_label.get_html_layout()
+	if layout == null:
+		_details_state = "not in preview yet"
+		_checkbox_state = "not in preview yet"
+		return
+
+	var details: HTMLDetailsElement = layout.get_element_by_id("stream-details") as HTMLDetailsElement
+	if details == null:
+		_details_state = "not in preview yet"
+		_connected_details = null
+	else:
+		_details_state = "open" if details.open else "closed"
+		if details != _connected_details:
+			_connected_details = details
+			_connected_details.toggled.connect(_on_stream_details_toggled)
+
+	var checkbox: HTMLInputElement = layout.get_element_by_id("stream-check") as HTMLInputElement
+	if checkbox == null:
+		_checkbox_state = "not in preview yet"
+		_connected_checkbox = null
+	else:
+		_checkbox_state = "checked" if checkbox.checked else "unchecked"
+		if checkbox != _connected_checkbox:
+			_connected_checkbox = checkbox
+			_connected_checkbox.add_event_listener("change", _on_stream_checkbox_changed)
+
+
+func _disconnect_preview_dom_state() -> void:
+	if _connected_details != null and _connected_details.toggled.is_connected(_on_stream_details_toggled):
+		_connected_details.toggled.disconnect(_on_stream_details_toggled)
+	if _connected_checkbox != null:
+		_connected_checkbox.remove_event_listener("change", _on_stream_checkbox_changed)
+	_connected_details = null
+	_connected_checkbox = null
 
 
 func _update_progress() -> void:
 	var total_characters: int = _source_text.length()
 	_progress_bar.value = 100.0 if total_characters == 0 else 100.0 * float(_next_character) / float(total_characters)
 	var elapsed_msec: int = maxi(Time.get_ticks_msec() - _started_at_msec, 1)
-	var characters_per_second: float = 1000.0 * float(_next_character) / float(elapsed_msec)
+	_characters_per_second = 1000.0 * float(_next_character) / float(elapsed_msec)

@@ -67,6 +67,12 @@ layout_mode = 2
 button_pressed = true
 text = "Follow output"
 
+[node name="HTMLInteractionCheckBox" type="CheckBox" parent="PanelContainer/HBoxContainer/Sidebar/VBoxContainer" unique_id=1526843921]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "HTML interactions"
+
 [node name="ChunkSizeLabel" type="Label" parent="PanelContainer/HBoxContainer/Sidebar/VBoxContainer" unique_id=94688652]
 layout_mode = 2
 text = "Characters per chunk"
@@ -77,7 +83,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 min_value = 1.0
 max_value = 256.0
-value = 12.0
+value = 9.0
 select_all_on_focus = true
 
 [node name="IntervalLabel" type="Label" parent="PanelContainer/HBoxContainer/Sidebar/VBoxContainer" unique_id=1264151380]
@@ -117,7 +123,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 min_value = 1.0
 max_value = 1000.0
-value = 33.0
+value = 120.0
 suffix = "ms"
 select_all_on_focus = true
 
@@ -155,7 +161,9 @@ wait_time = 0.05
 [connection signal="pressed" from="PanelContainer/HBoxContainer/Sidebar/VBoxContainer/ResetButton" to="." method="_on_reset_button_pressed"]
 [connection signal="toggled" from="PanelContainer/HBoxContainer/Sidebar/VBoxContainer/DeferredLayoutCheckBox" to="." method="_on_deferred_layout_toggled"]
 [connection signal="toggled" from="PanelContainer/HBoxContainer/Sidebar/VBoxContainer/ScrollFollowCheckBox" to="." method="_on_scroll_follow_toggled"]
+[connection signal="toggled" from="PanelContainer/HBoxContainer/Sidebar/VBoxContainer/HTMLInteractionCheckBox" to="." method="_on_html_interaction_toggled"]
 [connection signal="value_changed" from="PanelContainer/HBoxContainer/Sidebar/VBoxContainer/IntervalSpinBox" to="." method="_on_interval_changed"]
 [connection signal="value_changed" from="PanelContainer/HBoxContainer/Sidebar/VBoxContainer/MaxUnstableLinesSpinBox" to="." method="_on_layout_option_changed"]
 [connection signal="value_changed" from="PanelContainer/HBoxContainer/Sidebar/VBoxContainer/FlushIntervalSpinBox" to="." method="_on_layout_option_changed"]
+[connection signal="link_pressed" from="PanelContainer/HBoxContainer/HSplitContainer/MarkdownLabel" to="." method="_on_preview_link_pressed"]
 [connection signal="timeout" from="StreamTimer" to="." method="_on_stream_timer_timeout"]
