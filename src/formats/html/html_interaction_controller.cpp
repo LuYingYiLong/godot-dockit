@@ -15,337 +15,335 @@
 using namespace godot;
 
 namespace dockit {
+	HTMLPointerInput pointer_input_from_mouse(const InputEventMouseButton& p_event, const Vector2& p_local_position,
+		int p_detail) {
+		HTMLPointerInput result;
+		result.position = p_local_position;
+		result.button = int(p_event.get_button_index());
+		result.buttons = int(p_event.get_button_mask());
+		result.detail = p_detail;
+		result.shift = p_event.is_shift_pressed();
+		result.ctrl = p_event.is_ctrl_pressed();
+		result.alt = p_event.is_alt_pressed();
+		result.meta = p_event.is_meta_pressed();
+		return result;
+	}
 
-HTMLPointerInput pointer_input_from_mouse(const InputEventMouseButton& p_event, const Vector2& p_local_position,
-	int p_detail) {
-	HTMLPointerInput result;
-	result.position = p_local_position;
-	result.button = int(p_event.get_button_index());
-	result.buttons = int(p_event.get_button_mask());
-	result.detail = p_detail;
-	result.shift = p_event.is_shift_pressed();
-	result.ctrl = p_event.is_ctrl_pressed();
-	result.alt = p_event.is_alt_pressed();
-	result.meta = p_event.is_meta_pressed();
-	return result;
-}
-
-bool dispatch_html_pointer_event(HTMLLayout& p_layout, const StringName& p_type,
-	const Ref<HTMLElement>& p_target, const HTMLPointerInput& p_input, bool p_cancelable,
-	const Ref<HTMLElement>& p_related_target) {
-	auto& dom = p_layout.get_dom();
-	const bool pointer = p_type == StringName("pointerdown") || p_type == StringName("pointerup") ||
-		p_type == StringName("pointermove") || p_type == StringName("pointerover") || p_type == StringName("pointerout") ||
-		p_type == StringName("pointerenter") || p_type == StringName("pointerleave") || p_type == StringName("pointercancel");
-	if (p_type == StringName("pointerdown")) dom.begin_pointer(p_input.pointer_id);
-	if (p_target.is_null() || !p_target->is_valid()) {
+	bool dispatch_html_pointer_event(HTMLLayout& p_layout, const StringName& p_type,
+		const Ref<HTMLElement>& p_target, const HTMLPointerInput& p_input, bool p_cancelable,
+		const Ref<HTMLElement>& p_related_target) {
+		auto& dom = p_layout.get_dom();
+		const bool pointer = p_type == StringName("pointerdown") || p_type == StringName("pointerup") ||
+			p_type == StringName("pointermove") || p_type == StringName("pointerover") || p_type == StringName("pointerout") ||
+			p_type == StringName("pointerenter") || p_type == StringName("pointerleave") || p_type == StringName("pointercancel");
+		if (p_type == StringName("pointerdown")) dom.begin_pointer(p_input.pointer_id);
+		if (p_target.is_null() || !p_target->is_valid()) {
+			if (p_type == StringName("pointerup") || p_type == StringName("pointercancel")) dom.end_pointer(p_input.pointer_id);
+			return true;
+		}
+		Ref<HTMLElement> dispatch_target = p_target;
+		if (pointer && p_type != StringName("pointerdown")) {
+			if (const Ref<HTMLElement> captured = dom.get_pointer_capture(p_input.pointer_id); captured.is_valid()) dispatch_target = captured;
+		}
+		Ref<HTMLMouseEvent> event;
+		Ref<HTMLPointerEvent> pointer_event;
+		if (pointer) {
+			pointer_event.instantiate();
+			event = pointer_event;
+		}
+		else event.instantiate();
+		event->set_type(p_type);
+		event->set_bubbles(p_type != StringName("mouseenter") && p_type != StringName("mouseleave") &&
+			p_type != StringName("pointerenter") && p_type != StringName("pointerleave"));
+		event->set_cancelable(p_cancelable);
+		event->set_composed(true);
+		event->mark_trusted();
+		event->set_button(p_input.button);
+		event->set_buttons(p_input.buttons);
+		event->set_detail(p_input.detail);
+		event->set_position(p_input.position);
+		event->set_related_target(p_related_target);
+		event->set_shift_pressed(p_input.shift);
+		event->set_ctrl_pressed(p_input.ctrl);
+		event->set_alt_pressed(p_input.alt);
+		event->set_meta_pressed(p_input.meta);
+		if (pointer_event.is_valid()) {
+			pointer_event->set_pointer_id(p_input.pointer_id);
+			pointer_event->set_pointer_type(p_input.pointer_kind == 1 ? StringName("touch") :
+				p_input.pointer_kind == 2 ? StringName("pen") : StringName("mouse"));
+			pointer_event->set_is_primary(p_input.primary);
+		}
+		dom.dispatch_event(dispatch_target, event);
+		const bool allowed = !event->is_default_prevented();
 		if (p_type == StringName("pointerup") || p_type == StringName("pointercancel")) dom.end_pointer(p_input.pointer_id);
-		return true;
+		return allowed;
 	}
-	Ref<HTMLElement> dispatch_target = p_target;
-	if (pointer && p_type != StringName("pointerdown")) {
-		if (const Ref<HTMLElement> captured = dom.get_pointer_capture(p_input.pointer_id); captured.is_valid()) dispatch_target = captured;
-	}
-	Ref<HTMLMouseEvent> event;
-	Ref<HTMLPointerEvent> pointer_event;
-	if (pointer) {
-		pointer_event.instantiate();
-		event = pointer_event;
-	}
-	else event.instantiate();
-	event->set_type(p_type);
-	event->set_bubbles(p_type != StringName("mouseenter") && p_type != StringName("mouseleave") &&
-		p_type != StringName("pointerenter") && p_type != StringName("pointerleave"));
-	event->set_cancelable(p_cancelable);
-	event->set_composed(true);
-	event->mark_trusted();
-	event->set_button(p_input.button);
-	event->set_buttons(p_input.buttons);
-	event->set_detail(p_input.detail);
-	event->set_position(p_input.position);
-	event->set_related_target(p_related_target);
-	event->set_shift_pressed(p_input.shift);
-	event->set_ctrl_pressed(p_input.ctrl);
-	event->set_alt_pressed(p_input.alt);
-	event->set_meta_pressed(p_input.meta);
-	if (pointer_event.is_valid()) {
-		pointer_event->set_pointer_id(p_input.pointer_id);
-		pointer_event->set_pointer_type(p_input.pointer_kind == 1 ? StringName("touch") :
-			p_input.pointer_kind == 2 ? StringName("pen") : StringName("mouse"));
-		pointer_event->set_is_primary(p_input.primary);
-	}
-	dom.dispatch_event(dispatch_target, event);
-	const bool allowed = !event->is_default_prevented();
-	if (p_type == StringName("pointerup") || p_type == StringName("pointercancel")) dom.end_pointer(p_input.pointer_id);
-	return allowed;
-}
 
-void dispatch_html_hover_events(HTMLLayout& p_layout, const TypedArray<HTMLElement>& p_previous,
-	const Vector2& p_position) {
-	const TypedArray<HTMLElement> next = p_layout.get_hovered_elements();
-	std::vector<Ref<HTMLElement>> leaving;
-	std::vector<Ref<HTMLElement>> entering;
-	Ref<HTMLElement> old_target;
-	Ref<HTMLElement> new_target;
-	for (int64_t index = 0; index < p_previous.size(); ++index) {
-		const Ref<HTMLElement> element = p_previous[index];
-		if (element.is_null() || !element->is_valid() || !element->is_connected()) continue;
-		if (old_target.is_null()) old_target = element;
-		bool present = false;
-		for (int64_t other = 0; other < next.size(); ++other) {
-			const Ref<HTMLElement> candidate = next[other];
-			if (candidate.ptr() == element.ptr()) { present = true; break; }
+	void dispatch_html_hover_events(HTMLLayout& p_layout, const TypedArray<HTMLElement>& p_previous,
+		const Vector2& p_position) {
+		const TypedArray<HTMLElement> next = p_layout.get_hovered_elements();
+		std::vector<Ref<HTMLElement>> leaving;
+		std::vector<Ref<HTMLElement>> entering;
+		Ref<HTMLElement> old_target;
+		Ref<HTMLElement> new_target;
+		for (int64_t index = 0; index < p_previous.size(); ++index) {
+			const Ref<HTMLElement> element = p_previous[index];
+			if (element.is_null() || !element->is_valid() || !element->is_connected()) continue;
+			if (old_target.is_null()) old_target = element;
+			bool present = false;
+			for (int64_t other = 0; other < next.size(); ++other) {
+				const Ref<HTMLElement> candidate = next[other];
+				if (candidate.ptr() == element.ptr()) { present = true; break; }
+			}
+			if (!present) leaving.push_back(element);
 		}
-		if (!present) leaving.push_back(element);
-	}
-	for (int64_t index = next.size() - 1; index >= 0; --index) {
-		const Ref<HTMLElement> element = next[index];
-		if (element.is_null() || !element->is_valid() || !element->is_connected()) continue;
-		new_target = element;
-		bool present = false;
-		for (int64_t other = 0; other < p_previous.size(); ++other) {
-			const Ref<HTMLElement> candidate = p_previous[other];
-			if (candidate.ptr() == element.ptr()) { present = true; break; }
+		for (int64_t index = next.size() - 1; index >= 0; --index) {
+			const Ref<HTMLElement> element = next[index];
+			if (element.is_null() || !element->is_valid() || !element->is_connected()) continue;
+			new_target = element;
+			bool present = false;
+			for (int64_t other = 0; other < p_previous.size(); ++other) {
+				const Ref<HTMLElement> candidate = p_previous[other];
+				if (candidate.ptr() == element.ptr()) { present = true; break; }
+			}
+			if (!present) entering.push_back(element);
 		}
-		if (!present) entering.push_back(element);
+		HTMLPointerInput input;
+		input.position = p_position;
+		input.button = -1;
+		input.buttons = int(Input::get_singleton()->get_mouse_button_mask());
+		if (old_target != new_target && old_target.is_valid()) {
+			dispatch_html_pointer_event(p_layout, StringName("pointerout"), old_target, input, false, new_target);
+			for (const auto& element : leaving)
+				dispatch_html_pointer_event(p_layout, StringName("pointerleave"), element, input, false, new_target);
+			dispatch_html_pointer_event(p_layout, StringName("mouseout"), old_target, input, false, new_target);
+			for (const auto& element : leaving)
+				dispatch_html_pointer_event(p_layout, StringName("mouseleave"), element, input, false, new_target);
+		}
+		if (old_target != new_target && new_target.is_valid()) {
+			dispatch_html_pointer_event(p_layout, StringName("pointerover"), new_target, input, false, old_target);
+			for (const auto& element : entering)
+				dispatch_html_pointer_event(p_layout, StringName("pointerenter"), element, input, false, old_target);
+			dispatch_html_pointer_event(p_layout, StringName("mouseover"), new_target, input, false, old_target);
+			for (const auto& element : entering)
+				dispatch_html_pointer_event(p_layout, StringName("mouseenter"), element, input, false, old_target);
+		}
 	}
-	HTMLPointerInput input;
-	input.position = p_position;
-	input.button = -1;
-	input.buttons = int(Input::get_singleton()->get_mouse_button_mask());
-	if (old_target != new_target && old_target.is_valid()) {
-		dispatch_html_pointer_event(p_layout, StringName("pointerout"), old_target, input, false, new_target);
-		for (const auto& element : leaving)
-			dispatch_html_pointer_event(p_layout, StringName("pointerleave"), element, input, false, new_target);
-		dispatch_html_pointer_event(p_layout, StringName("mouseout"), old_target, input, false, new_target);
-		for (const auto& element : leaving)
-			dispatch_html_pointer_event(p_layout, StringName("mouseleave"), element, input, false, new_target);
+
+	bool dispatch_html_key_event(HTMLLayout& p_layout, const StringName& p_type,
+		const Ref<HTMLElement>& p_target, const InputEventKey& p_event) {
+		Ref<HTMLElement> target = p_target;
+		if (target.is_null() || !target->is_valid()) target = p_layout.get_body();
+		if (target.is_null()) return false;
+		Ref<HTMLKeyboardEvent> event;
+		event.instantiate();
+		event->set_type(p_type);
+		event->set_bubbles(true);
+		event->set_cancelable(p_type == StringName("keydown"));
+		event->set_composed(true);
+		event->mark_trusted();
+		event->set_keycode(int(p_event.get_keycode()));
+		event->set_physical_keycode(int(p_event.get_physical_keycode()));
+		event->set_key_label(int(p_event.get_key_label()));
+		event->set_unicode(int(p_event.get_unicode()));
+		event->set_shift_pressed(p_event.is_shift_pressed());
+		event->set_ctrl_pressed(p_event.is_ctrl_pressed());
+		event->set_alt_pressed(p_event.is_alt_pressed());
+		event->set_meta_pressed(p_event.is_meta_pressed());
+		event->set_echo(p_event.is_echo());
+		p_layout.get_dom().dispatch_event(target, event);
+		return event->is_default_prevented();
 	}
-	if (old_target != new_target && new_target.is_valid()) {
-		dispatch_html_pointer_event(p_layout, StringName("pointerover"), new_target, input, false, old_target);
-		for (const auto& element : entering)
-			dispatch_html_pointer_event(p_layout, StringName("pointerenter"), element, input, false, old_target);
-		dispatch_html_pointer_event(p_layout, StringName("mouseover"), new_target, input, false, old_target);
-		for (const auto& element : entering)
-			dispatch_html_pointer_event(p_layout, StringName("mouseenter"), element, input, false, old_target);
+
+	void HTMLInteractionController::set_layout(const Ref<HTMLLayout>& p_layout) {
+		if (layout == p_layout) return;
+		set_focused_element({}, false);
+		cancel();
+		layout = p_layout;
 	}
-}
 
-bool dispatch_html_key_event(HTMLLayout& p_layout, const StringName& p_type,
-	const Ref<HTMLElement>& p_target, const InputEventKey& p_event) {
-	Ref<HTMLElement> target = p_target;
-	if (target.is_null() || !target->is_valid()) target = p_layout.get_body();
-	if (target.is_null()) return false;
-	Ref<HTMLKeyboardEvent> event;
-	event.instantiate();
-	event->set_type(p_type);
-	event->set_bubbles(true);
-	event->set_cancelable(p_type == StringName("keydown"));
-	event->set_composed(true);
-	event->mark_trusted();
-	event->set_keycode(int(p_event.get_keycode()));
-	event->set_physical_keycode(int(p_event.get_physical_keycode()));
-	event->set_key_label(int(p_event.get_key_label()));
-	event->set_unicode(int(p_event.get_unicode()));
-	event->set_shift_pressed(p_event.is_shift_pressed());
-	event->set_ctrl_pressed(p_event.is_ctrl_pressed());
-	event->set_alt_pressed(p_event.is_alt_pressed());
-	event->set_meta_pressed(p_event.is_meta_pressed());
-	event->set_echo(p_event.is_echo());
-	p_layout.get_dom().dispatch_event(target, event);
-	return event->is_default_prevented();
-}
+	void HTMLInteractionController::cancel() {
+		if (pointer_active && layout.is_valid())
+			dispatch_html_pointer_event(*layout.ptr(), StringName("pointercancel"), pressed_element, active_pointer, false);
+		pressed_element.unref();
+		pressed_button.unref();
+		pressed_link = 0;
+		pointer_active = false;
+		mouse_suppressed = false;
+	}
 
-void HTMLInteractionController::set_layout(const Ref<HTMLLayout>& p_layout) {
-	if (layout == p_layout) return;
-	set_focused_element({}, false);
-	cancel();
-	layout = p_layout;
-}
+	void HTMLInteractionController::blur() {
+		set_focused_element({}, false);
+	}
 
-void HTMLInteractionController::cancel() {
-	if (pointer_active && layout.is_valid())
-		dispatch_html_pointer_event(*layout.ptr(), StringName("pointercancel"), pressed_element, active_pointer, false);
-	pressed_element.unref();
-	pressed_button.unref();
-	pressed_link = 0;
-	pointer_active = false;
-	mouse_suppressed = false;
-}
+	void HTMLInteractionController::set_focused_element(const Ref<HTMLElement>& p_element, bool p_keyboard) {
+		if (layout.is_null()) return;
+		if (p_element.is_valid() && !layout->is_focusable(p_element)) return;
+		if (focused_element == p_element) {
+			if (p_keyboard) {
+				keyboard_modality = true;
+				layout->set_interaction_pseudo(focused_element, "focus-visible", true);
+			}
+			return;
+		}
+		const Ref<HTMLElement> previous = focused_element;
+		if (previous.is_valid()) {
+			layout->set_interaction_pseudo(previous, "focus", false);
+			layout->set_interaction_pseudo(previous, "focus-visible", false);
+			layout->get_dom().dispatch_event(previous, make_dom_event(StringName("blur"), false, false));
+			layout->get_dom().dispatch_event(previous, make_dom_event(StringName("focusout"), true, false));
+		}
+		focused_element = p_element;
+		keyboard_modality = p_keyboard;
+		if (focused_element.is_valid()) {
+			layout->set_interaction_pseudo(focused_element, "focus", true);
+			const auto control = layout->text_control(focused_element);
+			const bool focus_visible = p_keyboard || focused_element->is_content_editable() ||
+				(control && control->is_text_control());
+			layout->set_interaction_pseudo(focused_element, "focus-visible", focus_visible);
+			layout->get_dom().dispatch_event(focused_element, make_dom_event(StringName("focus"), false, false));
+			layout->get_dom().dispatch_event(focused_element, make_dom_event(StringName("focusin"), true, false));
+		}
+	}
 
-void HTMLInteractionController::blur() {
-	set_focused_element({}, false);
-}
+	void HTMLInteractionController::press(const HTMLPointerInput& p_input) {
+		cancel();
+		if (layout.is_null()) return;
+		pressed_position = p_input.position;
+		active_pointer = p_input;
+		pressed_element = layout->get_element_at(p_input.position);
+		pressed_button = layout->get_button_ancestor(pressed_element);
+		pressed_link = layout->find_link_at(p_input.position).id;
+		if (p_input.button == MOUSE_BUTTON_LEFT)
+			set_focused_element(layout->is_focusable(pressed_element) ? pressed_element : Ref<HTMLElement>(), false);
+		pointer_active = true;
+		mouse_suppressed = !dispatch_html_pointer_event(*layout.ptr(), StringName("pointerdown"), pressed_element, p_input, true);
+		if (!mouse_suppressed)
+			dispatch_html_pointer_event(*layout.ptr(), StringName("mousedown"), pressed_element, p_input, true);
+	}
 
-void HTMLInteractionController::set_focused_element(const Ref<HTMLElement>& p_element, bool p_keyboard) {
-	if (layout.is_null()) return;
-	if (p_element.is_valid() && !layout->is_focusable(p_element)) return;
-	if (focused_element == p_element) {
-		if (p_keyboard) {
+	HTMLInteractionController::ReleaseResult HTMLInteractionController::dispatch_key(const InputEventKey& p_event) {
+		ReleaseResult result;
+		if (layout.is_null()) return result;
+		if (focused_element.is_null() || !layout->is_element_connected(focused_element)) {
+			set_focused_element({}, false);
+			return result;
+		}
+		const StringName type = p_event.is_pressed() ? StringName("keydown") : StringName("keyup");
+		if (p_event.is_pressed() && !keyboard_modality) {
 			keyboard_modality = true;
 			layout->set_interaction_pseudo(focused_element, "focus-visible", true);
 		}
-		return;
-	}
-	const Ref<HTMLElement> previous = focused_element;
-	if (previous.is_valid()) {
-		layout->set_interaction_pseudo(previous, "focus", false);
-		layout->set_interaction_pseudo(previous, "focus-visible", false);
-		layout->get_dom().dispatch_event(previous, make_dom_event(StringName("blur"), false, false));
-		layout->get_dom().dispatch_event(previous, make_dom_event(StringName("focusout"), true, false));
-	}
-	focused_element = p_element;
-	keyboard_modality = p_keyboard;
-	if (focused_element.is_valid()) {
-		layout->set_interaction_pseudo(focused_element, "focus", true);
-		const auto control = layout->text_control(focused_element);
-		const bool focus_visible = p_keyboard || focused_element->is_content_editable() ||
-			(control && control->is_text_control());
-		layout->set_interaction_pseudo(focused_element, "focus-visible", focus_visible);
-		layout->get_dom().dispatch_event(focused_element, make_dom_event(StringName("focus"), false, false));
-		layout->get_dom().dispatch_event(focused_element, make_dom_event(StringName("focusin"), true, false));
-	}
-}
-
-void HTMLInteractionController::press(const HTMLPointerInput& p_input) {
-	cancel();
-	if (layout.is_null()) return;
-	pressed_position = p_input.position;
-	active_pointer = p_input;
-	pressed_element = layout->get_element_at(p_input.position);
-	pressed_button = layout->get_button_ancestor(pressed_element);
-	pressed_link = layout->find_link_at(p_input.position).id;
-	if (p_input.button == MOUSE_BUTTON_LEFT)
-		set_focused_element(layout->is_focusable(pressed_element) ? pressed_element : Ref<HTMLElement>(), false);
-	pointer_active = true;
-	mouse_suppressed = !dispatch_html_pointer_event(*layout.ptr(), StringName("pointerdown"), pressed_element, p_input, true);
-	if (!mouse_suppressed)
-		dispatch_html_pointer_event(*layout.ptr(), StringName("mousedown"), pressed_element, p_input, true);
-}
-
-HTMLInteractionController::ReleaseResult HTMLInteractionController::dispatch_key(const InputEventKey& p_event) {
-	ReleaseResult result;
-	if (layout.is_null()) return result;
-	if (focused_element.is_null() || !layout->is_element_connected(focused_element)) {
-		set_focused_element({}, false);
+		result.handled = true;
+		result.default_allowed = !dispatch_html_key_event(*layout.ptr(), type, focused_element, p_event);
+		if (!result.default_allowed || p_event.is_echo()) return result;
+		const Key key = p_event.get_keycode() != KEY_NONE ? p_event.get_keycode() : p_event.get_physical_keycode();
+		const auto input = std::dynamic_pointer_cast<HTMLInputNode>(layout->text_control(focused_element));
+		const Ref<HTMLElement> button = layout->get_button_ancestor(focused_element);
+		const bool link = focused_element->get_tag_name() == "a" && !focused_element->get_attribute("href").is_empty();
+		const bool enter_activation = p_event.is_pressed() && (key == KEY_ENTER || key == KEY_KP_ENTER) &&
+			(button.is_valid() || link);
+		const bool space_activation = !p_event.is_pressed() && key == KEY_SPACE &&
+			(button.is_valid() || (input && input->is_toggle()));
+		if (enter_activation || space_activation) {
+			HTMLPointerInput pointer;
+			pointer.position = layout->get_element_scroll_bounds(focused_element).value_or(Rect2()).get_center();
+			pointer.button = MOUSE_BUTTON_LEFT;
+			pointer.detail = 0;
+			activate_click(focused_element, pointer, result);
+		}
 		return result;
 	}
-	const StringName type = p_event.is_pressed() ? StringName("keydown") : StringName("keyup");
-	if (p_event.is_pressed() && !keyboard_modality) {
-		keyboard_modality = true;
-		layout->set_interaction_pseudo(focused_element, "focus-visible", true);
-	}
-	result.handled = true;
-	result.default_allowed = !dispatch_html_key_event(*layout.ptr(), type, focused_element, p_event);
-	if (!result.default_allowed || p_event.is_echo()) return result;
-	const Key key = p_event.get_keycode() != KEY_NONE ? p_event.get_keycode() : p_event.get_physical_keycode();
-	const auto input = std::dynamic_pointer_cast<HTMLInputNode>(layout->text_control(focused_element));
-	const Ref<HTMLElement> button = layout->get_button_ancestor(focused_element);
-	const bool link = focused_element->get_tag_name() == "a" && !focused_element->get_attribute("href").is_empty();
-	const bool enter_activation = p_event.is_pressed() && (key == KEY_ENTER || key == KEY_KP_ENTER) &&
-		(button.is_valid() || link);
-	const bool space_activation = !p_event.is_pressed() && key == KEY_SPACE &&
-		(button.is_valid() || (input && input->is_toggle()));
-	if (enter_activation || space_activation) {
-		HTMLPointerInput pointer;
-		pointer.position = layout->get_element_scroll_bounds(focused_element).value_or(Rect2()).get_center();
-		pointer.button = MOUSE_BUTTON_LEFT;
-		pointer.detail = 0;
-		activate_click(focused_element, pointer, result);
-	}
-	return result;
-}
 
-void HTMLInteractionController::move(const HTMLPointerInput& p_input) {
-	if (layout.is_null()) return;
-	if (pointer_active) active_pointer = p_input;
-	const Ref<HTMLElement> target = layout->get_element_at(p_input.position);
-	dispatch_html_pointer_event(*layout.ptr(), StringName("pointermove"), target, p_input, true);
-	if (!mouse_suppressed) dispatch_html_pointer_event(*layout.ptr(), StringName("mousemove"), target, p_input, true);
-}
-
-bool HTMLInteractionController::activate_click(const Ref<HTMLElement>& p_target, const HTMLPointerInput& p_input,
-	ReleaseResult& r_result) {
-	r_result.clicked = true;
-	r_result.default_allowed = dispatch_html_pointer_event(*layout.ptr(), StringName("click"), p_target, p_input, true);
-	if (!r_result.default_allowed || !layout->is_element_connected(p_target)) return r_result.default_allowed;
-	const auto link = layout->find_link_at(p_input.position);
-	if (link.id != 0 && (p_input.detail == 0 || link.id == pressed_link)) {
-		r_result.link_uri = link.uri;
-		return true;
+	void HTMLInteractionController::move(const HTMLPointerInput& p_input) {
+		if (layout.is_null()) return;
+		if (pointer_active) active_pointer = p_input;
+		const Ref<HTMLElement> target = layout->get_element_at(p_input.position);
+		dispatch_html_pointer_event(*layout.ptr(), StringName("pointermove"), target, p_input, true);
+		if (!mouse_suppressed) dispatch_html_pointer_event(*layout.ptr(), StringName("mousemove"), target, p_input, true);
 	}
-	if (p_target->get_tag_name() == "summary") {
-		const Ref<HTMLDetailsElement> details = p_target->get_parent();
-		if (details.is_valid()) {
-			const bool before = details->is_open();
-			details->set_open(!before);
-			r_result.disclosure_changed = before != details->is_open();
+
+	bool HTMLInteractionController::activate_click(const Ref<HTMLElement>& p_target, const HTMLPointerInput& p_input,
+		ReleaseResult& r_result) {
+		r_result.clicked = true;
+		r_result.default_allowed = dispatch_html_pointer_event(*layout.ptr(), StringName("click"), p_target, p_input, true);
+		if (!r_result.default_allowed || !layout->is_element_connected(p_target)) return r_result.default_allowed;
+		const auto link = layout->find_link_at(p_input.position);
+		if (link.id != 0 && (p_input.detail == 0 || link.id == pressed_link)) {
+			r_result.link_uri = link.uri;
 			return true;
 		}
-	}
-	const Ref<HTMLElement> button = layout->get_button_ancestor(p_target);
-	if (button.is_valid() && layout->is_enabled_button(button)) {
-		Ref<HTMLDetailsElement> details = button;
-		if (details.is_null() && button->get_tag_name() == "summary") details = button->get_parent();
-		if (details.is_valid()) {
-			const bool before = details->is_open();
-			details->set_open(!before);
-			r_result.disclosure_changed = before != details->is_open();
+		if (p_target->get_tag_name() == "summary") {
+			const Ref<HTMLDetailsElement> details = p_target->get_parent();
+			if (details.is_valid()) {
+				const bool before = details->is_open();
+				details->set_open(!before);
+				r_result.disclosure_changed = before != details->is_open();
+				return true;
+			}
+		}
+		const Ref<HTMLElement> button = layout->get_button_ancestor(p_target);
+		if (button.is_valid() && layout->is_enabled_button(button)) {
+			Ref<HTMLDetailsElement> details = button;
+			if (details.is_null() && button->get_tag_name() == "summary") details = button->get_parent();
+			if (details.is_valid()) {
+				const bool before = details->is_open();
+				details->set_open(!before);
+				r_result.disclosure_changed = before != details->is_open();
+			}
+			return true;
+		}
+		const auto input = std::dynamic_pointer_cast<HTMLInputNode>(layout->text_control(p_target));
+		if (input && input->is_toggle() && !forms::is_disabled(*input)) {
+			if (input->type() == HTMLInputNode::Type::CHECKBOX) input->set_indeterminate(false);
+			if (input->set_checked(input->type() == HTMLInputNode::Type::RADIO || !input->is_checked())) {
+				layout->update_input(*input);
+				Ref<HTMLInputEvent> change;
+				change.instantiate();
+				change->set_type(StringName("input"));
+				change->set_bubbles(true);
+				change->set_composed(true);
+				change->mark_trusted();
+				layout->get_dom().dispatch_event(p_target, change);
+				if (layout->is_element_connected(p_target))
+					layout->get_dom().dispatch_event(p_target, make_dom_event(StringName("change"), true, false));
+				r_result.input_changed = true;
+			}
 		}
 		return true;
 	}
-	const auto input = std::dynamic_pointer_cast<HTMLInputNode>(layout->text_control(p_target));
-	if (input && input->is_toggle() && !forms::is_disabled(*input)) {
-		if (input->type() == HTMLInputNode::Type::CHECKBOX) input->set_indeterminate(false);
-		if (input->set_checked(input->type() == HTMLInputNode::Type::RADIO || !input->is_checked())) {
-			layout->update_input(*input);
-			Ref<HTMLInputEvent> change;
-			change.instantiate();
-			change->set_type(StringName("input"));
-			change->set_bubbles(true);
-			change->set_composed(true);
-			change->mark_trusted();
-			layout->get_dom().dispatch_event(p_target, change);
-			if (layout->is_element_connected(p_target))
-				layout->get_dom().dispatch_event(p_target, make_dom_event(StringName("change"), true, false));
-			r_result.input_changed = true;
+
+	HTMLHoverUpdate HTMLInteractionController::hover(const std::optional<Vector2>& p_position) {
+		if (layout.is_null()) return HTMLHoverUpdate::unchanged;
+		const auto previous = layout->get_hovered_elements();
+		const HTMLHoverUpdate update = layout->update_hover(p_position);
+		if (p_position) last_hover_position = *p_position;
+		dispatch_html_hover_events(*layout.ptr(), previous, last_hover_position);
+		if (p_position) {
+			HTMLPointerInput input;
+			input.position = *p_position;
+			input.button = -1;
+			input.buttons = int(Input::get_singleton()->get_mouse_button_mask());
+			move(input);
 		}
+		return update;
 	}
-	return true;
-}
 
-HTMLHoverUpdate HTMLInteractionController::hover(const std::optional<Vector2>& p_position) {
-	if (layout.is_null()) return HTMLHoverUpdate::unchanged;
-	const auto previous = layout->get_hovered_elements();
-	const HTMLHoverUpdate update = layout->update_hover(p_position);
-	if (p_position) last_hover_position = *p_position;
-	dispatch_html_hover_events(*layout.ptr(), previous, last_hover_position);
-	if (p_position) {
-		HTMLPointerInput input;
-		input.position = *p_position;
-		input.button = -1;
-		input.buttons = int(Input::get_singleton()->get_mouse_button_mask());
-		move(input);
+	HTMLInteractionController::ReleaseResult HTMLInteractionController::release(const HTMLPointerInput& p_input,
+		bool p_click_allowed) {
+		ReleaseResult result;
+		if (!pointer_active || layout.is_null()) return result;
+		const Ref<HTMLElement> target = layout->get_element_at(p_input.position);
+		const Ref<HTMLElement> button = layout->get_button_ancestor(target);
+		result.handled = true;
+		dispatch_html_pointer_event(*layout.ptr(), StringName("pointerup"), target.is_valid() ? target : pressed_element, p_input, false);
+		if (!mouse_suppressed) dispatch_html_pointer_event(*layout.ptr(), StringName("mouseup"), target, p_input, false);
+		result.clicked = p_input.button == MOUSE_BUTTON_LEFT && p_click_allowed && !mouse_suppressed &&
+			p_input.position.distance_squared_to(pressed_position) <= 16.0f &&
+			(target == pressed_element || (button.is_valid() && button == pressed_button));
+		if (result.clicked) activate_click(target, p_input, result);
+		pointer_active = false;
+		cancel();
+		return result;
 	}
-	return update;
-}
-
-HTMLInteractionController::ReleaseResult HTMLInteractionController::release(const HTMLPointerInput& p_input,
-	bool p_click_allowed) {
-	ReleaseResult result;
-	if (!pointer_active || layout.is_null()) return result;
-	const Ref<HTMLElement> target = layout->get_element_at(p_input.position);
-	const Ref<HTMLElement> button = layout->get_button_ancestor(target);
-	result.handled = true;
-	dispatch_html_pointer_event(*layout.ptr(), StringName("pointerup"), target.is_valid() ? target : pressed_element, p_input, false);
-	if (!mouse_suppressed) dispatch_html_pointer_event(*layout.ptr(), StringName("mouseup"), target, p_input, false);
-	result.clicked = p_input.button == MOUSE_BUTTON_LEFT && p_click_allowed && !mouse_suppressed &&
-		p_input.position.distance_squared_to(pressed_position) <= 16.0f &&
-		(target == pressed_element || (button.is_valid() && button == pressed_button));
-	if (result.clicked) activate_click(target, p_input, result);
-	pointer_active = false;
-	cancel();
-	return result;
-}
-
 }
