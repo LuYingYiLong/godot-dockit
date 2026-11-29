@@ -1163,7 +1163,7 @@ void HTMLLabelCanvas::handle_pointer_release(const PointerInfo& p_info) {
 		element->adoption_version == click_version) {
 		label->activate_link(click_result.link_uri);
 	}
-	if (button_clicked && !click_prevented) {
+	if (button_clicked && !click_prevented && !click_result.host_default_action) {
 		if (auto* target = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(label_id))) {
 			const Ref<HTMLInputElement> image = click_result.activation_target;
 			if (image.is_valid() && image->get_input() && image->get_input()->type() == HTMLInputNode::Type::IMAGE) {
@@ -1173,7 +1173,7 @@ void HTMLLabelCanvas::handle_pointer_release(const PointerInfo& p_info) {
 			else if (click_result.activation_target.is_valid()) target->activate_element(click_result.activation_target);
 		}
 	}
-	else if (form_clicked && !click_prevented) {
+	else if (form_clicked && !click_prevented && !click_result.host_default_action) {
 		if (auto* target = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(label_id)))
 			target->activate_element(click_result.activation_target.is_valid() ? click_result.activation_target : form_target);
 	}
@@ -1257,7 +1257,7 @@ bool HTMLLabelCanvas::handle_key_default_action(const InputEventKey& p_key) {
 	if (!result.handled) return false;
 	label->accept_event();
 	if (!result.link_uri.is_empty()) label->activate_link(result.link_uri);
-	if (result.activation_target.is_valid() && result.default_allowed)
+	if (result.activation_target.is_valid() && result.default_allowed && !result.host_default_action)
 		label->activate_element(result.activation_target);
 	return true;
 }

@@ -1,14 +1,13 @@
 #pragma once
 
 #include "html_element.h"
+#include "formats/html/html_interaction_host.h"
 
 #include <godot_cpp/variant/vector2i.hpp>
 
 namespace dockit {
 	class HTMLVideoNode;
 }
-
-class HTMLLabel;
 
 class HTMLVideoElement : public HTMLElement {
 	GDCLASS(HTMLVideoElement, HTMLElement)
@@ -18,7 +17,7 @@ class HTMLVideoElement : public HTMLElement {
 	friend class HTMLLayout;
 
 	std::shared_ptr<dockit::HTMLVideoNode> get_video_node() const;
-	HTMLLabel* playback_host() const;
+	std::shared_ptr<dockit::HTMLInteractionHost> playback_host() const;
 
 protected:
 	static void _bind_methods();

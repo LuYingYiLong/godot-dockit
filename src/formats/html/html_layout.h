@@ -43,6 +43,10 @@ class HTMLElement;
 class RSTDocumentCanvas;
 
 namespace dockit {
+	struct HTMLInteractionHost;
+}
+
+namespace dockit {
 	struct HTMLPointerInput;
 	bool dispatch_html_pointer_event(HTMLLayout& p_layout, const godot::StringName& p_type,
 		const godot::Ref<HTMLElement>& p_target, const HTMLPointerInput& p_input, bool p_cancelable,
@@ -143,7 +147,6 @@ class HTMLLayout : public godot::RefCounted {
 	int64_t get_stylesheet_id(const HTMLElement& p_element);
 	godot::Ref<HTMLStyleSheet> get_stylesheet(const HTMLElement& p_element);
 	godot::String resolve_link_href(const godot::String& p_href, bool p_use_fallback = false) const;
-	godot::ObjectID dialog_host;
 	void push_modal(const std::shared_ptr<litehtml::element>& p_element);
 	std::shared_ptr<litehtml::element> top_modal_node() const;
 	godot::Ref<HTMLDialogElement> top_modal() const;
@@ -154,13 +157,11 @@ class HTMLLayout : public godot::RefCounted {
 	bool allows_modal_interaction(const godot::Ref<HTMLElement>& p_element) const;
 	godot::Ref<HTMLElement> dialog_focus_target(const godot::Ref<HTMLDialogElement>& p_dialog) const;
 	void rebuild_document_geometry(const godot::Vector2i& p_viewport_size, bool p_resolve_sticky = true);
-	godot::ObjectID video_host;
 	godot::TypedArray<HTMLVideoElement> video_elements() const;
 	godot::PackedStringArray video_paths(const HTMLVideoElement& p_element) const;
 	godot::Ref<godot::Texture2D> video_poster(const HTMLVideoElement& p_element);
 	godot::Ref<godot::Texture2D> video_control_icon(dockit::HTMLControlIcon p_icon);
 	void video_dimensions_changed();
-	godot::ObjectID audio_host;
 	godot::PackedStringArray audio_sources(const HTMLAudioElement& p_element) const;
 	godot::Ref<godot::Resource> audio_resource(const godot::String& p_path, bool p_fmod) const;
 	godot::TypedArray<HTMLAudioElement> audio_elements() const;
@@ -194,6 +195,7 @@ class HTMLLayout : public godot::RefCounted {
 	bool uses_document_viewport = false;
 	bool uses_owner_animation_clock = false;
 	godot::ObjectID event_host_id;
+	std::weak_ptr<dockit::HTMLInteractionHost> interaction_host;
 
 	bool initialize_document(const godot::CharString& p_html);
 	godot::Ref<HTMLElement> get_title_element() const;
@@ -354,6 +356,8 @@ protected:
 public:
 	void set_event_host_id(godot::ObjectID p_id) { event_host_id = p_id; }						// 设置事件宿主标识
 	uint64_t get_event_host_id() const { return uint64_t(event_host_id); }						// 获取事件宿主标识
+	void set_interaction_host(const std::shared_ptr<dockit::HTMLInteractionHost>& p_host) { interaction_host = p_host; }
+	std::shared_ptr<dockit::HTMLInteractionHost> get_interaction_host() const { return interaction_host.lock(); }
 	godot::TypedArray<HTMLAnimation> get_animations(
 		const godot::Ref<HTMLElement>& p_element = {}
 	);																							// 返回 CSS 动画、过渡和脚本动画

@@ -400,6 +400,7 @@ private:
 
 	godot::Ref<HTMLDocument> document;
 	godot::Ref<HTMLLayout> layout;
+	std::shared_ptr<dockit::HTMLInteractionHost> interaction_host;
 
 	struct AudioPlayback {
 		godot::Ref<HTMLAudioElement> element;

@@ -17,6 +17,7 @@ namespace litehtml {
 
 namespace dockit {
 	class HTMLDOM;
+	class HTMLInteractionController;
 }
 
 class HTMLLayout;
@@ -34,6 +35,7 @@ class HTMLNode : public HTMLEventTarget {
 	GDCLASS(HTMLNode, HTMLEventTarget)
 
 		friend class dockit::HTMLDOM;
+	friend class dockit::HTMLInteractionController;
 	friend class HTMLLayout;
 	friend class HTMLDocumentFragment;
 	friend class ::HTMLLabel;

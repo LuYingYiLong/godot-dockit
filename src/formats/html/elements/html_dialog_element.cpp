@@ -3,7 +3,7 @@
 
 #include "formats/html/events/html_event.h"
 #include "formats/html/html_layout.h"
-#include "nodes/html_label.h"
+#include "formats/html/html_interaction_host.h"
 
 #include <godot_cpp/classes/input_event.hpp>
 #include <godot_cpp/variant/callable_method_pointer.hpp>
@@ -97,15 +97,15 @@ Error HTMLDialogElement::open_dialog(bool p_modal) {
 	const bool connected = is_connected();
 	if (p_modal && !connected) return ERR_INVALID_PARAMETER;
 
-	const ObjectID host = owner->dialog_host;
+	const auto host = owner->get_interaction_host();
 	if (connected) {
-		if (auto* label = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(host)))
-			label->remember_dialog_focus(Ref<HTMLDialogElement>(this), p_modal);
+		if (host && host->remember_dialog_focus)
+			host->remember_dialog_focus(*owner, Ref<HTMLDialogElement>(this), p_modal);
 	}
 	if (p_modal) owner->push_modal(node);
 	const Error error = set_attribute("open", "");
 	if (error == OK && p_modal && get_owner() == owner && is_modal()) {
-		if (auto* label = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(host))) label->on_dialog_opened();
+		if (host && host->dialog_opened) host->dialog_opened(*owner);
 	}
 	return error;
 }
@@ -118,10 +118,11 @@ Error HTMLDialogElement::close(const Variant& p_return_value) {
 	if (error != OK) return error;
 	if (p_return_value.get_type() == Variant::STRING) set_return_value(p_return_value);
 	const String value = get_return_value();
-	const auto* owner = get_owner();
-	if (auto* label = owner ? Object::cast_to<HTMLLabel>(ObjectDB::get_instance(owner->dialog_host)) : nullptr)
-		label->queue_dialog_closed(Ref<HTMLDialogElement>(this), value);
-	else callable_mp(this, &HTMLDialogElement::emit_closed).call_deferred(value);
+	auto* owner = get_owner();
+	const auto host = owner ? owner->get_interaction_host() : nullptr;
+	const bool closed_by_host = owner && host && host->dialog_closed &&
+		host->dialog_closed(*owner, Ref<HTMLDialogElement>(this), value);
+	if (!closed_by_host) callable_mp(this, &HTMLDialogElement::emit_closed).call_deferred(value);
 	return OK;
 }
 

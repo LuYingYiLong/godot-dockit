@@ -1,8 +1,8 @@
 #include "html_audio_node.h"
 
 #include "formats/html/backend/litehtml_container.h"
+#include "formats/html/html_interaction_host.h"
 #include "formats/html/html_layout.h"
-#include "nodes/html_label.h"
 
 #include <godot_cpp/classes/input_event.hpp>
 #include <litehtml/document.h>
@@ -177,9 +177,9 @@ std::shared_ptr<HTMLAudioNode> HTMLAudioElement::get_audio_node() const {
 	return std::dynamic_pointer_cast<HTMLAudioNode>(lock_element());
 }
 
-HTMLLabel* HTMLAudioElement::playback_host() const {
+std::shared_ptr<dockit::HTMLInteractionHost> HTMLAudioElement::playback_host() const {
 	auto* owner = get_owner();
-	return owner && is_connected() ? Object::cast_to<HTMLLabel>(ObjectDB::get_instance(owner->audio_host)) : nullptr;
+	return owner && is_connected() ? owner->get_interaction_host() : nullptr;
 }
 
 String HTMLAudioElement::get_src() const { return get_attribute("src"); }
@@ -196,7 +196,9 @@ void HTMLAudioElement::set_muted(bool p_muted) {
 	if (const auto node = get_audio_node()) {
 		node->muted = p_muted;
 		node->mute_overridden = true;
-		if (auto* host = playback_host()) host->set_audio_volume(*this);
+		if (auto* owner = get_owner(); owner && is_connected()) {
+			if (const auto host = playback_host(); host && host->set_audio_volume) host->set_audio_volume(*owner, *this);
+		}
 	}
 }
 
@@ -206,14 +208,18 @@ void HTMLAudioElement::set_volume(double p_volume) {
 	if (!std::isfinite(p_volume)) return;
 	if (const auto node = get_audio_node()) {
 		node->volume = std::clamp(p_volume, 0.0, 1.0);
-		if (auto* host = playback_host()) host->set_audio_volume(*this);
+		if (auto* owner = get_owner(); owner && is_connected()) {
+			if (const auto host = playback_host(); host && host->set_audio_volume) host->set_audio_volume(*owner, *this);
+		}
 	}
 }
 
 double HTMLAudioElement::get_current_time() const { const auto node = get_audio_node(); return node ? node->time : 0.0; }
 void HTMLAudioElement::set_current_time(double p_time) {
 	if (!std::isfinite(p_time)) return;
-	if (auto* host = playback_host()) host->seek_audio(Ref<HTMLAudioElement>(this), p_time);
+	if (auto* owner = get_owner(); owner && is_connected()) {
+		if (const auto host = playback_host(); host && host->seek_audio) host->seek_audio(*owner, Ref<HTMLAudioElement>(this), p_time);
+	}
 }
 
 double HTMLAudioElement::get_duration() const { const auto node = get_audio_node(); return node ? node->duration : 0.0; }
@@ -221,8 +227,13 @@ String HTMLAudioElement::get_current_src() const { const auto node = get_audio_n
 bool HTMLAudioElement::is_paused() const { const auto node = get_audio_node(); return !node || node->paused; }
 
 Error HTMLAudioElement::play() {
-	auto* host = playback_host();
-	return host ? host->play_audio(Ref<HTMLAudioElement>(this)) : ERR_UNCONFIGURED;
+	auto* owner = get_owner();
+	const auto host = playback_host();
+	return owner && host && host->play_audio ? host->play_audio(*owner, Ref<HTMLAudioElement>(this)) : ERR_UNCONFIGURED;
 }
 
-void HTMLAudioElement::pause() { if (auto* host = playback_host()) host->pause_audio(*this); }
+void HTMLAudioElement::pause() {
+	if (auto* owner = get_owner(); owner && is_connected()) {
+		if (const auto host = playback_host(); host && host->pause_audio) host->pause_audio(*owner, *this);
+	}
+}

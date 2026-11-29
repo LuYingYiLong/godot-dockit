@@ -5,7 +5,7 @@
 #include "formats/html/dom/html_dom.h"
 #include "formats/html/events/html_event.h"
 #include "formats/html/html_layout.h"
-#include "nodes/html_label.h"
+#include "formats/html/html_interaction_host.h"
 
 #include <cmath>
 #include <limits>
@@ -192,9 +192,9 @@ TypedArray<HTMLInputFile> HTMLInputElement::get_files() const {
 }
 
 Error HTMLInputElement::show_picker() {
-	const auto* owner = get_owner();
-	auto* label = owner ? Object::cast_to<HTMLLabel>(ObjectDB::get_instance(owner->dialog_host)) : nullptr;
-	return label ? label->open_input_picker(Ref<HTMLInputElement>(this)) : ERR_UNAVAILABLE;
+	auto* owner = get_owner();
+	const auto host = owner ? owner->get_interaction_host() : nullptr;
+	return host && host->open_input_picker ? host->open_input_picker(*owner, Ref<HTMLInputElement>(this)) : ERR_UNAVAILABLE;
 }
 
 int64_t HTMLInputElement::get_selection_start() const {

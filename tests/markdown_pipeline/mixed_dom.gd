@@ -6,6 +6,13 @@ var _hover_events: int
 var _focus_events: int
 var _keydown_events: int
 var _click_events: int
+var _touch_down_events: int
+var _touch_up_events: int
+var _touch_pointer_type: StringName
+var _form_submit_events: int
+var _submit_dom_events: int
+var _formdata_events: int
+var _invalid_events: int
 
 
 func _initialize() -> void:
@@ -37,6 +44,45 @@ func _on_key_down(_event: HTMLKeyboardEvent) -> void:
 
 func _on_click(_event: HTMLMouseEvent) -> void:
 	_click_events += 1
+
+
+func _on_touch_down(event: HTMLPointerEvent) -> void:
+	_touch_down_events += 1
+	_touch_pointer_type = event.pointer_type
+
+
+func _on_touch_up(event: HTMLPointerEvent) -> void:
+	_touch_up_events += 1
+	_touch_pointer_type = event.pointer_type
+
+
+func _on_form_submitted(_form: HTMLFormElement, _entries: Array[Dictionary], _submitter: HTMLElement) -> void:
+	_form_submit_events += 1
+
+
+func _on_submit_event(_event: HTMLEvent) -> void:
+	_submit_dom_events += 1
+
+
+func _on_formdata_event(_event: HTMLEvent) -> void:
+	_formdata_events += 1
+
+
+func _on_invalid_event(_event: HTMLEvent) -> void:
+	_invalid_events += 1
+
+
+func _click_at(p_position: Vector2) -> void:
+	var down: InputEventMouseButton = InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = p_position
+	var up: InputEventMouseButton = InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.position = p_position
+	get_root().push_input(down, true)
+	get_root().push_input(up, true)
+	await _settle()
 
 
 func _settle() -> void:
@@ -176,6 +222,67 @@ func _run() -> void:
 	get_root().push_input(shift_tab, true)
 	await _settle()
 	_check(tab_first.matches(":focus"), "Shift+Tab did not move DOM focus to the previous element")
+	label.text = "<button id='before-dialog'>Before</button><dialog id='shared-dialog'><button id='dialog-action'>Inside</button></dialog>"
+	await _settle()
+	var shared_dialog: HTMLDialogElement = label.get_html_layout().get_body().query_selector("#shared-dialog") as HTMLDialogElement
+	var dialog_action: HTMLElement = label.get_html_layout().get_body().query_selector("#dialog-action")
+	if shared_dialog != null and dialog_action != null:
+		_check(shared_dialog.show_modal() == OK, "Markdown host did not open a modal dialog")
+		await _settle()
+		_check(dialog_action.matches(":focus"), "Markdown host did not focus the modal dialog's first control")
+		_check(shared_dialog.add_event_listener("cancel", _prevent_click) == OK, "Markdown dialog cancel listener could not be attached")
+		var escape_down: InputEventKey = InputEventKey.new()
+		escape_down.keycode = KEY_ESCAPE
+		escape_down.pressed = true
+		var escape_up: InputEventKey = InputEventKey.new()
+		escape_up.keycode = KEY_ESCAPE
+		get_root().push_input(escape_down, true)
+		get_root().push_input(escape_up, true)
+		await _settle()
+		_check(shared_dialog.is_modal(), "Preventing the dialog cancel event did not keep it open")
+		shared_dialog.remove_event_listener("cancel", _prevent_click)
+		get_root().push_input(escape_down, true)
+		get_root().push_input(escape_up, true)
+		await _settle()
+		_check(not shared_dialog.is_modal(), "Markdown host did not close a modal dialog on Escape")
+		_check(not dialog_action.matches(":focus"), "Closed Markdown dialog retained DOM focus")
+	else:
+		_check(false, "Markdown dialog DOM was not available")
+	label.text = "<form><input id='required-field' name='field' required><button id='submit-button'>Submit</button></form>"
+	await _settle()
+	var form: HTMLFormElement = label.get_html_layout().get_body().query_selector("form") as HTMLFormElement
+	var required_field: HTMLInputElement = label.get_html_layout().get_body().query_selector("#required-field") as HTMLInputElement
+	var submit_button: HTMLElement = label.get_html_layout().get_body().query_selector("#submit-button")
+	form.add_event_listener("submit", _on_submit_event)
+	form.add_event_listener("formdata", _on_formdata_event)
+	required_field.add_event_listener("invalid", _on_invalid_event)
+	var form_canvas: Control = label.get_node("_MarkdownScroll/_MarkdownMargin/_MarkdownCanvas") as Control
+	var submit_position: Vector2 = form_canvas.get_global_transform_with_canvas() * submit_button.get_bounding_rect().get_center()
+	await _click_at(submit_position)
+	_check(_invalid_events == 1 and _submit_dom_events == 0, "Shared host did not validate required fields before submit")
+	_check(required_field.matches(":focus"), "Shared host did not focus the first invalid form control")
+	required_field.value = "valid"
+	await _click_at(submit_position)
+	_check(_submit_dom_events == 1 and _formdata_events == 1, "Shared host did not complete the form submit event sequence")
+	label.text = "<button id='touch-target'>Touch</button>"
+	await _settle()
+	var touch_target: HTMLElement = label.get_html_layout().get_body().query_selector("#touch-target")
+	touch_target.add_event_listener("pointerdown", _on_touch_down)
+	touch_target.add_event_listener("pointerup", _on_touch_up)
+	var touch_canvas: Control = label.get_node("_MarkdownScroll/_MarkdownMargin/_MarkdownCanvas") as Control
+	var touch_position: Vector2 = touch_canvas.get_global_transform_with_canvas() * touch_target.get_bounding_rect().get_center()
+	var screen_down: InputEventScreenTouch = InputEventScreenTouch.new()
+	screen_down.index = 0
+	screen_down.position = touch_position
+	screen_down.pressed = true
+	var screen_up: InputEventScreenTouch = InputEventScreenTouch.new()
+	screen_up.index = 0
+	screen_up.position = touch_position
+	get_root().push_input(screen_down, true)
+	get_root().push_input(screen_up, true)
+	await _settle()
+	_check(_touch_down_events == 1 and _touch_up_events == 1, "Markdown host did not route touch as pointer events")
+	_check(_touch_pointer_type == &"touch", "Touch pointer events did not report the touch pointer type")
 	var native_html_label: HTMLLabel = HTMLLabel.new()
 	native_html_label.size = Vector2(400.0, 300.0)
 	get_root().add_child(native_html_label)
@@ -210,6 +317,22 @@ func _run() -> void:
 	await _settle()
 	_check(native_details.open and native_click_count[0] == 2, "HTMLLabel keyboard activation did not use the shared click path")
 	_check(native_summary.matches(":focus-visible"), "HTMLLabel keyboard focus state was not visible")
+	native_html_label.form_submitted.connect(_on_form_submitted)
+	native_html_label.text = "<form><input name='value' value='ok'><button id='submit-form' type='submit'>Submit</button></form>"
+	await _settle()
+	var native_submit_button: HTMLElement = native_html_label.query_selector("#submit-form")
+	var submit_point: Vector2 = native_canvas.get_global_transform_with_canvas() * native_submit_button.get_bounding_rect().get_center()
+	var submit_down: InputEventMouseButton = InputEventMouseButton.new()
+	submit_down.button_index = MOUSE_BUTTON_LEFT
+	submit_down.pressed = true
+	submit_down.position = submit_point
+	var submit_up: InputEventMouseButton = InputEventMouseButton.new()
+	submit_up.button_index = MOUSE_BUTTON_LEFT
+	submit_up.position = submit_point
+	get_root().push_input(submit_down, true)
+	get_root().push_input(submit_up, true)
+	await _settle()
+	_check(_form_submit_events == 1, "Shared control activation submitted the form more than once or not at all")
 	native_html_label.queue_free()
 	label.text = "<input id=\"shared-checkbox\" type=\"checkbox\">"
 	await _settle()

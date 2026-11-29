@@ -1,8 +1,8 @@
 #include "html_video_node.h"
 
 #include "formats/html/backend/litehtml_container.h"
+#include "formats/html/html_interaction_host.h"
 #include "formats/html/html_layout.h"
-#include "nodes/html_label.h"
 
 #include <godot_cpp/classes/input_event.hpp>
 #include <litehtml/el_image.h>
@@ -226,9 +226,9 @@ std::shared_ptr<HTMLVideoNode> HTMLVideoElement::get_video_node() const {
 	return std::dynamic_pointer_cast<HTMLVideoNode>(lock_element());
 }
 
-HTMLLabel* HTMLVideoElement::playback_host() const {
+std::shared_ptr<dockit::HTMLInteractionHost> HTMLVideoElement::playback_host() const {
 	const auto* layout = get_owner();
-	return layout ? Object::cast_to<HTMLLabel>(ObjectDB::get_instance(layout->video_host)) : nullptr;
+	return layout && is_connected() ? layout->get_interaction_host() : nullptr;
 }
 
 String HTMLVideoElement::get_src() const {
@@ -295,7 +295,9 @@ bool HTMLVideoElement::is_muted() const {
 void HTMLVideoElement::set_muted(bool p_enabled) {
 	if (const auto node = get_video_node()) {
 		node->muted = p_enabled;
-		if (auto* host = playback_host()) host->set_video_volume(*this);
+		if (auto* layout = get_owner(); layout && is_connected()) {
+			if (const auto host = playback_host(); host && host->set_video_volume) host->set_video_volume(*layout, *this);
+		}
 	}
 }
 
@@ -308,7 +310,9 @@ void HTMLVideoElement::set_volume(double p_volume) {
 	if (!std::isfinite(p_volume)) return;
 	if (const auto node = get_video_node()) {
 		node->volume = std::clamp(p_volume, 0.0, 1.0);
-		if (auto* host = playback_host()) host->set_video_volume(*this);
+		if (auto* layout = get_owner(); layout && is_connected()) {
+			if (const auto host = playback_host(); host && host->set_video_volume) host->set_video_volume(*layout, *this);
+		}
 	}
 }
 
@@ -343,26 +347,36 @@ int32_t HTMLVideoElement::get_video_height() const {
 }
 
 Error HTMLVideoElement::play() {
-	auto* host = playback_host();
-	return host ? host->play_video(Ref<HTMLVideoElement>(this)) : ERR_UNAVAILABLE;
+	auto* layout = get_owner();
+	const auto host = playback_host();
+	return layout && host && host->play_video ? host->play_video(*layout, Ref<HTMLVideoElement>(this)) : ERR_UNAVAILABLE;
 }
 
 void HTMLVideoElement::pause() {
-	if (auto* host = playback_host()) host->pause_video(*this);
+	if (auto* layout = get_owner(); layout && is_connected()) {
+		if (const auto host = playback_host(); host && host->pause_video) host->pause_video(*layout, *this);
+	}
 }
 
 Error HTMLVideoElement::seek(double p_seconds) {
-	auto* host = playback_host();
-	return host ? host->seek_video(*this, p_seconds) : ERR_UNAVAILABLE;
+	auto* layout = get_owner();
+	const auto host = playback_host();
+	return layout && host && host->seek_video ? host->seek_video(*layout, Ref<HTMLVideoElement>(this), p_seconds) : ERR_UNAVAILABLE;
 }
 
 Error HTMLVideoElement::request_fullscreen() {
-	auto* host = playback_host();
-	return host ? host->enter_video_fullscreen(Ref<HTMLVideoElement>(this)) : ERR_UNAVAILABLE;
+	auto* layout = get_owner();
+	const auto host = playback_host();
+	return layout && host && host->enter_video_fullscreen ? host->enter_video_fullscreen(*layout, Ref<HTMLVideoElement>(this)) : ERR_UNAVAILABLE;
 }
 
 void HTMLVideoElement::exit_fullscreen() {
-	if (auto* host = playback_host(); host && host->get_fullscreen_video().ptr() == this) host->leave_video_fullscreen();
+	if (auto* layout = get_owner(); layout && is_connected()) {
+		if (const auto host = playback_host(); host && host->get_fullscreen_video &&
+			host->get_fullscreen_video(*layout).ptr() == this && host->leave_video_fullscreen) {
+			host->leave_video_fullscreen(*layout);
+		}
+	}
 }
 
 bool HTMLVideoElement::is_fullscreen() const {

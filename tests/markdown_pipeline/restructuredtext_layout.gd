@@ -2,6 +2,13 @@ extends SceneTree
 
 
 var _failures: Array[String]
+var _touch_down_events: int
+var _touch_up_events: int
+var _touch_pointer_type: StringName
+var _invalid_events: int
+var _submit_events: int
+var _formdata_events: int
+var _reset_events: int
 
 
 func _initialize() -> void:
@@ -12,6 +19,36 @@ func _check(p_passed: bool, p_message: String) -> void:
 	if not p_passed:
 		_failures.append(p_message)
 		push_error(p_message)
+
+
+func _prevent_default(p_event: HTMLEvent) -> void:
+	p_event.prevent_default()
+
+
+func _on_touch_down(event: HTMLPointerEvent) -> void:
+	_touch_down_events += 1
+	_touch_pointer_type = event.pointer_type
+
+
+func _on_touch_up(event: HTMLPointerEvent) -> void:
+	_touch_up_events += 1
+	_touch_pointer_type = event.pointer_type
+
+
+func _on_invalid(_event: HTMLEvent) -> void:
+	_invalid_events += 1
+
+
+func _on_submit(_event: HTMLEvent) -> void:
+	_submit_events += 1
+
+
+func _on_formdata(_event: HTMLEvent) -> void:
+	_formdata_events += 1
+
+
+func _on_reset(_event: HTMLEvent) -> void:
+	_reset_events += 1
 
 
 func _settle() -> void:
@@ -149,6 +186,90 @@ Footnote reference [1]_.
 	get_root().push_input(shift_tab, true)
 	await _settle()
 	_check(first_button.matches(":focus"), "RST Shift+Tab did not move to the previous HTML focusable element")
+	_check(body.set_inner_html("<button id='rst-before-dialog'>Before</button><dialog id='rst-dialog'><button id='rst-dialog-action'>Inside</button></dialog>") == OK,
+		"RST modal-dialog DOM update failed")
+	await _settle()
+	var rst_dialog: HTMLDialogElement = body.query_selector("#rst-dialog") as HTMLDialogElement
+	var rst_dialog_action: HTMLElement = body.query_selector("#rst-dialog-action")
+	if rst_dialog != null and rst_dialog_action != null:
+		_check(rst_dialog.show_modal() == OK, "RST host did not open a modal dialog")
+		await _settle()
+		_check(rst_dialog_action.matches(":focus"), "RST host did not focus the modal dialog's first control")
+		_check(rst_dialog.add_event_listener("cancel", _prevent_default) == OK, "RST dialog cancel listener could not be attached")
+		var escape_down: InputEventKey = InputEventKey.new()
+		escape_down.keycode = KEY_ESCAPE
+		escape_down.pressed = true
+		var escape_up: InputEventKey = InputEventKey.new()
+		escape_up.keycode = KEY_ESCAPE
+		get_root().push_input(escape_down, true)
+		get_root().push_input(escape_up, true)
+		await _settle()
+		_check(rst_dialog.is_modal(), "Preventing the RST dialog cancel event did not keep it open")
+		rst_dialog.remove_event_listener("cancel", _prevent_default)
+		get_root().push_input(escape_down, true)
+		get_root().push_input(escape_up, true)
+		await _settle()
+		_check(not rst_dialog.is_modal(), "RST host did not close a modal dialog on Escape")
+		_check(not rst_dialog_action.matches(":focus"), "Closed RST dialog retained DOM focus")
+	_check(body.set_inner_html("<button id='rst-touch-target'>Touch</button>") == OK, "RST touch target DOM update failed")
+	await _settle()
+	var touch_target: HTMLElement = body.query_selector("#rst-touch-target")
+	touch_target.add_event_listener("pointerdown", _on_touch_down)
+	touch_target.add_event_listener("pointerup", _on_touch_up)
+	var touch_position: Vector2 = document_canvas.get_global_transform_with_canvas() * touch_target.get_bounding_rect().get_center()
+	var screen_down: InputEventScreenTouch = InputEventScreenTouch.new()
+	screen_down.index = 0
+	screen_down.position = touch_position
+	screen_down.pressed = true
+	var screen_up: InputEventScreenTouch = InputEventScreenTouch.new()
+	screen_up.index = 0
+	screen_up.position = touch_position
+	get_root().push_input(screen_down, true)
+	get_root().push_input(screen_up, true)
+	await _settle()
+	_check(_touch_down_events == 1 and _touch_up_events == 1, "RST host did not route touch as pointer events")
+	_check(_touch_pointer_type == &"touch", "RST touch pointer events did not report the touch pointer type")
+	_check(body.set_inner_html("<form><input id='rst-required' name='value' required><button id='rst-submit'>Submit</button><button id='rst-reset' type='reset'>Reset</button></form>") == OK,
+		"RST form interaction DOM update failed")
+	await _settle()
+	var rst_form: HTMLFormElement = body.query_selector("form") as HTMLFormElement
+	var rst_required: HTMLInputElement = body.query_selector("#rst-required") as HTMLInputElement
+	var rst_submit: HTMLElement = body.query_selector("#rst-submit")
+	var rst_reset: HTMLElement = body.query_selector("#rst-reset")
+	label.select_all()
+	rst_form.add_event_listener("submit", _on_submit)
+	rst_form.add_event_listener("formdata", _on_formdata)
+	rst_form.add_event_listener("reset", _on_reset)
+	rst_required.add_event_listener("invalid", _on_invalid)
+	var rst_click_events: Array[int] = [0,]
+	rst_submit.add_event_listener("click", func(_event: HTMLEvent) -> void: rst_click_events[0] += 1)
+	var form_point: Vector2 = document_canvas.get_global_transform_with_canvas() * rst_submit.get_bounding_rect().get_center()
+	var form_down: InputEventMouseButton = InputEventMouseButton.new()
+	form_down.button_index = MOUSE_BUTTON_LEFT
+	form_down.pressed = true
+	form_down.position = form_point
+	var form_up: InputEventMouseButton = InputEventMouseButton.new()
+	form_up.button_index = MOUSE_BUTTON_LEFT
+	form_up.position = form_point
+	get_root().push_input(form_down, true)
+	get_root().push_input(form_up, true)
+	await _settle()
+	_check(rst_click_events[0] == 1, "RST click event was not dispatched to the submitter")
+	_check(_invalid_events == 1 and _submit_events == 0, "RST host did not run form validation before submit")
+	_check(rst_required.matches(":focus"), "RST host did not focus the first invalid form control")
+	rst_required.value = "valid"
+	get_root().push_input(form_down, true)
+	get_root().push_input(form_up, true)
+	await _settle()
+	_check(_submit_events == 1 and _formdata_events == 1, "RST host did not complete the form submit event sequence")
+	rst_required.value = "changed"
+	var reset_point: Vector2 = document_canvas.get_global_transform_with_canvas() * rst_reset.get_bounding_rect().get_center()
+	form_down.position = reset_point
+	form_up.position = reset_point
+	get_root().push_input(form_down, true)
+	get_root().push_input(form_up, true)
+	await _settle()
+	_check(_reset_events == 1 and rst_required.value.is_empty(), "RST host did not dispatch reset and restore form defaults")
 	label.rst_text = "Stable heading\n==============\n\nFirst paragraph"
 	await _settle()
 	var stable_heading: HTMLElement = label.get_html_layout().get_body().query_selector("h1")

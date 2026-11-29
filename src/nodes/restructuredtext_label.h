@@ -81,6 +81,8 @@ private:
 	};
 	std::optional<HTMLScrollbarGesture> html_scrollbar_drag;
 	Ref<HTMLLayout> hovered_html_scrollbar_layout;
+	Ref<HTMLLayout> touch_layout;
+	int touch_pointer_id = -1;
 	bool html_scrollbar_hovered = false;
 
 	void rebuild_layout();
@@ -108,6 +110,7 @@ public:
 	Variant _get_drag_data(const Vector2& p_at_position) override;								// 根据当前位置构造拖动数据
 	Vector2 _get_minimum_size() const override;													// 返回控件所需的最小尺寸
 	void set_document_view(RestructuredtextLabel* p_document_view);								// 将画布绑定到所属的 reStructuredText 标签控件
+	void focus_modal_dialog();
 	void set_rst_text(const String& p_text);													// 设置要显示的 reStructuredText 文本
 	void clear_document();																		// 清除当前文档内容及其渲染状态
 	void select_all();																			// 选中当前文档中的全部可选文本

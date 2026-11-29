@@ -463,10 +463,35 @@ void RSTDocumentCanvas::_bind_methods() {
 
 void RSTDocumentCanvas::set_document_view(RestructuredtextLabel* p_document_view) {
 	document_view = p_document_view;
+	auto host = std::make_shared<dockit::HTMLInteractionHost>();
+	host->remember_dialog_focus = [this](HTMLLayout&, const Ref<HTMLDialogElement>& p_dialog, bool p_modal) {
+		html_interaction.remember_dialog_focus(p_dialog, p_modal);
+	};
+	host->dialog_opened = [this](HTMLLayout&) {
+		set_focus_mode(Control::FOCUS_ALL);
+		grab_focus();
+		callable_mp(this, &RSTDocumentCanvas::focus_modal_dialog).call_deferred();
+	};
+	host->dialog_closed = [this](HTMLLayout&, const Ref<HTMLDialogElement>& p_dialog, const String&) {
+		html_interaction.dialog_closed(p_dialog);
+		bool has_focusable = false;
+		html_interaction.refresh_focus_order(has_focusable);
+		set_focus_mode(document_view && document_view->is_html_interaction_enabled() && has_focusable ?
+			Control::FOCUS_ALL : Control::FOCUS_CLICK);
+		return false;
+	};
+	html_interaction.set_host(std::move(host));
 	mark_layout_dirty();
 }
 
+void RSTDocumentCanvas::focus_modal_dialog() {
+	if (document_view && document_view->is_html_interaction_enabled()) html_interaction.dialog_opened();
+}
+
 void RSTDocumentCanvas::set_rst_text(const String& p_text) {
+	if (touch_layout.is_valid()) html_interaction.cancel();
+	touch_layout.unref();
+	touch_pointer_id = -1;
 	rst_text = p_text;
 	selection_anchor = 0;
 	selection_caret = 0;
@@ -481,6 +506,8 @@ void RSTDocumentCanvas::set_rst_text(const String& p_text) {
 
 void RSTDocumentCanvas::clear_document() {
 	html_interaction.cancel();
+	touch_layout.unref();
+	touch_pointer_id = -1;
 	rendered_source_html = String();
 	source_open_attributes.clear();
 	rendered_author_css = String();
@@ -1221,6 +1248,10 @@ void RSTDocumentCanvas::_notification(int p_what) {
 		if (!html_scrollbar_drag) set_default_cursor_shape(CURSOR_ARROW);
 	}
 	if (p_what == NOTIFICATION_EXIT_TREE || (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible_in_tree())) {
+		html_interaction.cancel();
+		html_interaction.blur();
+		touch_layout.unref();
+		touch_pointer_id = -1;
 		update_html_scrollbar_hover(Ref<HTMLLayout>());
 		if (html_scrollbar_drag) {
 			html_scrollbar_drag->layout->set_scrollbar_pressed(std::nullopt);
@@ -1230,6 +1261,8 @@ void RSTDocumentCanvas::_notification(int p_what) {
 	if (p_what == NOTIFICATION_FOCUS_EXIT) {
 		html_interaction.cancel();
 		html_interaction.blur();
+		touch_layout.unref();
+		touch_pointer_id = -1;
 		if (document_view != nullptr && document_view->is_deselect_on_focus_loss_enabled()) clear_selection();
 		selection_drag_attempt = false;
 		if (html_scrollbar_drag) {
@@ -1339,6 +1372,42 @@ float RSTDocumentCanvas::footnote_target_at_position(const Vector2& p_position) 
 }
 
 void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
+	const Ref<InputEventScreenTouch> touch = p_event;
+	if (touch.is_valid() && document_view != nullptr && document_view->is_html_interaction_enabled()) {
+		const dockit::HTMLPointerInput pointer = dockit::pointer_input_from_touch(*touch.ptr(), touch->get_position());
+		if (touch->is_pressed()) {
+			if (touch_layout.is_valid() || !Rect2(Vector2(), get_size()).has_point(pointer.position)) return;
+			rebuild_layout();
+			if (html_layout.is_null()) return;
+			touch_layout = html_layout;
+			touch_pointer_id = pointer.pointer_id;
+			html_interaction.set_layout(touch_layout);
+			html_interaction.press(pointer);
+			if (html_interaction.has_focused_element() && !has_focus()) grab_focus();
+			accept_event();
+			return;
+		}
+		if (touch_pointer_id != pointer.pointer_id || touch_layout.is_null()) return;
+		if (touch->is_canceled()) html_interaction.cancel();
+		else {
+			const auto outcome = html_interaction.release(pointer, true);
+			if (!outcome.link_uri.is_empty()) document_view->activate_link_uri(outcome.link_uri);
+		}
+		touch_layout.unref();
+		touch_pointer_id = -1;
+		accept_event();
+		return;
+	}
+	const Ref<InputEventScreenDrag> touch_drag = p_event;
+	if (touch_drag.is_valid() && document_view != nullptr && document_view->is_html_interaction_enabled() &&
+		touch_layout.is_valid()) {
+		const dockit::HTMLPointerInput pointer = dockit::pointer_input_from_touch_drag(*touch_drag.ptr(), touch_drag->get_position());
+		if (pointer.pointer_id == touch_pointer_id) {
+			html_interaction.move(pointer);
+			accept_event();
+		}
+		return;
+	}
 	const Ref<InputEventMouseButton> mouse_button = p_event;
 
 	// Ctrl+MouseWheel zoom: adjust extra_font_size on the parent viewer.
@@ -1411,7 +1480,14 @@ void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 			dragging_selection = false;
 			selection_dragged = false;
 			press_position = mouse_button->get_position();
-			if (can_select && !double_click && document_view != nullptr && document_view->is_drag_and_drop_selection_enabled() && is_position_inside_selection(press_position)) {
+			bool over_html_action = false;
+			if (document_view != nullptr && document_view->is_html_interaction_enabled() && html_layout.is_valid()) {
+				const Ref<HTMLElement> hit = html_layout->get_element_at(press_position);
+				over_html_action = html_layout->is_focusable(hit) || html_layout->get_button_ancestor(hit).is_valid() ||
+					!html_layout->get_link_at(press_position).is_empty();
+			}
+			if (can_select && !double_click && !over_html_action && document_view != nullptr &&
+				document_view->is_drag_and_drop_selection_enabled() && is_position_inside_selection(press_position)) {
 				selection_drag_attempt = true;
 				accept_event();
 				return;
@@ -1939,6 +2015,8 @@ void RestructuredtextLabel::set_html_interaction_enabled(bool p_enabled) {
 		if (!p_enabled) {
 			document_canvas->html_interaction.cancel();
 			document_canvas->html_interaction.blur();
+			document_canvas->touch_layout.unref();
+			document_canvas->touch_pointer_id = -1;
 		}
 		bool has_html_focusable = false;
 		document_canvas->html_interaction.refresh_focus_order(has_html_focusable);

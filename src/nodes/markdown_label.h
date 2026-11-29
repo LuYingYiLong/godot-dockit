@@ -169,6 +169,8 @@ private:
 	};
 	std::optional<HTMLScrollbarGesture> html_scrollbar_drag;
 	godot::Ref<HTMLLayout> hovered_html_scrollbar_layout;
+	godot::Ref<HTMLLayout> touch_layout;
+	int touch_pointer_id = -1;
 	void update_html_scrollbar_hover(const godot::Ref<HTMLLayout>& p_layout, const godot::Vector2& p_point = {});
 	Ref<HTMLLayout> pressed_html_layout;
 	dockit::HTMLInteractionController html_interaction;
@@ -247,6 +249,7 @@ public:
 	Vector2 _get_minimum_size() const override;													// 返回控件所需的最小尺寸
 
 	void set_label(MarkdownLabel* p_label);														// 将画布绑定到所属的 Markdown 标签控件
+	void focus_modal_dialog();
 	void set_markdown_text(const String& p_text);												// 设置要显示的 Markdown 文本
 	String resolve_image_uri(const String& p_uri, bool p_html) const;							// 将 Markdown 或 HTML 图像 URI 解析为资源路径
 	int32_t get_layout_height() const;															// 返回画布当前内容的排版高度

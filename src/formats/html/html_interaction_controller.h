@@ -1,6 +1,11 @@
 #pragma once
 
+#include "html_interaction_host.h"
+#include "formats/html/elements/html_dialog_element.h"
+
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
+#include <godot_cpp/classes/input_event_screen_drag.hpp>
+#include <godot_cpp/classes/input_event_screen_touch.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
@@ -14,6 +19,7 @@
 #include <vector>
 
 class HTMLElement;
+class HTMLFormElement;
 class HTMLLayout;
 
 namespace dockit {
@@ -66,6 +72,7 @@ namespace dockit {
 			bool disclosure_changed = false;
 			bool input_changed = false;
 			bool focus_handoff = false;
+			bool host_default_action = false;
 			godot::String link_uri;
 			godot::Ref<HTMLElement> activation_target;
 		};
@@ -95,6 +102,13 @@ namespace dockit {
 		uint64_t focus_transition = 0;
 		std::vector<godot::Ref<HTMLElement>> tab_elements;
 		FocusHooks focus_hooks;
+		std::shared_ptr<HTMLInteractionHost> host;
+		struct DialogFocusState {
+			godot::Ref<HTMLDialogElement> dialog;
+			godot::Ref<HTMLElement> previous;
+			bool modal = false;
+		};
+		std::vector<DialogFocusState> dialog_focus;
 		bool activate_click(
 			const godot::Ref<HTMLElement>& p_target,
 			const HTMLPointerInput& p_input,
@@ -102,9 +116,16 @@ namespace dockit {
 			uintptr_t p_expected_link = 0
 		);
 		bool set_focused_element(const godot::Ref<HTMLElement>& p_element, bool p_keyboard);
+	bool activate_form_button(const godot::Ref<HTMLElement>& p_button);
+	bool submit_form(const godot::Ref<HTMLFormElement>& p_form, const godot::Ref<HTMLElement>& p_submitter);
 
 	public:
 		void set_focus_hooks(FocusHooks p_hooks);
+		void set_host(std::shared_ptr<HTMLInteractionHost> p_host);
+		void remember_dialog_focus(const godot::Ref<HTMLDialogElement>& p_dialog, bool p_modal);
+		void dialog_opened();
+		void dialog_closed(const godot::Ref<HTMLDialogElement>& p_dialog);
+		bool handle_dialog_escape(const godot::InputEventKey& p_event);
 		void refresh_focus_order(bool& r_has_focusable_elements);
 		bool focus(const godot::Ref<HTMLElement>& p_element, bool p_keyboard = false);
 		void note_keyboard_input();
@@ -154,6 +175,14 @@ namespace dockit {
 		const godot::InputEventMouseButton& p_event,
 		const godot::Vector2& p_local_position,
 		int p_detail = 1
+	);
+	HTMLPointerInput pointer_input_from_touch(
+		const godot::InputEventScreenTouch& p_event,
+		const godot::Vector2& p_local_position
+	);
+	HTMLPointerInput pointer_input_from_touch_drag(
+		const godot::InputEventScreenDrag& p_event,
+		const godot::Vector2& p_local_position
 	);
 
 }

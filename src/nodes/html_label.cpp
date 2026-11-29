@@ -719,6 +719,63 @@ void HTMLLabelCanvas::update_cursor(const std::optional<Vector2>& p_point) {
 
 HTMLLabel::HTMLLabel() {
 	layout.instantiate();
+	interaction_host = std::make_shared<dockit::HTMLInteractionHost>();
+	interaction_host->activate_control = [this](HTMLLayout& p_layout, const Ref<HTMLElement>& p_element, const Vector2& p_position) {
+		if (&p_layout != layout.ptr() || p_element.is_null()) return false;
+		const Ref<HTMLInputElement> image = p_element;
+		if (image.is_valid() && image->get_input() && image->get_input()->type() == dockit::HTMLInputNode::Type::IMAGE) {
+			const auto local = layout->input_local_point(*image.ptr(), p_position);
+			return activate_form_control(image, local ? image->get_input()->image_coordinates(*local) : Vector2i());
+		}
+		return activate_element(p_element);
+	};
+	interaction_host->open_input_picker = [this](HTMLLayout& p_layout, const Ref<HTMLInputElement>& p_element) {
+		return &p_layout == layout.ptr() ? open_input_picker(p_element) : ERR_UNAVAILABLE;
+	};
+	interaction_host->remember_dialog_focus = [this](HTMLLayout& p_layout, const Ref<HTMLDialogElement>& p_dialog, bool p_modal) {
+		if (&p_layout == layout.ptr()) remember_dialog_focus(p_dialog, p_modal);
+	};
+	interaction_host->dialog_opened = [this](HTMLLayout& p_layout) {
+		if (&p_layout == layout.ptr()) on_dialog_opened();
+	};
+	interaction_host->dialog_closed = [this](HTMLLayout& p_layout, const Ref<HTMLDialogElement>& p_dialog, const String& p_value) {
+		if (&p_layout != layout.ptr()) return false;
+		queue_dialog_closed(p_dialog, p_value);
+		return true;
+	};
+	interaction_host->play_audio = [this](HTMLLayout& p_layout, const Ref<HTMLAudioElement>& p_element) {
+		return &p_layout == layout.ptr() ? play_audio(p_element) : ERR_UNAVAILABLE;
+	};
+	interaction_host->pause_audio = [this](HTMLLayout& p_layout, const HTMLAudioElement& p_element) {
+		if (&p_layout == layout.ptr()) pause_audio(p_element);
+	};
+	interaction_host->seek_audio = [this](HTMLLayout& p_layout, const Ref<HTMLAudioElement>& p_element, double p_time) {
+		if (&p_layout == layout.ptr()) seek_audio(p_element, p_time);
+	};
+	interaction_host->set_audio_volume = [this](HTMLLayout& p_layout, const HTMLAudioElement& p_element) {
+		if (&p_layout == layout.ptr()) set_audio_volume(p_element);
+	};
+	interaction_host->play_video = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element) {
+		return &p_layout == layout.ptr() ? play_video(p_element) : ERR_UNAVAILABLE;
+	};
+	interaction_host->pause_video = [this](HTMLLayout& p_layout, const HTMLVideoElement& p_element) {
+		if (&p_layout == layout.ptr()) pause_video(p_element);
+	};
+	interaction_host->seek_video = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element, double p_time) {
+		return &p_layout == layout.ptr() && p_element.is_valid() ? seek_video(*p_element.ptr(), p_time) : ERR_UNAVAILABLE;
+	};
+	interaction_host->set_video_volume = [this](HTMLLayout& p_layout, const HTMLVideoElement& p_element) {
+		if (&p_layout == layout.ptr()) set_video_volume(p_element);
+	};
+	interaction_host->enter_video_fullscreen = [this](HTMLLayout& p_layout, const Ref<HTMLVideoElement>& p_element) {
+		return &p_layout == layout.ptr() ? enter_video_fullscreen(p_element) : ERR_UNAVAILABLE;
+	};
+	interaction_host->leave_video_fullscreen = [this](HTMLLayout& p_layout) {
+		if (&p_layout == layout.ptr()) leave_video_fullscreen();
+	};
+	interaction_host->get_fullscreen_video = [this](HTMLLayout& p_layout) {
+		return &p_layout == layout.ptr() ? get_fullscreen_video() : Ref<HTMLVideoElement>();
+	};
 	session_storage.instantiate();
 	session_storage->configure_session();
 	layout->set_event_host_id(ObjectID(get_instance_id()));
@@ -2330,6 +2387,7 @@ void HTMLLabel::ensure_controls() {
 		interaction_canvas->finish_interaction_focus_change(p_focused, p_keyboard);
 	};
 	interaction_canvas->html_interaction.set_focus_hooks(std::move(focus_hooks));
+	interaction_canvas->html_interaction.set_host(interaction_host);
 	interaction_canvas->html_interaction.set_layout(layout);
 	canvas->set_mouse_filter(MOUSE_FILTER_PASS);
 	canvas->update_focus_mode();
@@ -2412,9 +2470,6 @@ void HTMLLabel::parse_pending_source() {
 	}
 	source_dirty = false;
 	layout_updated = true;
-	layout->audio_host = ObjectID(get_instance_id());
-	layout->video_host = ObjectID(get_instance_id());
-	layout->dialog_host = ObjectID(get_instance_id());
 	if (document.is_valid()) {
 		document->parse_into(*layout.ptr(), DOCUMENT_DEFAULTS);
 		parsed = layout->get_render_error().is_empty();

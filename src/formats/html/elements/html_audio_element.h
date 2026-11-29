@@ -1,8 +1,7 @@
 #pragma once
 
 #include "html_element.h"
-
-class HTMLLabel;
+#include "formats/html/html_interaction_host.h"
 
 namespace dockit {
 	enum class HTMLAudioPart {
@@ -23,7 +22,7 @@ class HTMLAudioElement : public HTMLElement {
 	friend class HTMLLabelCanvas;
 
 	std::shared_ptr<dockit::HTMLAudioNode> get_audio_node() const;
-	HTMLLabel* playback_host() const;
+	std::shared_ptr<dockit::HTMLInteractionHost> playback_host() const;
 
 protected:
 	static void _bind_methods();

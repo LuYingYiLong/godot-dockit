@@ -2,6 +2,10 @@
 
 #include "html_element.h"
 
+namespace dockit {
+	class HTMLInteractionController;
+}
+
 class HTMLDialogElement;
 
 class HTMLDialogCloseRequest : public godot::RefCounted {
@@ -39,6 +43,7 @@ class HTMLDialogElement : public HTMLElement {
 
 	friend class ::HTMLLabel;
 	friend class ::HTMLLabelCanvas;
+	friend class dockit::HTMLInteractionController;
 
 	godot::Error open_dialog(bool p_modal);
 	uint64_t get_open_sequence() const;
