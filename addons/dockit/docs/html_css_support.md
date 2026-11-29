@@ -1,8 +1,29 @@
 # HTML CSS support
 
-Dockit maintains CSS syntax, selectors, declarations, the cascade, value types, the default stylesheet, and computed styles in its C++ CSS modules. The litehtml v0.10 integration (`9bc84b8`) supplies DOM, viewport, font, and resource data and consumes the resulting computed style. Box-dependent percentages, intrinsic sizes, and transform origins are resolved during layout. This reference applies to `HTMLLayout`, `HTMLLabel`, and HTML blocks in `MarkdownLabel`.
+Dockit maintains CSS syntax, selectors, declarations, the cascade, value types, the default stylesheet, and computed styles in its C++ CSS modules. The litehtml v0.10 integration (`9bc84b8`) supplies DOM, viewport, font, and resource data and consumes the resulting computed style. Box-dependent percentages, intrinsic sizes, and transform origins are resolved during layout. This reference applies to `HTMLLayout`, `HTMLLabel`, `MarkdownLabel`, and `RestructuredtextLabel`.
 
 For GDScript queries, element handles, and geometry, see [HTML API and Web standards](html_api_reference.md).
+
+## MarkdownLabel and RestructuredtextLabel
+
+Both controls use `HTMLLayout` for the final document tree, CSS cascade, measurement, drawing, selection, and hit testing. Their source formats differ: `MarkdownLabel` converts Markdown (and optionally HTML) into the shared tree, while `RestructuredtextLabel` converts supported reStructuredText constructs into generated HTML. CSS properties and selectors documented below apply to the elements each control actually generates.
+
+| Control | Source rendered by the control | Default styles | Author CSS |
+| --- | --- | --- | --- |
+| `MarkdownLabel` | Markdown; optional raw inline and block HTML with `parse_html = true` | `MarkdownLabel` Theme items converted to default CSS and fonts | Document `<style>` and linked stylesheets when HTML parsing is enabled; `stylesheet` accepts a shared `CSSStyleSheet` applied after document styles |
+| `RestructuredtextLabel` | Supported reStructuredText syntax converted to generated HTML | `RestructuredtextLabel` Theme items converted to default CSS and fonts | `stylesheet` accepts a shared `CSSStyleSheet`; CSS imports resolve from the stylesheet resource path when available |
+
+### MarkdownLabel
+
+When `parse_html` is false, raw HTML is shown as text. When it is enabled, Markdown and HTML share one DOM, so HTML containers can span blank lines and HTML inside Markdown table cells uses the same layout. Markdown syntax inside a raw block-level HTML element is not parsed; Markdown parsing resumes after the element closes. HTML scripts and GDScript behavior scripts are not executed. With `html_interaction_enabled`, the documented default click actions cover `<details>` and checkbox/radio inputs; this does not provide the full HTMLLabel form, dialog, media, and behavior host.
+
+For Markdown, useful selectors include the generated semantic elements such as `h1`–`h6`, `p`, `blockquote`, `pre`, `code`, `table`, `th`, `td`, `ul`, `ol`, `img`, and `hr`, plus HTML elements authored in the Markdown source when `parse_html` is enabled.
+
+### RestructuredtextLabel
+
+The RST parser escapes source text, so raw HTML markup and raw HTML directives are not an HTML embedding mechanism. CSS styles the generated RST tree. Supported constructs include headings, paragraphs, lists, code blocks, tables, figures, admonitions, footnotes, transitions, and toctrees. Unknown directives produce a render warning. Selection, links, anchors, and footnote navigation are part of the label; arbitrary embedded HTML interactions are not.
+
+For RST, the renderer also emits classes that can be targeted directly: `.rst-text-block`, `.rst-list`, `.rst-code-block`, `.rst-table`, `.rst-align-left`, `.rst-align-center`, `.rst-align-right`, `.rst-admonition-*`, `.rst-admonition-title`, `.rst-admonition-body`, `.rst-footnote`, `.rst-footnote-ref`, `.rst-footnote-backref`, and `.rst-toctree`. Inspect `get_rendered_html()` on either label to see its current generated body markup. Use `HTMLLabel` when a document needs arbitrary HTML input, HTML behavior scripts, or the broader host interaction APIs.
 
 ## Native elements
 
