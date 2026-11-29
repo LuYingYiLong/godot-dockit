@@ -534,12 +534,6 @@ void HTMLLabelCanvas::reset_click_sequence() {
 
 namespace {
 	constexpr int DRAG_DEADZONE = 6;
-
-	std::optional<bool> tab_direction(const InputEventKey& p_key) {
-		if (p_key.is_action_pressed("ui_focus_prev", true, true)) return true;
-		if (p_key.is_action_pressed("ui_focus_next", true, true)) return false;
-		return std::nullopt;
-	}
 }
 
 void HTMLLabelCanvas::accept_pointer_event(const PointerInfo& p_info) {
@@ -1127,9 +1121,7 @@ void HTMLLabelCanvas::handle_pointer_release(const PointerInfo& p_info) {
 			const Ref<HTMLElement> checkbox_target = checkbox;
 			const Vector2 click_position = point - visible_rect.position;
 			record_click(checkbox_target, click_position, p_info.detail);
-			if (dispatch_pointer_event(StringName("click"), checkbox_target, p_info, true)) {
-				toggle_checkbox(checkbox);
-			}
+			html_interaction.dispatch_click(checkbox_target, make_interaction_input(p_info), pressed_link);
 			if (p_info.detail == 2) dispatch_pointer_event(StringName("dblclick"), checkbox_target, p_info, true);
 		}
 		return;
@@ -1145,6 +1137,7 @@ void HTMLLabelCanvas::handle_pointer_release(const PointerInfo& p_info) {
 	const bool button_clicked = !selection_dragged && !p_info.canceled &&
 		pressed_button == target_button && label->layout->is_enabled_button(target_button);
 	const bool form_clicked = clicked && form_target.is_valid() && pressed_form_target == form_target;
+	const uintptr_t expected_link = pressed_link;
 	if (selecting && selection_dragged && !p_info.canceled) {
 		extend_document_selection(point.clamp(visible_rect.position, visible_rect.get_end()));
 		queue_redraw();
@@ -1162,25 +1155,27 @@ void HTMLLabelCanvas::handle_pointer_release(const PointerInfo& p_info) {
 	const ObjectID label_id(label->get_instance_id());
 	// 可取消的 click 在对应默认动作之前派发。
 	if (clicked) record_click(event_target, point - visible_rect.position, p_info.detail);
-	const bool click_prevented = clicked && !dispatch_pointer_event(StringName("click"), event_target,
-		p_info, true);
+	const auto click_result = clicked ? html_interaction.dispatch_click(event_target, make_interaction_input(p_info), expected_link) :
+		dockit::HTMLInteractionController::ReleaseResult{};
+	const bool click_prevented = clicked && !click_result.default_allowed;
 	if (aux_clicked) dispatch_pointer_event(StringName("auxclick"), event_target, p_info, true);
-	if (link_clicked && !click_prevented && label->layout->is_interaction_target_available(element, true) &&
+	if (!click_result.link_uri.is_empty() && !click_prevented && label->layout->is_interaction_target_available(element, true) &&
 		element->adoption_version == click_version) {
-		label->activate_link(hit.uri);
+		label->activate_link(click_result.link_uri);
 	}
 	if (button_clicked && !click_prevented) {
 		if (auto* target = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(label_id))) {
-			const Ref<HTMLInputElement> image = target_button;
+			const Ref<HTMLInputElement> image = click_result.activation_target;
 			if (image.is_valid() && image->get_input() && image->get_input()->type() == HTMLInputNode::Type::IMAGE) {
 				const auto local = target->layout->input_local_point(*image.ptr(), point);
 				target->activate_form_control(image, local ? image->get_input()->image_coordinates(*local) : Vector2i());
 			}
-			else target->activate_element(target_button);
+			else if (click_result.activation_target.is_valid()) target->activate_element(click_result.activation_target);
 		}
 	}
 	else if (form_clicked && !click_prevented) {
-		if (auto* target = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(label_id))) target->activate_element(form_target);
+		if (auto* target = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(label_id)))
+			target->activate_element(click_result.activation_target.is_valid() ? click_result.activation_target : form_target);
 	}
 	if (clicked && !click_prevented && target_input.is_valid()) {
 		if (auto* target = Object::cast_to<HTMLLabel>(ObjectDB::get_instance(label_id))) {
@@ -1226,42 +1221,23 @@ void HTMLLabelCanvas::handle_pointer_release(const PointerInfo& p_info) {
 
 bool HTMLLabelCanvas::handle_key_default_action(const InputEventKey& p_key) {
 	const bool modal = label->layout->top_modal().is_valid();
-	if (const auto direction = tab_direction(p_key); direction && (!tab_elements.empty() || modal)) {
+	if (const auto direction = dockit::html_tab_direction(p_key); direction && (!tab_elements.empty() || modal)) {
 		label->close_select_menu();
 		const bool backwards = *direction;
-		if (tab_elements.empty()) {
-			label->accept_event();
-			focus_tab_endpoint(backwards);
-			return true;
-		}
 		if (move_video_focus(backwards) || move_audio_focus(backwards)) {
 			accept_event();
 			return true;
 		}
-		auto button = std::find(tab_elements.begin(), tab_elements.end(), focused_element);
-		if (button != tab_elements.end()) {
-			if (backwards && button != tab_elements.begin()) {
-				--button;
-			}
-			else if (!backwards && std::next(button) != tab_elements.end()) {
-				++button;
-			}
-			else {
-				const auto* next = backwards ? label->find_prev_valid_focus() : label->find_next_valid_focus();
-				if (!modal && next && next != label) {
-					return false;
-				}
-				button = backwards ? std::prev(tab_elements.end()) : tab_elements.begin();
-			}
+		const Control* next = backwards ? label->find_prev_valid_focus() : label->find_next_valid_focus();
+		const bool native_handoff = !modal && next && next != label;
+		const auto navigation = html_interaction.move_tab_focus(backwards, native_handoff);
+		if (navigation == dockit::HTMLInteractionController::FocusNavigation::MOVED) {
+			accept_event();
+			set_audio_focus_edge(backwards);
+			set_video_focus_edge(backwards);
+			return true;
 		}
-		else {
-			button = backwards ? std::prev(tab_elements.end()) : tab_elements.begin();
-		}
-		accept_event();
-		set_focused_element(*button, true);
-		set_audio_focus_edge(backwards);
-		set_video_focus_edge(backwards);
-		return true;
+		if (navigation == dockit::HTMLInteractionController::FocusNavigation::HANDOFF) return false;
 	}
 
 	if (!modal || label->layout->allows_modal_interaction(focused_element)) {
@@ -1271,45 +1247,17 @@ bool HTMLLabelCanvas::handle_key_default_action(const InputEventKey& p_key) {
 	if (label->handle_dialog_escape(p_key)) return true;
 	if (modal && !label->layout->allows_modal_interaction(focused_element)) return false;
 	const Key key = p_key.get_keycode() != KEY_NONE ? p_key.get_keycode() : p_key.get_physical_keycode();
-	if ((key == KEY_ENTER || key == KEY_KP_ENTER) && p_key.is_pressed() && !p_key.is_echo() &&
-		!p_key.is_alt_pressed() && !p_key.is_ctrl_pressed() && !p_key.is_meta_pressed()) {
-		const String uri = label->layout->get_activatable_link_uri(focused_element);
-		if (!uri.is_empty()) {
-			label->accept_event();
-			label->activate_link(uri);
-			return true;
-		}
-	}
-	if (key != KEY_ENTER && key != KEY_KP_ENTER && key != KEY_SPACE) {
-		return false;
-	}
-	if (!label->layout->is_enabled_button(focused_element)) {
-		cancel_key_press();
-		return false;
-	}
+	if (key != KEY_ENTER && key != KEY_KP_ENTER && key != KEY_SPACE) return false;
 	if (p_key.is_alt_pressed() || p_key.is_ctrl_pressed() || p_key.is_meta_pressed()) {
-		cancel_key_press();
+		html_interaction.cancel_keyboard_activation();
 		return false;
 	}
+	if (p_key.is_pressed() && !p_key.is_echo()) cancel_click();
+	const auto result = html_interaction.activate_focused_key(p_key);
+	if (!result.handled) return false;
 	label->accept_event();
-	cancel_click();
-	if (p_key.is_echo()) {
-		return true;
-	}
-	if (p_key.is_pressed() && activation_key == KEY_NONE && pressed_button.is_null()) {
-		activation_key = key;
-		set_element_pseudo(focused_element, "active", true);
-		if (key != KEY_SPACE) {
-			const Ref<HTMLElement> target = focused_element;
-			label->activate_element(target);
-		}
-	}
-	else if (!p_key.is_pressed() && activation_key == key) {
-		const Ref<HTMLElement> target = focused_element;
-		cancel_key_press();
-		if (key == KEY_SPACE && !p_key.is_canceled()) {
-			label->activate_element(target);
-		}
-	}
+	if (!result.link_uri.is_empty()) label->activate_link(result.link_uri);
+	if (result.activation_target.is_valid() && result.default_allowed)
+		label->activate_element(result.activation_target);
 	return true;
 }

@@ -50,12 +50,6 @@ namespace {
 	constexpr int HOVER_PASSES = 2;
 	constexpr const char* DOCUMENT_DEFAULTS = ":root::selection { color: HighlightText; background-color: Highlight; }";
 
-	std::optional<bool> tab_direction(const InputEventKey& p_key) {
-		if (p_key.is_action_pressed("ui_focus_prev", true, true)) return true;
-		if (p_key.is_action_pressed("ui_focus_next", true, true)) return false;
-		return std::nullopt;
-	}
-
 	std::optional<dockit::HTMLScrollOptions> scroll_options(const Dictionary& p_values) {
 		using Options = dockit::HTMLScrollOptions;
 		using Alignment = Options::Alignment;
@@ -407,7 +401,7 @@ void HTMLLabel::_input(const Ref<InputEvent>& p_event) {
 	}
 	if (canvas && touch.is_valid() && touch->is_pressed()) canvas->note_pointer_input();
 	if (canvas && key.is_valid() && key->is_pressed() && !key->is_echo()) {
-		const auto direction = tab_direction(*key.ptr());
+		const auto direction = dockit::html_tab_direction(*key.ptr());
 		if (has_focus() || direction.has_value()) canvas->note_keyboard_input();
 	}
 	if (dialog_escape_held && key.is_valid() &&
@@ -447,7 +441,7 @@ void HTMLLabel::_input(const Ref<InputEvent>& p_event) {
 		return;
 	}
 	if (key.is_valid()) {
-		if (const auto direction = tab_direction(*key.ptr())) {
+		if (const auto direction = dockit::html_tab_direction(*key.ptr())) {
 			// Godot moves focus after _input, and FOCUS_ENTER has no input event.
 			canvas->tab_entry_backward = direction;
 			callable_mp(canvas, &HTMLLabelCanvas::clear_tab_entry).call_deferred();
@@ -499,7 +493,7 @@ bool HTMLLabelCanvas::handle_dom_key(const InputEventKey& p_key) {
 	const auto composing_control = label->layout->text_control(focused_element);
 	const bool composing = composing_control && composing_control->editor.has_preedit();
 	if (!composing) {
-		const bool prevented = dispatch_key_event(p_key.is_pressed() ? StringName("keydown") : StringName("keyup"), p_key);
+		const bool prevented = html_interaction.dispatch_key_event(p_key);
 		if (prevented) {
 			label->accept_event();
 			return true;
@@ -509,21 +503,21 @@ bool HTMLLabelCanvas::handle_dom_key(const InputEventKey& p_key) {
 }
 
 void HTMLLabelCanvas::note_keyboard_input() {
-	if (input_modality == InputModality::KEYBOARD) return;
-	input_modality = InputModality::KEYBOARD;
+	if (html_interaction.is_keyboard_modality()) return;
+	html_interaction.note_keyboard_input();
 	update_focus_visible();
 }
 
 void HTMLLabelCanvas::note_pointer_input() {
-	if (input_modality == InputModality::POINTER) return;
-	input_modality = InputModality::POINTER;
+	if (!html_interaction.is_keyboard_modality()) return;
+	html_interaction.note_pointer_input();
 	label->reveal_focused_element = false;
 	update_focus_visible();
 }
 
 bool HTMLLabelCanvas::should_show_focus_visible(const Ref<HTMLElement>& p_element) const {
 	if (p_element.is_null()) return false;
-	if (input_modality == InputModality::KEYBOARD || p_element->is_content_editable()) return true;
+	if (html_interaction.is_keyboard_modality() || p_element->is_content_editable()) return true;
 	const auto control = label->layout->text_control(p_element);
 	return control && control->is_text_control();
 }
@@ -533,44 +527,37 @@ void HTMLLabelCanvas::update_focus_visible() {
 }
 
 void HTMLLabelCanvas::set_focused_element(const Ref<HTMLElement>& p_element, bool p_reveal) {
-	if (focused_element != p_element) {
-		if (!label->layout->prepare_content_focus(p_element)) return;
-		const uint64_t transition = ++focus_transition;
-		const uint64_t adoption = p_element.is_valid() ? p_element->adoption_version : 0;
-		close_input_menu();
-		label->close_select_menu();
-		const Ref<HTMLElement> previous = focused_element;
-		stop_caret_blink();
-		close_ime();
-		commit_input(previous, true);
-		if (focus_transition != transition) return;
-		dragging_input.unref();
-		cancel_key_press();
-		set_element_pseudo(previous, "focus", false);
-		set_element_pseudo(previous, "focus-visible", false);
-		// blur/focusout 先于焦点转移派发：派发期间 get_focused_element() 为空。
-		focused_element = Ref<HTMLElement>();
-		dispatch_blur_events(previous, p_element);
-		if (focus_transition != transition) return;
-		if (p_element.is_valid() && (p_element->adoption_version != adoption ||
-			!label->layout->is_interaction_target_available(p_element, false))) return;
-		focused_element = p_element;
-		remember_interaction_targets();
-		const auto input = label->layout->text_control(focused_element);
-		focused_reset_version = input ? input->editor.get_reset_version() : 0;
-		set_element_pseudo(focused_element, "focus", true);
-		set_element_pseudo(focused_element, "focus-visible", should_show_focus_visible(focused_element));
-		// focus/focusin 在焦点已经落位之后派发。
-		dispatch_focus_events(previous, p_element);
-		if (focus_transition != transition || focused_element != p_element) return;
-		restart_caret_blink();
-		label->layout->repaint_input();
-		update_ime();
-	}
-	label->reveal_focused_element = focused_element.is_valid() && input_modality == InputModality::KEYBOARD && p_reveal;
+	const bool keyboard = html_interaction.is_keyboard_modality();
+	html_interaction.focus(p_element, keyboard);
+	label->reveal_focused_element = focused_element.is_valid() && keyboard && p_reveal;
 	if (label->reveal_focused_element) {
 		label->queue_interaction();
 	}
+}
+
+bool HTMLLabelCanvas::prepare_interaction_focus_change(const Ref<HTMLElement>& p_previous,
+	const Ref<HTMLElement>& p_next) {
+	if (!label || label->layout.is_null()) return false;
+	close_input_menu();
+	label->close_select_menu();
+	stop_caret_blink();
+	close_ime();
+	commit_input(p_previous, true);
+	dragging_input.unref();
+	cancel_key_press();
+	return true;
+}
+
+void HTMLLabelCanvas::finish_interaction_focus_change(const Ref<HTMLElement>& p_focused, bool p_keyboard) {
+	if (!label || label->layout.is_null()) return;
+	remember_interaction_targets();
+	const auto input = label->layout->text_control(p_focused);
+	focused_reset_version = input ? input->editor.get_reset_version() : 0;
+	restart_caret_blink();
+	label->layout->repaint_input();
+	update_ime();
+	label->reveal_focused_element = p_focused.is_valid() && p_keyboard;
+	if (label->reveal_focused_element) label->queue_interaction();
 }
 
 void HTMLLabelCanvas::set_element_pseudo(const Ref<HTMLElement>& p_button, const char* p_name, bool p_enabled) {
@@ -698,10 +685,7 @@ void HTMLLabelCanvas::cancel_button_press() {
 
 void HTMLLabelCanvas::cancel_key_press() {
 	if (std::exchange(checkbox_key_pressed, false)) set_element_pseudo(focused_element, "active", false);
-	if (activation_key != KEY_NONE) {
-		activation_key = KEY_NONE;
-		set_element_pseudo(focused_element, "active", false);
-	}
+	html_interaction.cancel_keyboard_activation();
 }
 
 void HTMLLabelCanvas::update_cursor(const std::optional<Vector2>& p_point) {
@@ -2334,9 +2318,19 @@ void HTMLLabel::ensure_controls() {
 	viewport_control->add_child(viewport_bars, false, INTERNAL_MODE_BACK);
 	viewport_bars->connect("draw", callable_mp(this, &HTMLLabel::draw_viewport_scrollbars));
 
-	canvas = memnew(HTMLLabelCanvas);
-	canvas->set_name("_HTMLCanvas");
-	canvas->label = this;
+	HTMLLabelCanvas* interaction_canvas = memnew(HTMLLabelCanvas);
+	canvas = interaction_canvas;
+	interaction_canvas->set_name("_HTMLCanvas");
+	interaction_canvas->label = this;
+	dockit::HTMLInteractionController::FocusHooks focus_hooks;
+	focus_hooks.before_change = [interaction_canvas](const Ref<HTMLElement>& p_previous, const Ref<HTMLElement>& p_next) {
+		return interaction_canvas->prepare_interaction_focus_change(p_previous, p_next);
+	};
+	focus_hooks.after_change = [interaction_canvas](const Ref<HTMLElement>& p_focused, bool p_keyboard) {
+		interaction_canvas->finish_interaction_focus_change(p_focused, p_keyboard);
+	};
+	interaction_canvas->html_interaction.set_focus_hooks(std::move(focus_hooks));
+	interaction_canvas->html_interaction.set_layout(layout);
 	canvas->set_mouse_filter(MOUSE_FILTER_PASS);
 	canvas->update_focus_mode();
 	scroll_content->add_child(canvas, false, INTERNAL_MODE_BACK);

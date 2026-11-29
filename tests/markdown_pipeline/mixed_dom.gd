@@ -126,6 +126,8 @@ func _run() -> void:
 		await _settle()
 		_check(details.open, "Issue #6: clicking summary did not open details")
 		_check(_focus_events > 0, "Clicking summary did not focus the DOM element")
+		_check(summary.matches(":focus"), "Clicking summary did not preserve DOM focus state")
+		_check(not summary.matches(":focus-visible"), "Pointer focus incorrectly showed the keyboard focus ring")
 		_check(summary.add_event_listener("click", _prevent_click) == OK, "Issue #6: click listener could not be attached")
 		get_root().push_input(mouse_down, true)
 		get_root().push_input(mouse_up, true)
@@ -145,12 +147,70 @@ func _run() -> void:
 		_check(_click_events > 2, "Keyboard Space did not dispatch click")
 		_check(_keydown_events > keydown_before, "Focused summary did not receive keydown")
 		_check(details.open, "Keyboard Space did not activate the focused summary")
+		_check(summary.matches(":focus-visible"), "Keyboard input did not enable focus-visible")
 		label.html_interaction_enabled = false
 		get_root().push_input(mouse_down, true)
 		get_root().push_input(mouse_up, true)
 		await _settle()
 		_check(details.open, "Disabled HTML interaction still toggled details")
 		label.html_interaction_enabled = true
+	label.text = "<button id=\"tab-first\">First</button><button id=\"tab-second\">Second</button>"
+	await _settle()
+	var tab_first: HTMLElement = label.get_html_layout().get_body().query_selector("#tab-first")
+	var tab_second: HTMLElement = label.get_html_layout().get_body().query_selector("#tab-second")
+	var tab_canvas: Control = label.get_node("_MarkdownScroll/_MarkdownMargin/_MarkdownCanvas") as Control
+	tab_canvas.grab_focus()
+	var tab_key: InputEventKey = InputEventKey.new()
+	tab_key.keycode = KEY_TAB
+	tab_key.pressed = true
+	get_root().push_input(tab_key, true)
+	await _settle()
+	_check(tab_first.matches(":focus"), "Tab did not enter the first DOM focusable element")
+	get_root().push_input(tab_key, true)
+	await _settle()
+	_check(tab_second.matches(":focus"), "Tab did not move DOM focus to the next element")
+	var shift_tab: InputEventKey = InputEventKey.new()
+	shift_tab.keycode = KEY_TAB
+	shift_tab.shift_pressed = true
+	shift_tab.pressed = true
+	get_root().push_input(shift_tab, true)
+	await _settle()
+	_check(tab_first.matches(":focus"), "Shift+Tab did not move DOM focus to the previous element")
+	var native_html_label: HTMLLabel = HTMLLabel.new()
+	native_html_label.size = Vector2(400.0, 300.0)
+	get_root().add_child(native_html_label)
+	native_html_label.text = "<details id=\"native-details\"><summary id=\"native-summary\">Native host</summary><p>Content</p></details>"
+	await _settle()
+	var native_details: HTMLDetailsElement = native_html_label.query_selector("#native-details") as HTMLDetailsElement
+	var native_summary: HTMLElement = native_html_label.query_selector("#native-summary")
+	var native_canvas: Control = native_html_label.get_node("_HTMLScroll/_HTMLContent/_HTMLCanvas") as Control
+	var native_point: Vector2 = native_canvas.get_global_transform_with_canvas() * native_summary.get_bounding_rect().get_center()
+	var native_click_count: Array[int] = [0,]
+	native_summary.add_event_listener("click", func(_event: HTMLEvent) -> void: native_click_count[0] += 1)
+	var native_mouse_down: InputEventMouseButton = InputEventMouseButton.new()
+	native_mouse_down.button_index = MOUSE_BUTTON_LEFT
+	native_mouse_down.pressed = true
+	native_mouse_down.position = native_point
+	var native_mouse_up: InputEventMouseButton = InputEventMouseButton.new()
+	native_mouse_up.button_index = MOUSE_BUTTON_LEFT
+	native_mouse_up.position = native_point
+	get_root().push_input(native_mouse_down, true)
+	get_root().push_input(native_mouse_up, true)
+	await _settle()
+	_check(native_details.open and native_click_count[0] == 1, "HTMLLabel delegated summary click exactly once")
+	_check(native_summary.matches(":focus") and not native_summary.matches(":focus-visible"), "HTMLLabel pointer focus state was incorrect")
+	native_details.open = false
+	var native_key_down: InputEventKey = InputEventKey.new()
+	native_key_down.keycode = KEY_SPACE
+	native_key_down.pressed = true
+	var native_key_up: InputEventKey = InputEventKey.new()
+	native_key_up.keycode = KEY_SPACE
+	get_root().push_input(native_key_down, true)
+	get_root().push_input(native_key_up, true)
+	await _settle()
+	_check(native_details.open and native_click_count[0] == 2, "HTMLLabel keyboard activation did not use the shared click path")
+	_check(native_summary.matches(":focus-visible"), "HTMLLabel keyboard focus state was not visible")
+	native_html_label.queue_free()
 	label.text = "<input id=\"shared-checkbox\" type=\"checkbox\">"
 	await _settle()
 	var checkbox: HTMLInputElement = label.get_html_layout().get_body().query_selector("#shared-checkbox") as HTMLInputElement

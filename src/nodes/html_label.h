@@ -1,6 +1,7 @@
 #pragma once
 
 #include "formats/html/html_document.h"
+#include "formats/html/html_interaction_controller.h"
 #include "formats/html/elements/html_form_elements.h"
 #include "formats/html/elements/html_input_time.h"
 #include "formats/html/elements/html_audio_element.h"
@@ -61,7 +62,6 @@ class HTMLLabelCanvas : public godot::Control {
 	GDCLASS(HTMLLabelCanvas, godot::Control)
 
 	friend class ::HTMLLabel;
-	enum class InputModality { POINTER, KEYBOARD };
 	enum class PointerKind { MOUSE, TOUCH, PEN };
 	struct PointerInfo {
 		godot::Vector2 position;
@@ -110,6 +110,12 @@ class HTMLLabelCanvas : public godot::Control {
 	};
 
 	::HTMLLabel* label = nullptr;
+	dockit::HTMLInteractionController html_interaction;
+	godot::Ref<HTMLElement>& pressed_element = html_interaction.pressed_element_ref();
+	godot::Ref<HTMLElement>& pressed_button = html_interaction.pressed_button_ref();
+	godot::Ref<HTMLElement>& focused_element = html_interaction.focused_element_ref();
+	std::vector<godot::Ref<HTMLElement>>& tab_elements = html_interaction.tab_elements_ref();
+	uintptr_t& pressed_link = html_interaction.pressed_link_ref();
 	godot::Vector2 pressed_position;
 	bool pressed_blank = false;
 	int mouse_buttons = 0;
@@ -132,8 +138,6 @@ class HTMLLabelCanvas : public godot::Control {
 		int touch;
 	};
 	std::optional<OutsideDialogPress> outside_dialog_press;
-	godot::Ref<HTMLElement> pressed_element;
-	godot::Ref<HTMLElement> pressed_button;
 	godot::Ref<HTMLElement> pressed_form_target;
 	godot::Ref<HTMLInputElement> pressed_input_decoration;
 	int pressed_input_part = 0;
@@ -205,14 +209,8 @@ class HTMLLabelCanvas : public godot::Control {
 	godot::real_t input_menu_row_height = 28;
 	godot::Ref<HTMLElement> input_menu_target;
 	bool checkbox_key_pressed = false;
-	godot::Ref<HTMLElement> focused_element;
-	InputModality input_modality = InputModality::POINTER;
-	uint64_t focus_transition = 0;
 	uint64_t focused_reset_version = 0;
-	std::vector<godot::Ref<HTMLElement>> tab_elements;
-	godot::Key activation_key = godot::KEY_NONE;
 	std::optional<bool> tab_entry_backward;
-	uintptr_t pressed_link = 0;
 	int64_t selection_anchor = 0;
 	int64_t selection_caret = 0;
 	dockit::HTMLSelectionPoint selection_origin;
@@ -285,9 +283,7 @@ class HTMLLabelCanvas : public godot::Control {
 		const godot::Ref<HTMLElement>& p_related_target = {}
 	);
 	bool dispatch_hover_events(const godot::TypedArray<HTMLElement>& p_previous, const godot::Vector2& p_position);
-	bool dispatch_key_event(const godot::StringName& p_type, const godot::InputEventKey& p_key);
-	void dispatch_blur_events(const godot::Ref<HTMLElement>& p_previous, const godot::Ref<HTMLElement>& p_next);
-	void dispatch_focus_events(const godot::Ref<HTMLElement>& p_previous, const godot::Ref<HTMLElement>& p_next);
+	dockit::HTMLPointerInput make_interaction_input(const PointerInfo& p_info) const;
 	void toggle_checkbox(const godot::Ref<HTMLInputElement>& p_input);
 	bool move_radio(const godot::Ref<HTMLInputElement>& p_input, int p_direction);
 	godot::Ref<HTMLElement> get_form_click_target(const godot::Ref<HTMLElement>& p_element) const;
@@ -326,6 +322,11 @@ class HTMLLabelCanvas : public godot::Control {
 	bool should_show_focus_visible(const godot::Ref<HTMLElement>& p_element) const;
 	void update_focus_visible();
 	void set_focused_element(const godot::Ref<HTMLElement>& p_button, bool p_reveal = true);
+	bool prepare_interaction_focus_change(
+		const godot::Ref<HTMLElement>& p_previous,
+		const godot::Ref<HTMLElement>& p_next
+	);
+	void finish_interaction_focus_change(const godot::Ref<HTMLElement>& p_focused, bool p_keyboard);
 	void set_element_pseudo(const godot::Ref<HTMLElement>& p_button, const char* p_name, bool p_enabled);
 	void clear_tab_entry();
 	void focus_tab_endpoint(bool p_backward);

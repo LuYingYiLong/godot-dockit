@@ -2008,6 +2008,9 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	content_height = error == OK && html.is_valid() ? std::max(1, html->get_content_size().y) : 1;
 	if (html.is_valid()) {
 		html_interaction.set_layout(html);
+		bool has_html_focusable = false;
+		html_interaction.refresh_focus_order(has_html_focusable);
+		set_focus_mode(label->is_html_interaction_enabled() && has_html_focusable ? Control::FOCUS_ALL : Control::FOCUS_CLICK);
 		html->set_edit_callback(callable_mp_static(&MarkdownLabelCanvas::refresh_after_html_edit).bind(get_instance_id()));
 		html->set_resource_layout_callback(callable_mp_static(&MarkdownLabelCanvas::refresh_after_html_resource).bind(get_instance_id()));
 		MarkdownCanvasItem item;
@@ -2022,6 +2025,9 @@ void MarkdownLabelCanvas::rebuild_layout() {
 			anchor_offsets[anchor.key] = anchor.value.bounds.position.y;
 			html_anchor_sources.insert(anchor.key, { html, 0.0f });
 		}
+	}
+	else {
+		set_focus_mode(Control::FOCUS_CLICK);
 	}
 	if (html == previous_html && html.is_valid()) {
 		if (previous_anchor.node.is_valid() && previous_anchor.node->is_connected()) selection_anchor = html->document_text_offset(previous_anchor);
@@ -2952,8 +2958,13 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 
 	const Ref<InputEventKey> key_event = p_event;
 	if (key_event.is_valid() && key_event->is_pressed()) {
-		if (label->is_html_interaction_enabled() && html_interaction.has_focused_element()) {
-			const auto result = html_interaction.dispatch_key(*key_event.ptr());
+		if (label->is_html_interaction_enabled()) {
+			bool native_handoff_available = false;
+			if (const auto direction = dockit::html_tab_direction(*key_event.ptr())) {
+				const Control* next = *direction ? find_prev_valid_focus() : find_next_valid_focus();
+				native_handoff_available = next && next != this;
+			}
+			const auto result = html_interaction.dispatch_key(*key_event.ptr(), native_handoff_available);
 			if (!result.link_uri.is_empty()) label->activate_link_uri(result.link_uri);
 			if (!result.default_allowed) {
 				accept_event();
@@ -2988,7 +2999,7 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 		return;
 	}
 	const Ref<InputEventKey> key_release = p_event;
-	if (key_release.is_valid() && label->is_html_interaction_enabled() && html_interaction.has_focused_element()) {
+	if (key_release.is_valid() && label->is_html_interaction_enabled()) {
 		const auto result = html_interaction.dispatch_key(*key_release.ptr());
 		if (!result.link_uri.is_empty()) label->activate_link_uri(result.link_uri);
 		if (!result.default_allowed) accept_event();
@@ -3365,6 +3376,9 @@ void MarkdownLabel::set_html_interaction_enabled(bool p_enabled) {
 			canvas->html_interaction.cancel();
 			canvas->html_interaction.blur();
 		}
+		bool has_html_focusable = false;
+		canvas->html_interaction.refresh_focus_order(has_html_focusable);
+		canvas->set_focus_mode(p_enabled && has_html_focusable ? Control::FOCUS_ALL : Control::FOCUS_CLICK);
 		canvas->queue_pointer_update();
 	}
 }

@@ -2,6 +2,7 @@
 
 #include "formats/html/dom/html_dom.h"
 #include "formats/html/elements/html_details_element.h"
+#include "formats/html/elements/html_dialog_element.h"
 #include "formats/html/elements/html_form_state.h"
 #include "formats/html/elements/html_input_node.h"
 #include "formats/html/events/html_event.h"
@@ -10,11 +11,36 @@
 #include <godot_cpp/classes/input.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
 
+#include <algorithm>
+#include <iterator>
 #include <vector>
 
 using namespace godot;
 
 namespace dockit {
+	namespace {
+		Ref<HTMLFocusEvent> make_focus_event(const StringName& p_type, bool p_bubbles,
+			const Ref<HTMLElement>& p_related_target) {
+			Ref<HTMLFocusEvent> event;
+			event.instantiate();
+			event->set_type(p_type);
+			event->set_bubbles(p_bubbles);
+			event->set_cancelable(false);
+			event->set_composed(true);
+			event->set_related_target(p_related_target);
+			event->mark_trusted();
+			return event;
+		}
+	}
+
+	std::optional<bool> html_tab_direction(const InputEventKey& p_event) {
+		const Key key = p_event.get_keycode() != KEY_NONE ? p_event.get_keycode() : p_event.get_physical_keycode();
+		if (key == KEY_TAB) return p_event.is_shift_pressed();
+		if (p_event.is_action_pressed("ui_focus_prev", true, true)) return true;
+		if (p_event.is_action_pressed("ui_focus_next", true, true)) return false;
+		return std::nullopt;
+	}
+
 	HTMLPointerInput pointer_input_from_mouse(const InputEventMouseButton& p_event, const Vector2& p_local_position,
 		int p_detail) {
 		HTMLPointerInput result;
@@ -157,14 +183,29 @@ namespace dockit {
 
 	void HTMLInteractionController::set_layout(const Ref<HTMLLayout>& p_layout) {
 		if (layout == p_layout) return;
-		set_focused_element({}, false);
+		set_focused_element({}, keyboard_modality);
 		cancel();
 		layout = p_layout;
+		bool has_focusable_elements = false;
+		refresh_focus_order(has_focusable_elements);
+	}
+
+	void HTMLInteractionController::set_focus_hooks(FocusHooks p_hooks) {
+		focus_hooks = std::move(p_hooks);
+	}
+
+	void HTMLInteractionController::refresh_focus_order(bool& r_has_focusable_elements) {
+		tab_elements.clear();
+		r_has_focusable_elements = false;
+		if (layout.is_valid()) tab_elements = layout->get_tab_elements(r_has_focusable_elements);
 	}
 
 	void HTMLInteractionController::cancel() {
 		if (pointer_active && layout.is_valid())
 			dispatch_html_pointer_event(*layout.ptr(), StringName("pointercancel"), pressed_element, active_pointer, false);
+		if (layout.is_valid() && keyboard_activation_key != KEY_NONE)
+			layout->set_interaction_pseudo(focused_element, "active", false);
+		keyboard_activation_key = KEY_NONE;
 		pressed_element.unref();
 		pressed_button.unref();
 		pressed_link = 0;
@@ -173,42 +214,180 @@ namespace dockit {
 	}
 
 	void HTMLInteractionController::blur() {
-		set_focused_element({}, false);
+		set_focused_element({}, keyboard_modality);
 	}
 
-	void HTMLInteractionController::set_focused_element(const Ref<HTMLElement>& p_element, bool p_keyboard) {
-		if (layout.is_null()) return;
-		if (p_element.is_valid() && !layout->is_focusable(p_element)) return;
+	bool HTMLInteractionController::set_focused_element(const Ref<HTMLElement>& p_element, bool p_keyboard) {
+		if (layout.is_null()) return false;
+		if (p_element.is_valid() && (!layout->is_focusable(p_element) ||
+			!layout->allows_modal_interaction(p_element))) return false;
 		if (focused_element == p_element) {
-			if (p_keyboard) {
-				keyboard_modality = true;
-				layout->set_interaction_pseudo(focused_element, "focus-visible", true);
-			}
-			return;
+			if (p_element.is_valid()) keyboard_modality = p_keyboard;
+			const auto control = layout->text_control(focused_element);
+			const bool focus_visible = keyboard_modality || (focused_element.is_valid() && focused_element->is_content_editable()) ||
+				(control && control->is_text_control());
+			layout->set_interaction_pseudo(focused_element, "focus-visible", focus_visible);
+			return true;
 		}
 		const Ref<HTMLElement> previous = focused_element;
+		if (p_element.is_valid() && !layout->prepare_content_focus(p_element)) return false;
+		const uint64_t transition = ++focus_transition;
+		if (focus_hooks.before_change && !focus_hooks.before_change(previous, p_element)) return false;
+		if (transition != focus_transition) return false;
 		if (previous.is_valid()) {
 			layout->set_interaction_pseudo(previous, "focus", false);
 			layout->set_interaction_pseudo(previous, "focus-visible", false);
-			layout->get_dom().dispatch_event(previous, make_dom_event(StringName("blur"), false, false));
-			layout->get_dom().dispatch_event(previous, make_dom_event(StringName("focusout"), true, false));
+			focused_element.unref();
+			layout->get_dom().dispatch_event(previous, make_focus_event(StringName("blur"), false, p_element));
+			if (transition != focus_transition) return false;
+			layout->get_dom().dispatch_event(previous, make_focus_event(StringName("focusout"), true, p_element));
 		}
+		if (transition != focus_transition) return false;
+		if (p_element.is_valid() && !layout->is_interaction_target_available(p_element, false)) return false;
 		focused_element = p_element;
-		keyboard_modality = p_keyboard;
+		if (p_element.is_valid()) keyboard_modality = p_keyboard;
 		if (focused_element.is_valid()) {
 			layout->set_interaction_pseudo(focused_element, "focus", true);
 			const auto control = layout->text_control(focused_element);
-			const bool focus_visible = p_keyboard || focused_element->is_content_editable() ||
+			const bool focus_visible = keyboard_modality || focused_element->is_content_editable() ||
 				(control && control->is_text_control());
 			layout->set_interaction_pseudo(focused_element, "focus-visible", focus_visible);
-			layout->get_dom().dispatch_event(focused_element, make_dom_event(StringName("focus"), false, false));
-			layout->get_dom().dispatch_event(focused_element, make_dom_event(StringName("focusin"), true, false));
+			layout->get_dom().dispatch_event(focused_element, make_focus_event(StringName("focus"), false, previous));
+			if (transition != focus_transition || focused_element != p_element) return false;
+			layout->get_dom().dispatch_event(focused_element, make_focus_event(StringName("focusin"), true, previous));
 		}
+		if (transition != focus_transition) return false;
+		if (focus_hooks.after_change) focus_hooks.after_change(focused_element, keyboard_modality);
+		return true;
+	}
+
+	bool HTMLInteractionController::focus(const Ref<HTMLElement>& p_element, bool p_keyboard) {
+		return set_focused_element(p_element, p_keyboard);
+	}
+
+	void HTMLInteractionController::note_keyboard_input() {
+		if (keyboard_modality) return;
+		keyboard_modality = true;
+		if (layout.is_valid() && focused_element.is_valid())
+			layout->set_interaction_pseudo(focused_element, "focus-visible", true);
+	}
+
+	void HTMLInteractionController::note_pointer_input() {
+		if (!keyboard_modality) return;
+		keyboard_modality = false;
+		if (layout.is_valid() && focused_element.is_valid()) {
+			const auto control = layout->text_control(focused_element);
+			const bool visible = focused_element->is_content_editable() || (control && control->is_text_control());
+			layout->set_interaction_pseudo(focused_element, "focus-visible", visible);
+		}
+	}
+
+	void HTMLInteractionController::cancel_keyboard_activation() {
+		if (keyboard_activation_key == KEY_NONE) return;
+		if (layout.is_valid()) layout->set_interaction_pseudo(focused_element, "active", false);
+		keyboard_activation_key = KEY_NONE;
+	}
+
+	HTMLInteractionController::FocusNavigation HTMLInteractionController::move_tab_focus(bool p_backward,
+		bool p_native_handoff_available) {
+		if (layout.is_null()) return FocusNavigation::UNCHANGED;
+		bool has_focusable_elements = false;
+		refresh_focus_order(has_focusable_elements);
+		const bool modal = layout->top_modal().is_valid();
+		if (tab_elements.empty()) {
+			if (modal) {
+				const Ref<HTMLElement> target = layout->dialog_focus_target(layout->top_modal());
+				return focus(target, true) ? FocusNavigation::MOVED : FocusNavigation::UNCHANGED;
+			}
+			return FocusNavigation::UNCHANGED;
+		}
+		auto current = std::find(tab_elements.begin(), tab_elements.end(), focused_element);
+		if (current != tab_elements.end()) {
+			if (p_backward && current != tab_elements.begin()) --current;
+			else if (!p_backward && std::next(current) != tab_elements.end()) ++current;
+			else if (!modal && p_native_handoff_available) return FocusNavigation::HANDOFF;
+			else current = p_backward ? std::prev(tab_elements.end()) : tab_elements.begin();
+		}
+		else current = p_backward ? std::prev(tab_elements.end()) : tab_elements.begin();
+		return focus(*current, true) ? FocusNavigation::MOVED : FocusNavigation::UNCHANGED;
+	}
+
+	bool HTMLInteractionController::dispatch_key_event(const InputEventKey& p_event) {
+		if (layout.is_null()) return false;
+		Ref<HTMLElement> target = focused_element;
+		if (target.is_null() || !layout->is_element_connected(target)) target = layout->get_body();
+		if (!target.is_valid()) return false;
+		const bool prevented = dispatch_html_key_event(*layout.ptr(), p_event.is_pressed() ? StringName("keydown") : StringName("keyup"),
+			target, p_event);
+		if (p_event.is_pressed() && !p_event.is_echo()) note_keyboard_input();
+		return prevented;
+	}
+
+	bool HTMLInteractionController::dispatch_pointer_event(const StringName& p_type, const Ref<HTMLElement>& p_target,
+		const HTMLPointerInput& p_input, bool p_cancelable, const Ref<HTMLElement>& p_related_target) {
+		return layout.is_valid() ? dockit::dispatch_html_pointer_event(*layout.ptr(), p_type, p_target, p_input,
+			p_cancelable, p_related_target) : true;
+	}
+
+	void HTMLInteractionController::dispatch_hover_events(const TypedArray<HTMLElement>& p_previous,
+		const Vector2& p_position) {
+		if (layout.is_valid()) dockit::dispatch_html_hover_events(*layout.ptr(), p_previous, p_position);
+	}
+
+	HTMLInteractionController::ReleaseResult HTMLInteractionController::activate_focused_key(const InputEventKey& p_event) {
+		ReleaseResult result;
+		if (layout.is_null() || focused_element.is_null() || !layout->is_element_connected(focused_element) ||
+			!layout->allows_modal_interaction(focused_element)) return result;
+		const Key key = p_event.get_keycode() != KEY_NONE ? p_event.get_keycode() : p_event.get_physical_keycode();
+		if (p_event.is_echo() || p_event.is_alt_pressed() || p_event.is_ctrl_pressed() || p_event.is_meta_pressed()) return result;
+		const Ref<HTMLElement> target = focused_element;
+		const auto input = std::dynamic_pointer_cast<HTMLInputNode>(layout->text_control(target));
+		const Ref<HTMLElement> button = layout->get_button_ancestor(target);
+		const bool link = target->get_tag_name() == "a" && !target->get_attribute("href").is_empty();
+		const bool enter_activation = (key == KEY_ENTER || key == KEY_KP_ENTER) && (button.is_valid() || link);
+		const bool space_activation = key == KEY_SPACE && (button.is_valid() || (input && input->is_toggle()));
+		if (!enter_activation && !space_activation) return result;
+		result.handled = true;
+		if (p_event.is_pressed()) {
+			if (keyboard_activation_key == KEY_NONE) {
+				keyboard_activation_key = key;
+				if (button.is_valid()) layout->set_interaction_pseudo(button, "active", true);
+			}
+			if (enter_activation) {
+				HTMLPointerInput pointer;
+				pointer.position = layout->get_element_scroll_bounds(target).value_or(Rect2()).get_center();
+				pointer.button = MOUSE_BUTTON_LEFT;
+				pointer.detail = 0;
+				activate_click(target, pointer, result);
+			}
+		}
+		else if (keyboard_activation_key == key) {
+			keyboard_activation_key = KEY_NONE;
+			if (button.is_valid()) layout->set_interaction_pseudo(button, "active", false);
+			if (key == KEY_SPACE && !p_event.is_canceled()) {
+				HTMLPointerInput pointer;
+				pointer.position = layout->get_element_scroll_bounds(target).value_or(Rect2()).get_center();
+				pointer.button = MOUSE_BUTTON_LEFT;
+				pointer.detail = 0;
+				activate_click(target, pointer, result);
+			}
+		}
+		return result;
+	}
+
+	HTMLInteractionController::ReleaseResult HTMLInteractionController::dispatch_click(const Ref<HTMLElement>& p_target,
+		const HTMLPointerInput& p_input, uintptr_t p_expected_link) {
+		ReleaseResult result;
+		if (layout.is_null() || p_target.is_null()) return result;
+		result.handled = true;
+		activate_click(p_target, p_input, result, p_expected_link);
+		return result;
 	}
 
 	void HTMLInteractionController::press(const HTMLPointerInput& p_input) {
 		cancel();
 		if (layout.is_null()) return;
+		note_pointer_input();
 		pressed_position = p_input.position;
 		active_pointer = p_input;
 		pressed_element = layout->get_element_at(p_input.position);
@@ -222,36 +401,39 @@ namespace dockit {
 			dispatch_html_pointer_event(*layout.ptr(), StringName("mousedown"), pressed_element, p_input, true);
 	}
 
-	HTMLInteractionController::ReleaseResult HTMLInteractionController::dispatch_key(const InputEventKey& p_event) {
+	HTMLInteractionController::ReleaseResult HTMLInteractionController::dispatch_key(const InputEventKey& p_event,
+		bool p_native_handoff_available) {
 		ReleaseResult result;
 		if (layout.is_null()) return result;
-		if (focused_element.is_null() || !layout->is_element_connected(focused_element)) {
-			set_focused_element({}, false);
-			return result;
+		if (focused_element.is_valid() && !layout->is_element_connected(focused_element)) {
+			set_focused_element({}, keyboard_modality);
 		}
-		const StringName type = p_event.is_pressed() ? StringName("keydown") : StringName("keyup");
-		if (p_event.is_pressed() && !keyboard_modality) {
-			keyboard_modality = true;
-			layout->set_interaction_pseudo(focused_element, "focus-visible", true);
+		if (focused_element.is_null()) {
+			const Ref<HTMLDialogElement> modal = layout->top_modal();
+			if (modal.is_valid()) set_focused_element(layout->dialog_focus_target(modal), keyboard_modality);
 		}
+		Ref<HTMLElement> target = focused_element.is_valid() ? focused_element : layout->get_body();
+		if (target.is_null()) return result;
 		result.handled = true;
-		result.default_allowed = !dispatch_html_key_event(*layout.ptr(), type, focused_element, p_event);
+		result.default_allowed = !dispatch_key_event(p_event);
 		if (!result.default_allowed || p_event.is_echo()) return result;
-		const Key key = p_event.get_keycode() != KEY_NONE ? p_event.get_keycode() : p_event.get_physical_keycode();
-		const auto input = std::dynamic_pointer_cast<HTMLInputNode>(layout->text_control(focused_element));
-		const Ref<HTMLElement> button = layout->get_button_ancestor(focused_element);
-		const bool link = focused_element->get_tag_name() == "a" && !focused_element->get_attribute("href").is_empty();
-		const bool enter_activation = p_event.is_pressed() && (key == KEY_ENTER || key == KEY_KP_ENTER) &&
-			(button.is_valid() || link);
-		const bool space_activation = !p_event.is_pressed() && key == KEY_SPACE &&
-			(button.is_valid() || (input && input->is_toggle()));
-		if (enter_activation || space_activation) {
-			HTMLPointerInput pointer;
-			pointer.position = layout->get_element_scroll_bounds(focused_element).value_or(Rect2()).get_center();
-			pointer.button = MOUSE_BUTTON_LEFT;
-			pointer.detail = 0;
-			activate_click(focused_element, pointer, result);
+		if (p_event.is_pressed()) {
+			if (const auto direction = html_tab_direction(p_event)) {
+				const bool modal = layout->top_modal().is_valid();
+				const FocusNavigation navigation = move_tab_focus(*direction, p_native_handoff_available);
+				if (navigation == FocusNavigation::MOVED) result.default_allowed = false;
+				else if (navigation == FocusNavigation::HANDOFF && !modal) result.focus_handoff = true;
+				if (navigation != FocusNavigation::UNCHANGED) return result;
+			}
 		}
+		if (focused_element.is_null()) return result;
+		ReleaseResult activation = activate_focused_key(p_event);
+		if (activation.handled) result.handled = true;
+		result.default_allowed = result.default_allowed && activation.default_allowed;
+		result.disclosure_changed = activation.disclosure_changed;
+		result.input_changed = activation.input_changed;
+		result.link_uri = activation.link_uri;
+		result.activation_target = activation.activation_target;
 		return result;
 	}
 
@@ -264,12 +446,12 @@ namespace dockit {
 	}
 
 	bool HTMLInteractionController::activate_click(const Ref<HTMLElement>& p_target, const HTMLPointerInput& p_input,
-		ReleaseResult& r_result) {
+		ReleaseResult& r_result, uintptr_t p_expected_link) {
 		r_result.clicked = true;
 		r_result.default_allowed = dispatch_html_pointer_event(*layout.ptr(), StringName("click"), p_target, p_input, true);
 		if (!r_result.default_allowed || !layout->is_element_connected(p_target)) return r_result.default_allowed;
 		const auto link = layout->find_link_at(p_input.position);
-		if (link.id != 0 && (p_input.detail == 0 || link.id == pressed_link)) {
+		if (link.id != 0 && (p_input.detail == 0 || link.id == (p_expected_link != 0 ? p_expected_link : pressed_link))) {
 			r_result.link_uri = link.uri;
 			return true;
 		}
@@ -291,6 +473,7 @@ namespace dockit {
 				details->set_open(!before);
 				r_result.disclosure_changed = before != details->is_open();
 			}
+			else r_result.activation_target = button;
 			return true;
 		}
 		const auto input = std::dynamic_pointer_cast<HTMLInputNode>(layout->text_control(p_target));
@@ -315,6 +498,7 @@ namespace dockit {
 
 	HTMLHoverUpdate HTMLInteractionController::hover(const std::optional<Vector2>& p_position) {
 		if (layout.is_null()) return HTMLHoverUpdate::unchanged;
+		if (p_position) note_pointer_input();
 		const auto previous = layout->get_hovered_elements();
 		const HTMLHoverUpdate update = layout->update_hover(p_position);
 		if (p_position) last_hover_position = *p_position;

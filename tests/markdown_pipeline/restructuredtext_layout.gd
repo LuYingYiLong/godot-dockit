@@ -126,6 +126,29 @@ Footnote reference [1]_.
 		await process_frame
 		await process_frame
 		_check(disclosure.open, "RST summary click did not open details")
+	_check(body.set_inner_html("<button id=\"rst-tab-first\">First</button><button id=\"rst-tab-second\">Second</button>") == OK,
+		"RST keyboard navigation DOM update failed")
+	await _settle()
+	var first_button: HTMLElement = body.query_selector("#rst-tab-first")
+	var second_button: HTMLElement = body.query_selector("#rst-tab-second")
+	var document_canvas: Control = label.get_node("RSTScrollContainer/RSTMarginContainer/RSTDocumentCanvas") as Control
+	document_canvas.grab_focus()
+	var tab_key: InputEventKey = InputEventKey.new()
+	tab_key.keycode = KEY_TAB
+	tab_key.pressed = true
+	get_root().push_input(tab_key, true)
+	await _settle()
+	_check(first_button.matches(":focus"), "RST Tab did not enter the first HTML focusable element")
+	get_root().push_input(tab_key, true)
+	await _settle()
+	_check(second_button.matches(":focus"), "RST Tab did not move to the next HTML focusable element")
+	var shift_tab: InputEventKey = InputEventKey.new()
+	shift_tab.keycode = KEY_TAB
+	shift_tab.shift_pressed = true
+	shift_tab.pressed = true
+	get_root().push_input(shift_tab, true)
+	await _settle()
+	_check(first_button.matches(":focus"), "RST Shift+Tab did not move to the previous HTML focusable element")
 	label.rst_text = "Stable heading\n==============\n\nFirst paragraph"
 	await _settle()
 	var stable_heading: HTMLElement = label.get_html_layout().get_body().query_selector("h1")

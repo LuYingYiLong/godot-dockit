@@ -102,19 +102,6 @@ void HTMLLabel::dispatch_window_focus_event(bool p_focused) {
 	layout->get_dom().dispatch_event(window, event);
 }
 
-namespace {
-	Ref<HTMLFocusEvent> make_focus_event(const StringName& p_type, bool p_bubbles, const Ref<HTMLElement>& p_related) {
-		Ref<HTMLFocusEvent> event;
-		event.instantiate();
-		event->set_type(p_type);
-		event->set_bubbles(p_bubbles);
-		event->set_cancelable(false);
-		event->set_related_target(p_related);
-		event->mark_trusted();
-		return event;
-	}
-}
-
 bool HTMLLabelCanvas::dispatch_pointer_event(const StringName& p_type, const Ref<HTMLElement>& p_target,
 	const InputEventMouseButton& p_event, const Vector2& p_point, bool p_cancelable) {
 	PointerInfo info;
@@ -133,8 +120,13 @@ bool HTMLLabelCanvas::dispatch_pointer_event(const StringName& p_type, const Ref
 bool HTMLLabelCanvas::dispatch_pointer_event(const StringName& p_type, const Ref<HTMLElement>& p_target,
 	const PointerInfo& p_info, bool p_cancelable, const Ref<HTMLElement>& p_related_target) {
 	if (!label || label->layout.is_null()) return true;
+	const dockit::HTMLPointerInput input = make_interaction_input(p_info);
+	return html_interaction.dispatch_pointer_event(p_type, p_target, input, p_cancelable, p_related_target);
+}
+
+dockit::HTMLPointerInput HTMLLabelCanvas::make_interaction_input(const PointerInfo& p_info) const {
 	dockit::HTMLPointerInput input;
-	input.position = p_info.position - label->get_visible_rect().position;
+	input.position = p_info.position - (label ? label->get_visible_rect().position : Vector2());
 	input.button = p_info.button;
 	input.buttons = p_info.buttons;
 	input.detail = p_info.detail;
@@ -145,42 +137,13 @@ bool HTMLLabelCanvas::dispatch_pointer_event(const StringName& p_type, const Ref
 	input.ctrl = p_info.ctrl;
 	input.alt = p_info.alt;
 	input.meta = p_info.meta;
-	return dockit::dispatch_html_pointer_event(*label->layout.ptr(), p_type, p_target, input, p_cancelable, p_related_target);
+	return input;
 }
 
 bool HTMLLabelCanvas::dispatch_hover_events(const TypedArray<HTMLElement>& p_previous, const Vector2& p_position) {
 	if (label && label->layout.is_valid())
-		dockit::dispatch_html_hover_events(*label->layout.ptr(), p_previous, p_position - label->get_visible_rect().position);
+		html_interaction.dispatch_hover_events(p_previous, p_position - label->get_visible_rect().position);
 	return false;
-}
-
-bool HTMLLabelCanvas::dispatch_key_event(const StringName& p_type, const InputEventKey& p_key) {
-	if (!label || label->layout.is_null()) return false;
-	Ref<HTMLElement> target = focused_element;
-	if (target.is_null() || !target->is_valid()) {
-		target = label->layout->get_body();
-	}
-	return dockit::dispatch_html_key_event(*label->layout.ptr(), p_type, target, p_key);
-}
-
-void HTMLLabelCanvas::dispatch_blur_events(const Ref<HTMLElement>& p_previous, const Ref<HTMLElement>& p_next) {
-	if (!label || label->layout.is_null()) return;
-	if (p_previous.ptr() == p_next.ptr()) return;
-	auto& dom = label->layout->get_dom();
-	if (p_previous.is_valid() && p_previous->is_valid()) {
-		dom.dispatch_event(p_previous, make_focus_event(StringName("blur"), false, p_next));
-		dom.dispatch_event(p_previous, make_focus_event(StringName("focusout"), true, p_next));
-	}
-}
-
-void HTMLLabelCanvas::dispatch_focus_events(const Ref<HTMLElement>& p_previous, const Ref<HTMLElement>& p_next) {
-	if (!label || label->layout.is_null()) return;
-	if (p_previous.ptr() == p_next.ptr()) return;
-	auto& dom = label->layout->get_dom();
-	if (p_next.is_valid() && p_next->is_valid()) {
-		dom.dispatch_event(p_next, make_focus_event(StringName("focus"), false, p_previous));
-		dom.dispatch_event(p_next, make_focus_event(StringName("focusin"), true, p_previous));
-	}
 }
 
 bool HTMLLabel::dispatch_form_event(const StringName& p_type, const Ref<HTMLFormElement>& p_form,

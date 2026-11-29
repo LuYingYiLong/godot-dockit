@@ -11,8 +11,14 @@
 
 #include <memory>
 
-namespace litehtml { class element; }
-namespace dockit { class HTMLDOM; }
+namespace litehtml {
+	class element;
+}
+
+namespace dockit {
+	class HTMLDOM;
+}
+
 class HTMLLayout;
 class HTMLElement;
 class HTMLDocumentFragment;
@@ -27,7 +33,7 @@ class HTMLWindow;
 class HTMLNode : public HTMLEventTarget {
 	GDCLASS(HTMLNode, HTMLEventTarget)
 
-	friend class dockit::HTMLDOM;
+		friend class dockit::HTMLDOM;
 	friend class HTMLLayout;
 	friend class HTMLDocumentFragment;
 	friend class ::HTMLLabel;

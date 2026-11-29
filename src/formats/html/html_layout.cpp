@@ -3611,6 +3611,7 @@ namespace {
 			const auto* input = dynamic_cast<const HTMLInputNode*>(&p_node);
 			return input && input->type() != HTMLInputNode::Type::HIDDEN;
 		}
+		if (tag == litehtml::_button_) return true;
 		const auto* video = dynamic_cast<const dockit::HTMLVideoNode*>(&p_node);
 		const String editable = String::utf8(p_node.get_attr("contenteditable", "")).strip_edges().to_lower();
 		const bool editable_host = p_node.get_attr("contenteditable") &&

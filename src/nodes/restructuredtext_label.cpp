@@ -1170,6 +1170,10 @@ void RSTDocumentCanvas::rebuild_layout() {
 	rendered_base_dir = base_dir;
 	rendered_source_path = source_path;
 	html_interaction.set_layout(html_layout);
+	bool has_html_focusable = false;
+	html_interaction.refresh_focus_order(has_html_focusable);
+	set_focus_mode(document_view != nullptr && document_view->is_html_interaction_enabled() && has_html_focusable ?
+		Control::FOCUS_ALL : Control::FOCUS_CLICK);
 	html_layout->set_edit_callback(callable_mp(this, &RSTDocumentCanvas::on_html_edit));
 	const int32_t viewport_height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(get_size().y)));
 	const Error layout_error = html_layout->layout(Vector2i(std::max<int32_t>(1, static_cast<int32_t>(std::ceil(width))), viewport_height));
@@ -1546,9 +1550,15 @@ void RSTDocumentCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 	}
 
 	const Ref<InputEventKey> key = p_event;
-	if (key.is_valid() && document_view != nullptr && document_view->is_html_interaction_enabled() &&
-		html_interaction.has_focused_element()) {
-		const auto result = html_interaction.dispatch_key(*key.ptr());
+	if (key.is_valid() && document_view != nullptr && document_view->is_html_interaction_enabled()) {
+		bool native_handoff_available = false;
+		if (key->is_pressed()) {
+			if (const auto direction = dockit::html_tab_direction(*key.ptr())) {
+				const Control* next = *direction ? find_prev_valid_focus() : find_next_valid_focus();
+				native_handoff_available = next && next != this;
+			}
+		}
+		const auto result = html_interaction.dispatch_key(*key.ptr(), native_handoff_available);
 		if (!result.link_uri.is_empty()) document_view->activate_link_uri(result.link_uri);
 		if (!result.default_allowed) {
 			accept_event();
@@ -1925,9 +1935,14 @@ bool RestructuredtextLabel::get_open_external_links() const {
 void RestructuredtextLabel::set_html_interaction_enabled(bool p_enabled) {
 	if (html_interaction_enabled == p_enabled) return;
 	html_interaction_enabled = p_enabled;
-	if (document_canvas != nullptr && !p_enabled) {
-		document_canvas->html_interaction.cancel();
-		document_canvas->html_interaction.blur();
+	if (document_canvas != nullptr) {
+		if (!p_enabled) {
+			document_canvas->html_interaction.cancel();
+			document_canvas->html_interaction.blur();
+		}
+		bool has_html_focusable = false;
+		document_canvas->html_interaction.refresh_focus_order(has_html_focusable);
+		document_canvas->set_focus_mode(p_enabled && has_html_focusable ? Control::FOCUS_ALL : Control::FOCUS_CLICK);
 	}
 }
 

@@ -9,7 +9,9 @@
 #include <godot_cpp/variant/vector2.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <vector>
 
 class HTMLElement;
 class HTMLLayout;
@@ -17,6 +19,8 @@ class HTMLLayout;
 namespace dockit {
 
 	enum class HTMLHoverUpdate;
+
+	std::optional<bool> html_tab_direction(const godot::InputEventKey& p_event);
 
 	struct HTMLPointerInput {
 		godot::Vector2 position;
@@ -61,7 +65,18 @@ namespace dockit {
 			bool default_allowed = true;
 			bool disclosure_changed = false;
 			bool input_changed = false;
+			bool focus_handoff = false;
 			godot::String link_uri;
+			godot::Ref<HTMLElement> activation_target;
+		};
+		struct FocusHooks {
+			std::function<bool(const godot::Ref<HTMLElement>&, const godot::Ref<HTMLElement>&)> before_change;
+			std::function<void(const godot::Ref<HTMLElement>&, bool)> after_change;
+		};
+		enum class FocusNavigation {
+			UNCHANGED,
+			MOVED,
+			HANDOFF,
 		};
 
 	private:
@@ -76,12 +91,41 @@ namespace dockit {
 		bool mouse_suppressed = false;
 		godot::Vector2 last_hover_position;
 		bool keyboard_modality = false;
+		godot::Key keyboard_activation_key = godot::KEY_NONE;
+		uint64_t focus_transition = 0;
+		std::vector<godot::Ref<HTMLElement>> tab_elements;
+		FocusHooks focus_hooks;
 		bool activate_click(
 			const godot::Ref<HTMLElement>& p_target,
 			const HTMLPointerInput& p_input,
-			ReleaseResult& r_result
+			ReleaseResult& r_result,
+			uintptr_t p_expected_link = 0
 		);
-		void set_focused_element(const godot::Ref<HTMLElement>& p_element, bool p_keyboard);
+		bool set_focused_element(const godot::Ref<HTMLElement>& p_element, bool p_keyboard);
+
+	public:
+		void set_focus_hooks(FocusHooks p_hooks);
+		void refresh_focus_order(bool& r_has_focusable_elements);
+		bool focus(const godot::Ref<HTMLElement>& p_element, bool p_keyboard = false);
+		void note_keyboard_input();
+		void note_pointer_input();
+		void cancel_keyboard_activation();
+		FocusNavigation move_tab_focus(bool p_backward, bool p_native_handoff_available);
+		bool dispatch_key_event(const godot::InputEventKey& p_event);
+		bool dispatch_pointer_event(
+			const godot::StringName& p_type,
+			const godot::Ref<HTMLElement>& p_target,
+			const HTMLPointerInput& p_input,
+			bool p_cancelable,
+			const godot::Ref<HTMLElement>& p_related_target = {}
+		);
+		void dispatch_hover_events(const godot::TypedArray<HTMLElement>& p_previous, const godot::Vector2& p_position);
+		ReleaseResult activate_focused_key(const godot::InputEventKey& p_event);
+		ReleaseResult dispatch_click(
+			const godot::Ref<HTMLElement>& p_target,
+			const HTMLPointerInput& p_input,
+			uintptr_t p_expected_link = 0
+		);
 
 	public:
 		void set_layout(const godot::Ref<HTMLLayout>& p_layout);								// 关联布局并清理旧指针状态
@@ -90,12 +134,19 @@ namespace dockit {
 		void press(const HTMLPointerInput& p_input);											// 派发鼠标按下、移动、键盘和释放事件
 		void move(const HTMLPointerInput& p_input);
 		HTMLHoverUpdate hover(const std::optional<godot::Vector2>& p_position);
-		ReleaseResult dispatch_key(const godot::InputEventKey& p_event);
+		ReleaseResult dispatch_key(const godot::InputEventKey& p_event, bool p_native_handoff_available = false);
 		ReleaseResult release(const HTMLPointerInput& p_input, bool p_click_allowed);
 		// 检查指针是否处于按下状态
 		bool is_pointer_active() const { return pointer_active; }
 		// 检查是否存在 DOM 焦点元素
 		bool has_focused_element() const { return focused_element.is_valid(); }
+		const godot::Ref<HTMLElement>& get_focused_element() const { return focused_element; }
+		bool is_keyboard_modality() const { return keyboard_modality; }
+		std::vector<godot::Ref<HTMLElement>>& tab_elements_ref() { return tab_elements; }
+		godot::Ref<HTMLElement>& focused_element_ref() { return focused_element; }
+		godot::Ref<HTMLElement>& pressed_element_ref() { return pressed_element; }
+		godot::Ref<HTMLElement>& pressed_button_ref() { return pressed_button; }
+		uintptr_t& pressed_link_ref() { return pressed_link; }
 	};
 
 	// 从 Godot 鼠标按键事件提取 DOM 指针参数
