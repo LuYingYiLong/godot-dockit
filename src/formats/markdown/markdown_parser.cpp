@@ -623,19 +623,22 @@ namespace {
 	}
 
 	void split_source_lines_from(const String& p_text, int64_t p_start, std::vector<String>& r_lines,
-		std::vector<String>& r_html_lines) {
+		std::vector<String>& r_html_lines, std::vector<int64_t>* r_line_starts = nullptr) {
 		r_lines.clear();
 		r_html_lines.clear();
+		if (r_line_starts != nullptr) r_line_starts->clear();
 		const int64_t length = p_text.length();
 		int64_t line_start = CLAMP<int64_t>(p_start, 0, length);
 		for (int64_t i = line_start; i < length; ++i) {
 			if (p_text[i] != '\n' && p_text[i] != '\r') continue;
+			if (r_line_starts != nullptr) r_line_starts->push_back(line_start);
 			const String raw_line = p_text.substr(line_start, i - line_start);
 			r_html_lines.push_back(raw_line);
 			r_lines.push_back(raw_line.rstrip(" \t"));
 			if (p_text[i] == '\r' && i + 1 < length && p_text[i + 1] == '\n') ++i;
 			line_start = i + 1;
 		}
+		if (r_line_starts != nullptr) r_line_starts->push_back(line_start);
 		const String raw_line = p_text.substr(line_start, length - line_start);
 		r_html_lines.push_back(raw_line);
 		r_lines.push_back(raw_line.rstrip(" \t"));
@@ -1088,6 +1091,9 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				span.footnote_ref = true;
 				span.footnote_id = String::utf8(raw.data() + pos + 2, static_cast<int64_t>(close_pos - pos - 2));
 				span.text = String::chr(0xfffc);
+				span.source_token_start = character_offset(pos);
+				span.source_token_end = character_offset(close_pos + 1);
+				span.source_offsets.push_back(span.source_token_start);
 				span.start = static_cast<int64_t>(output.length());
 				output += span.text;
 				span.end = static_cast<int64_t>(output.length());
@@ -1414,7 +1420,8 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 	const MarkdownParserState* p_initial_state, int32_t p_max_lines, const MarkdownParseOptions& p_options) {
 	std::vector<String> lines;
 	std::vector<String> html_source_lines;
-	split_source_lines_from(p_text, p_start_offset, lines, html_source_lines);
+	std::vector<int64_t> source_line_starts;
+	split_source_lines_from(p_text, p_start_offset, lines, html_source_lines, &source_line_starts);
 	MarkdownParseResult result;
 	std::vector<MarkdownBlock>& blocks = result.blocks;
 
@@ -1705,32 +1712,58 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			flush_all();
 			MarkdownFootnoteDefinition definition;
 			definition.id = footnote_id;
-			definition.text = footnote_text;
 			definition.line = index;
+			definition.source_start = source_line_starts[index];
+			const int32_t indent = get_indent(line);
+			definition.marker_start = definition.source_start + indent;
+			const String trimmed_left = trim_left_indent(line);
+			const int32_t close_pos = trimmed_left.find("]");
+			int32_t content_start = indent + close_pos + 2;
+			while (content_start < line.length() && (line[content_start] == ' ' || line[content_start] == '\t')) ++content_start;
+			const auto append_definition_text = [&](const String& p_text, int64_t p_source_start) {
+				definition.text += p_text;
+				for (int64_t offset = 0; offset < p_text.length(); ++offset) {
+					definition.text_source_offsets.push_back(p_source_start + offset);
+				}
+			};
+			append_definition_text(line.substr(content_start), definition.source_start + content_start);
 			index++;
 
 			while (index < max_index) {
+				const String& continuation_line = lines[index];
 				String continuation_text;
-				if (!is_footnote_continuation_line(lines[index], continuation_text)) {
+				if (!is_footnote_continuation_line(continuation_line, continuation_text)) {
 					break;
 				}
 
 				if (continuation_text.is_empty()) {
 					if (!definition.text.is_empty() && !definition.text.ends_with("\n\n")) {
+						const int64_t previous_line_end = source_line_starts[index - 1] + html_source_lines[index - 1].length();
+						definition.text_source_offsets.push_back(previous_line_end);
+						definition.text_source_offsets.push_back(source_line_starts[index] + html_source_lines[index].length());
 						definition.text += "\n\n";
 					}
 				}
 				else {
 					if (!definition.text.is_empty() && !definition.text.ends_with("\n\n")) {
+						definition.text_source_offsets.push_back(source_line_starts[index] - 1);
 						definition.text += "\n";
 					}
-					definition.text += continuation_text.strip_edges();
+					const int32_t continuation_indent = std::min<int32_t>(4, continuation_line.length());
+					int32_t continuation_content_start = continuation_indent;
+					while (continuation_content_start < continuation_line.length() &&
+						(continuation_line[continuation_content_start] == ' ' || continuation_line[continuation_content_start] == '\t')) {
+						++continuation_content_start;
+					}
+					append_definition_text(continuation_text.strip_edges(), source_line_starts[index] + continuation_content_start);
 				}
 				index++;
 			}
 
 			definition.text = definition.text.rstrip("\n \t");
+			definition.text_source_offsets.resize(definition.text.length());
 			definition.end_line = std::max(definition.line, index - 1);
+			definition.source_end = source_line_starts[definition.end_line] + html_source_lines[definition.end_line].length();
 			footnote_definitions.push_back(definition);
 			continue;
 		}

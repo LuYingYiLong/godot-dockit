@@ -195,8 +195,10 @@ String MarkdownLayoutDocument::mapped_code(const String& p_text) {
 }
 
 String MarkdownLayoutDocument::render_inline(const String& p_text, const MarkdownParseOptions& p_options,
-	const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid) {
-	const auto origins = resolve_sources(p_text);
+	const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid,
+	const std::vector<int64_t>* p_source_offsets) {
+	const std::vector<int64_t> resolved_origins = p_source_offsets == nullptr ? resolve_sources(p_text) : std::vector<int64_t>();
+	const std::vector<int64_t>& origins = p_source_offsets == nullptr ? resolved_origins : *p_source_offsets;
 	const auto parsed = parse_inline_spans(p_text, p_options);
 	MarkdownGeneratedChunk chunk;
 	String& output = chunk.html;
@@ -248,6 +250,8 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 	for (const auto& span : parsed.spans) {
 		const int64_t point = span.source_offsets.empty() || origins.empty() ? mapping_cursor
 			: origins[CLAMP<int64_t>(span.source_offsets.front(), 0, origins.size() - 1)];
+		const MarkdownInlineSourceMarker* footnote_marker = span.source_open_markers.empty() ? nullptr : &span.source_open_markers.front();
+		const bool reveal_footnote_source = span.footnote_ref && footnote_marker != nullptr && marker_is_active(*footnote_marker);
 		bool reveal_image_source = false;
 		if (!span.image_uri.is_empty() && span.source_token_start >= 0 && span.source_token_end > span.source_token_start &&
 			span.source_token_end <= p_text.length()) {
@@ -297,9 +301,15 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 			}
 		}
 		else if (span.footnote_ref) {
-			if (!footnotes.has(span.footnote_id)) footnotes[span.footnote_id] = footnotes.size() + 1;
-			text = "<a class=\"dockit-footnote-ref\" id=\"dockit-ref-" + escape(span.footnote_id) + "\" href=\"#dockit-note-" +
-				escape(span.footnote_id) + "\">" + String::num_int64(footnotes[span.footnote_id]) + "</a>";
+			if (reveal_footnote_source) {
+				append_source_text(text, text_sources, footnote_marker->source_start,
+					footnote_marker->source_start + footnote_marker->text.length());
+			}
+			else {
+				if (!footnotes.has(span.footnote_id)) footnotes[span.footnote_id] = footnotes.size() + 1;
+				text = "<a class=\"dockit-footnote-ref\" id=\"dockit-ref-" + escape(span.footnote_id) + "\" href=\"#dockit-note-" +
+					escape(span.footnote_id) + "\">" + String::num_int64(footnotes[span.footnote_id]) + "</a>";
+			}
 		}
 		else if (span.soft_break || span.hard_break) {
 			text = span.hard_break || p_options.soft_break_as_line_break ? "<br>" : "\n";
@@ -308,7 +318,9 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 		if (text_sources.size() != size_t(text.length())) text_sources.assign(text.length(), point);
 		String source_markers;
 		std::vector<int64_t> source_marker_offsets;
-		if (!reveal_image_source) for (const auto& marker : span.source_open_markers) append_source_marker(source_markers, source_marker_offsets, marker);
+		if (!reveal_image_source && !reveal_footnote_source) {
+			for (const auto& marker : span.source_open_markers) append_source_marker(source_markers, source_marker_offsets, marker);
+		}
 		if (!source_markers.is_empty()) {
 			text = source_markers + text;
 			text_sources.insert(text_sources.begin(), source_marker_offsets.begin(), source_marker_offsets.end());
@@ -345,6 +357,9 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const MarkdownParseOptions& p_options,
 	const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid, int32_t p_source_line_offset) {
 	const auto inline_html = [&](const String& p_text) { return render_inline(p_text, p_options, p_theme, p_mermaid); };
+	const auto inline_html_with_sources = [&](const String& p_text, const std::vector<int64_t>& p_source_offsets) {
+		return render_inline(p_text, p_options, p_theme, p_mermaid, &p_source_offsets);
+	};
 	switch (p_block.type) {
 		case MARKDOWN_BLOCK_HTML: return p_options.parse_html ? p_block.text : "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
 		case MARKDOWN_BLOCK_HEADING: {
@@ -594,13 +609,52 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 		}
 		case MARKDOWN_BLOCK_FOOTNOTES: {
 			String html = "<ol class=\"dockit-footnotes\">";
+			const auto definition_is_source_active = [&](const MarkdownFootnoteDefinition& p_definition) {
+				if (!edit_selection || p_definition.source_start < 0 || p_definition.source_end < p_definition.source_start) return false;
+				const int64_t from = std::min(edit_selection->x, edit_selection->y);
+				const int64_t to = std::max(edit_selection->x, edit_selection->y);
+				return from == to
+					? from >= p_definition.source_start && from <= p_definition.source_end
+					: from < p_definition.source_end && to > p_definition.source_start;
+			};
+			const auto append_definition = [&](const MarkdownFootnoteDefinition& p_definition, int p_number, bool p_has_reference) {
+				const int64_t source_start = CLAMP<int64_t>(p_definition.source_start, 0, mapping_source.length());
+				const int64_t source_end = CLAMP<int64_t>(p_definition.source_end, source_start, mapping_source.length());
+				const bool source_active = definition_is_source_active(p_definition);
+				if (!p_has_reference && !source_active) return;
+				html += "<li id=\"dockit-note-" + escape(p_definition.id) + "\">";
+				if (source_active) {
+					MarkdownGeneratedChunk source_chunk;
+					for (int64_t source_offset = source_start; source_offset < source_end; ++source_offset) {
+						const String encoded = escape(mapping_source.substr(source_offset, 1));
+						source_chunk.html += encoded;
+						source_chunk.offsets.insert(source_chunk.offsets.end(), encoded.length(), source_offset);
+					}
+					source_chunk.html += String::chr(0x200b);
+					source_chunk.offsets.push_back(source_end);
+					generated_chunks.push_back(source_chunk);
+					html += "<span class=\"dockit-source-edit\" style=\"display:block;white-space:pre-wrap;overflow-wrap:anywhere;min-height:1em;line-height:inherit;user-select:text;\">" +
+						source_chunk.html + "</span></li>";
+					return;
+				}
+				if (p_has_reference) {
+					MarkdownGeneratedChunk backref_chunk;
+					backref_chunk.html = "<a class=\"dockit-footnote-backref\" href=\"#dockit-ref-" + escape(p_definition.id) + "\">" + String::num_int64(p_number) + ".</a> ";
+					backref_chunk.offsets.assign(backref_chunk.html.length(), p_definition.marker_start >= 0 ? p_definition.marker_start : source_start);
+					generated_chunks.push_back(backref_chunk);
+					html += backref_chunk.html;
+				}
+				mapping_cursor = source_start;
+				html += inline_html_with_sources(p_definition.text, p_definition.text_source_offsets) + "</li>";
+				mapping_cursor = source_end;
+			};
 			for (int number = 1; number <= footnotes.size(); ++number) {
 				for (const auto& definition : p_block.footnotes) {
-					if (!footnotes.has(definition.id) || footnotes[definition.id] != number) continue;
-					mapping_cursor = mapping_line_starts && definition.line >= 0 && definition.line < int32_t(mapping_line_starts->size())
-						? (*mapping_line_starts)[definition.line] : 0;
-					html += "<li id=\"dockit-note-" + escape(definition.id) + "\"><a class=\"dockit-footnote-backref\" href=\"#dockit-ref-" + escape(definition.id) + "\">" + String::num_int64(number) + ".</a> " + inline_html(definition.text) + "</li>";
+					if (footnotes.has(definition.id) && footnotes[definition.id] == number) append_definition(definition, number, true);
 				}
+			}
+			for (const auto& definition : p_block.footnotes) {
+				if (!footnotes.has(definition.id)) append_definition(definition, 0, false);
 			}
 			return html + "</ol>";
 		}
@@ -685,21 +739,49 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 			? CLAMP(next_source_line, block.line, static_cast<int32_t>(line_starts.size()) - 1)
 			: static_cast<int32_t>(line_starts.size()) - 1;
 		block.end_line = std::max(block.line, source_end_line - 1);
+		if (block.type == MARKDOWN_BLOCK_FOOTNOTES && !block.footnotes.empty()) {
+			block.line = block.footnotes.front().line;
+			block.end_line = block.footnotes.front().end_line;
+			for (const MarkdownFootnoteDefinition& definition : block.footnotes) {
+				block.line = std::min(block.line, definition.line);
+				block.end_line = std::max(block.end_line, definition.end_line);
+			}
+		}
 		const int32_t bounded_start_line = CLAMP(block.line, 0, static_cast<int32_t>(line_starts.size()) - 1);
 		block.source_start = i == 0 ? 0 : line_starts[bounded_start_line];
 		block.source_end = i + 1 < p_blocks.size()
 			? line_starts[std::max(bounded_start_line, source_end_line)]
 			: p_source.length();
+		if (block.type == MARKDOWN_BLOCK_FOOTNOTES && !block.footnotes.empty()) {
+			block.source_start = block.footnotes.front().source_start;
+			block.source_end = block.footnotes.front().source_end;
+			for (const MarkdownFootnoteDefinition& definition : block.footnotes) {
+				if (definition.source_start >= 0) block.source_start = std::min(block.source_start, definition.source_start);
+				if (definition.source_end >= 0) block.source_end = std::max(block.source_end, definition.source_end);
+			}
+		}
 		block.content_hash = compute_block_hash(p_blocks[i]);
 		if (edit_selection) {
 			const int64_t from = std::min(edit_selection->x, edit_selection->y);
 			const int64_t to = std::max(edit_selection->x, edit_selection->y);
-			const bool selection_touches_block = from == to
-				? from >= block.source_start && (from < block.source_end || (i + 1 == p_blocks.size() && from == block.source_end))
-				: from < block.source_end && to > block.source_start;
-			block.source_expanded = selection_touches_block && p_blocks[i].type != MARKDOWN_BLOCK_PARAGRAPH &&
-				p_blocks[i].type != MARKDOWN_BLOCK_HEADING && p_blocks[i].type != MARKDOWN_BLOCK_ORDERED_LIST &&
-				p_blocks[i].type != MARKDOWN_BLOCK_UNORDERED_LIST && p_blocks[i].type != MARKDOWN_BLOCK_TASK_LIST;
+			bool selection_touches_block = false;
+			if (block.type == MARKDOWN_BLOCK_FOOTNOTES) {
+				for (const MarkdownFootnoteDefinition& definition : block.footnotes) {
+					if (definition.source_start < 0 || definition.source_end < definition.source_start) continue;
+					const bool touches_definition = from == to
+						? from >= definition.source_start && from <= definition.source_end
+						: from < definition.source_end && to > definition.source_start;
+					selection_touches_block |= touches_definition;
+				}
+			}
+			else {
+				selection_touches_block = from == to
+					? from >= block.source_start && (from < block.source_end || (i + 1 == p_blocks.size() && from == block.source_end))
+					: from < block.source_end && to > block.source_start;
+				block.source_expanded = selection_touches_block && p_blocks[i].type != MARKDOWN_BLOCK_PARAGRAPH &&
+					p_blocks[i].type != MARKDOWN_BLOCK_HEADING && p_blocks[i].type != MARKDOWN_BLOCK_ORDERED_LIST &&
+					p_blocks[i].type != MARKDOWN_BLOCK_UNORDERED_LIST && p_blocks[i].type != MARKDOWN_BLOCK_TASK_LIST;
+			}
 			if (selection_touches_block && !block.source_expanded) {
 				const uint64_t relative_from = static_cast<uint64_t>(from - block.source_start);
 				const uint64_t relative_to = static_cast<uint64_t>(to - block.source_start);

@@ -39,6 +39,10 @@ struct MarkdownFootnoteDefinition {
 	String text;
 	int32_t line = 0;
 	int32_t end_line = 0;
+	int64_t source_start = -1;
+	int64_t source_end = -1;
+	int64_t marker_start = -1;
+	std::vector<int64_t> text_source_offsets;
 };
 
 struct MarkdownListItem;

@@ -173,6 +173,106 @@ func _run() -> void:
 	label.select_source(link_source + 2, link_source + 2)
 	var link_html: String = label.get_rendered_html()
 	_check(link_html.contains("[link](https://example.com)") and not link_html.contains("~~strike~~"), "Link selection did not reveal only its own source markers")
+	label.text = "Before[^note] after.\n\n[^note]: First line\n    continuation line"
+	await process_frame
+	await process_frame
+	var footnote_reference_start: int = label.text.find("[^note]")
+	label.select_source(footnote_reference_start + 3, footnote_reference_start + 3)
+	var footnote_reference_html: String = label.get_rendered_html()
+	_check(footnote_reference_html.contains("[^note]") and not footnote_reference_html.contains("class=\"dockit-footnote-ref\""), "Editing a footnote reference did not replace the generated number with its source token")
+	_check(label.get_html_layout().get_plain_text().contains("[^note]"), "Revealed footnote reference was not part of the editable text map")
+	var footnote_definition_start: int = label.text.find("[^note]:")
+	label.select_source(footnote_definition_start + 3, footnote_definition_start + 3)
+	var footnote_definition_html: String = label.get_rendered_html()
+	_check(footnote_definition_html.contains("[^note]: First line\n    continuation line"), "Editing a footnote definition did not reveal its complete source, including continuation indentation")
+	_check(label.get_html_layout().get_plain_text().contains("[^note]: First line\n    continuation line"), "Revealed footnote definition source was missing from the text map")
+	var continuation_source_start: int = label.text.find("continuation")
+	label.select_source(continuation_source_start, continuation_source_start + "continuation".length())
+	_check(label.get_selected_text() == "continuation", "Footnote continuation selection did not map to its exact source range")
+	label.insert_text_at_caret("updated")
+	_check(label.text.contains("    updated line"), "Editing a footnote continuation changed the wrong source range or dropped its indentation")
+	_check(label.get_rendered_html().contains("[^note]: First line\n    updated line"), "Edited footnote continuation did not stay in source mode")
+	var updated_continuation_source: int = label.text.find("updated")
+	label.select_source(0, 0)
+	await process_frame
+	await process_frame
+	var footnote_layout: HTMLLayout = label.get_html_layout()
+	var footnote_plain_text: String = footnote_layout.get_plain_text()
+	var rendered_continuation_start: int = footnote_plain_text.find("updated line")
+	var continuation_rects: Array[Rect2] = footnote_layout.get_selection_rects(rendered_continuation_start, rendered_continuation_start + 1)
+	if continuation_rects.size() > 0:
+		var footnote_canvas: Control = _canvas(label)
+		var continuation_position: Vector2 = footnote_canvas.global_position + continuation_rects[0].position + continuation_rects[0].size * 0.5
+		var continuation_mouse_down: InputEventMouseButton = InputEventMouseButton.new()
+		continuation_mouse_down.button_index = MOUSE_BUTTON_LEFT
+		continuation_mouse_down.pressed = true
+		continuation_mouse_down.position = continuation_position
+		root.push_input(continuation_mouse_down, true)
+		var continuation_selection: Vector2i = label.get_source_selection()
+		_check(continuation_selection.y >= updated_continuation_source and continuation_selection.y <= updated_continuation_source + 1, "Rendered footnote continuation hit mapped to the wrong source offset: %s" % continuation_selection)
+		var continuation_mouse_up: InputEventMouseButton = InputEventMouseButton.new()
+		continuation_mouse_up.button_index = MOUSE_BUTTON_LEFT
+		continuation_mouse_up.position = continuation_position
+		root.push_input(continuation_mouse_up, true)
+	else:
+		_check(false, "Could not locate rendered footnote continuation for source hit testing")
+	label.size = Vector2(420.0, 560.0)
+	label.text = "Reference paragraph[^note].\n\n[^note]: Footnote body."
+	await process_frame
+	await process_frame
+	var navigation_reference_start: int = label.text.find("[^note]")
+	var navigation_definition_start: int = label.text.find("[^note]:")
+	var navigation_layout: HTMLLayout = label.get_html_layout()
+	var navigation_plain_text: String = navigation_layout.get_plain_text()
+	var reference_number_offset: int = navigation_plain_text.find("1")
+	var reference_number_rects: Array[Rect2] = navigation_layout.get_selection_rects(reference_number_offset, reference_number_offset + 1)
+	if reference_number_rects.size() > 0:
+		var navigation_canvas: Control = _canvas(label)
+		var reference_number_position: Vector2 = navigation_canvas.global_position + reference_number_rects[0].position + reference_number_rects[0].size * 0.5
+		var reference_number_mouse_down: InputEventMouseButton = InputEventMouseButton.new()
+		reference_number_mouse_down.button_index = MOUSE_BUTTON_LEFT
+		reference_number_mouse_down.pressed = true
+		reference_number_mouse_down.position = reference_number_position
+		root.push_input(reference_number_mouse_down, true)
+		var reference_caret: int = label.get_source_selection().y
+		_check(reference_caret >= navigation_reference_start and reference_caret <= navigation_reference_start + "[^note]".length(), "Clicking a generated footnote reference mapped outside its source token: %d" % reference_caret)
+		_check(label.get_rendered_html().contains("[^note]"), "Clicking a generated footnote reference did not reveal its source token")
+		var reference_number_mouse_up: InputEventMouseButton = InputEventMouseButton.new()
+		reference_number_mouse_up.button_index = MOUSE_BUTTON_LEFT
+		reference_number_mouse_up.position = reference_number_position
+		root.push_input(reference_number_mouse_up, true)
+	else:
+		_check(false, "Could not locate the generated footnote reference for source hit testing")
+	label.select_source(0, 0)
+	navigation_layout = label.get_html_layout()
+	navigation_plain_text = navigation_layout.get_plain_text()
+	var footnote_backref_offset: int = navigation_plain_text.rfind("1.")
+	var footnote_backref_rects: Array[Rect2] = navigation_layout.get_selection_rects(footnote_backref_offset, footnote_backref_offset + 1)
+	if footnote_backref_rects.size() > 0:
+		var navigation_canvas: Control = _canvas(label)
+		var footnote_backref_position: Vector2 = navigation_canvas.global_position + footnote_backref_rects[0].position + footnote_backref_rects[0].size * 0.5
+		var footnote_backref_mouse_down: InputEventMouseButton = InputEventMouseButton.new()
+		footnote_backref_mouse_down.button_index = MOUSE_BUTTON_LEFT
+		footnote_backref_mouse_down.pressed = true
+		footnote_backref_mouse_down.position = footnote_backref_position
+		root.push_input(footnote_backref_mouse_down, true)
+		var definition_caret: int = label.get_source_selection().y
+		_check(definition_caret >= navigation_definition_start and definition_caret <= navigation_definition_start + "[^note]".length(), "Clicking a generated footnote back-reference mapped outside its definition marker: %d" % definition_caret)
+		_check(label.get_rendered_html().contains("[^note]: Footnote body."), "Clicking a generated footnote back-reference did not reveal its definition source")
+		var footnote_backref_mouse_up: InputEventMouseButton = InputEventMouseButton.new()
+		footnote_backref_mouse_up.button_index = MOUSE_BUTTON_LEFT
+		footnote_backref_mouse_up.position = footnote_backref_position
+		root.push_input(footnote_backref_mouse_up, true)
+	else:
+		_check(false, "Could not locate the generated footnote back-reference for source hit testing")
+	label.select_source(label.text.find("Reference") + 5, label.text.find("Reference") + 5)
+	_canvas(label).grab_focus()
+	_key(KEY_DOWN)
+	var footnote_down_caret: int = label.get_source_selection().y
+	_check(footnote_down_caret >= navigation_definition_start and footnote_down_caret <= label.text.length(), "Down navigation from a footnote reference skipped the footnote source range: %d" % footnote_down_caret)
+	_key(KEY_UP)
+	var footnote_up_caret: int = label.get_source_selection().y
+	_check(footnote_up_caret < navigation_definition_start and footnote_up_caret <= navigation_reference_start + "[^note]".length(), "Up navigation from a footnote definition did not return to the preceding paragraph: %d" % footnote_up_caret)
 	var linked_image_markup: String = "[![MarkdownLabel icon](uid://babn27hd7j422)](https://markdown.com.cn)"
 	label.text = "Before " + linked_image_markup + " after"
 	label.select_source(0, 0)
