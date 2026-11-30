@@ -199,6 +199,34 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 	MarkdownGeneratedChunk chunk;
 	String& output = chunk.html;
 	bool inside_html_link = false;
+	const int64_t selection_from = edit_selection ? std::min(edit_selection->x, edit_selection->y) : 0;
+	const int64_t selection_to = edit_selection ? std::max(edit_selection->x, edit_selection->y) : 0;
+	const auto local_source_offset = [&](int64_t p_offset) {
+		if (p_offset >= 0 && p_offset < int64_t(origins.size())) return origins[p_offset];
+		return mapping_cursor;
+	};
+	const auto marker_is_active = [&](const MarkdownInlineSourceMarker& p_marker) {
+		if (!edit_selection || p_marker.text.is_empty()) return false;
+		const int64_t marker_start = local_source_offset(p_marker.source_start);
+		const int64_t marker_end = local_source_offset(p_marker.source_start + p_marker.text.length() - 1) + 1;
+		const int64_t content_start = local_source_offset(p_marker.content_start);
+		const int64_t content_end = local_source_offset(p_marker.content_end);
+		if (selection_from == selection_to) {
+			return (selection_from >= content_start && selection_from <= content_end) ||
+				(selection_from >= marker_start && selection_from <= marker_end);
+		}
+		return (selection_from < content_end && selection_to > content_start) ||
+			(selection_from < marker_end && selection_to > marker_start);
+	};
+	const auto append_source_marker = [&](String& r_html, std::vector<int64_t>& r_offsets, const MarkdownInlineSourceMarker& p_marker) {
+		if (!marker_is_active(p_marker)) return;
+		for (int64_t i = 0; i < p_marker.text.length(); ++i) {
+			const String encoded = escape(p_marker.text.substr(i, 1));
+			r_html += encoded;
+			const int64_t source = local_source_offset(p_marker.source_start + i);
+			for (int64_t n = 0; n < encoded.length(); ++n) r_offsets.push_back(source);
+		}
+	};
 	for (const auto& span : parsed.spans) {
 		const int64_t point = span.source_offsets.empty() || origins.empty() ? mapping_cursor
 			: origins[CLAMP<int64_t>(span.source_offsets.front(), 0, origins.size() - 1)];
@@ -241,6 +269,20 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 			text_sources.assign(text.length(), point);
 		}
 		if (text_sources.size() != size_t(text.length())) text_sources.assign(text.length(), point);
+		String source_markers;
+		std::vector<int64_t> source_marker_offsets;
+		for (const auto& marker : span.source_open_markers) append_source_marker(source_markers, source_marker_offsets, marker);
+		if (!source_markers.is_empty()) {
+			text = source_markers + text;
+			text_sources.insert(text_sources.begin(), source_marker_offsets.begin(), source_marker_offsets.end());
+		}
+		source_markers = String();
+		source_marker_offsets.clear();
+		for (const auto& marker : span.source_close_markers) append_source_marker(source_markers, source_marker_offsets, marker);
+		if (!source_markers.is_empty()) {
+			text += source_markers;
+			text_sources.insert(text_sources.end(), source_marker_offsets.begin(), source_marker_offsets.end());
+		}
 		const auto wrap = [&](const String& p_open, const String& p_close) {
 			text = p_open + text + p_close;
 			text_sources.insert(text_sources.begin(), p_open.length(), point);
@@ -270,7 +312,64 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 		case MARKDOWN_BLOCK_HTML: return p_options.parse_html ? p_block.text : "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
 		case MARKDOWN_BLOCK_HEADING: {
 			const String tag = "h" + String::num_int64(CLAMP(p_block.level, 1, 6));
-			return "<" + tag + " id=\"" + escape(p_block.anchor) + "\">" + inline_html(p_block.text) + "</" + tag + ">";
+			String opening_marker;
+			String closing_marker;
+			int64_t marker_source_start = -1;
+			int64_t closing_source_start = -1;
+			int64_t body_source_start = -1;
+			int64_t body_source_end = -1;
+			const int32_t source_line = p_block.line - 1;
+			if (mapping_line_starts && source_line >= 0 && source_line < int32_t(mapping_line_starts->size())) {
+				const int64_t line_start = (*mapping_line_starts)[source_line];
+				const int64_t next_line = source_line + 1 < int32_t(mapping_line_starts->size())
+					? (*mapping_line_starts)[source_line + 1] : mapping_source.length();
+				int64_t line_end = next_line;
+				while (line_end > line_start && (mapping_source[line_end - 1] == '\n' || mapping_source[line_end - 1] == '\r')) --line_end;
+				const String source_line_text = mapping_source.substr(line_start, line_end - line_start);
+				int64_t prefix_end = 0;
+				while (prefix_end < source_line_text.length() && source_line_text[prefix_end] == '#') ++prefix_end;
+				if (prefix_end == p_block.level && (prefix_end == source_line_text.length() || source_line_text[prefix_end] == ' ' || source_line_text[prefix_end] == '\t')) {
+					while (prefix_end < source_line_text.length() && (source_line_text[prefix_end] == ' ' || source_line_text[prefix_end] == '\t')) ++prefix_end;
+					const int64_t content_at = p_block.text.is_empty() ? prefix_end : source_line_text.find(p_block.text, prefix_end);
+					body_source_start = line_start + (content_at >= 0 ? content_at : prefix_end);
+					body_source_end = body_source_start + (content_at >= 0 ? p_block.text.length() : 0);
+					opening_marker = source_line_text.substr(0, prefix_end);
+					marker_source_start = line_start;
+					if (content_at >= 0) {
+						const int64_t suffix_at = content_at + p_block.text.length();
+						const String suffix = source_line_text.substr(suffix_at);
+						if (suffix.strip_edges().begins_with("#")) {
+							closing_marker = suffix;
+							closing_source_start = line_start + suffix_at;
+						}
+					}
+				}
+			}
+			const auto marker_active = [&](int64_t p_marker_start, const String& p_marker, int64_t p_body_start, int64_t p_body_end) {
+				if (!edit_selection || p_marker_start < 0) return false;
+				const int64_t from = std::min(edit_selection->x, edit_selection->y);
+				const int64_t to = std::max(edit_selection->x, edit_selection->y);
+				const int64_t marker_end = p_marker_start + p_marker.length();
+				if (from == to) return (from >= p_body_start && from <= p_body_end) || (from >= p_marker_start && from <= marker_end);
+				return (from < p_body_end && to > p_body_start) || (from < marker_end && to > p_marker_start);
+			};
+			const auto mapped_marker_html = [&](const String& p_marker, int64_t p_source_start) {
+				if (p_marker.is_empty() || p_source_start < 0) return String();
+				MarkdownGeneratedChunk marker_chunk;
+				for (int64_t i = 0; i < p_marker.length(); ++i) {
+					const String encoded = escape(p_marker.substr(i, 1));
+					marker_chunk.html += encoded;
+					marker_chunk.offsets.insert(marker_chunk.offsets.end(), encoded.length(), p_source_start + i);
+				}
+				generated_chunks.push_back(marker_chunk);
+				return marker_chunk.html;
+			};
+			const String visible_opening = marker_active(marker_source_start, opening_marker, body_source_start, body_source_end)
+				? mapped_marker_html(opening_marker, marker_source_start) : String();
+			const String visible_closing = marker_active(closing_source_start, closing_marker, body_source_start, body_source_end)
+				? mapped_marker_html(closing_marker, closing_source_start) : String();
+			return "<" + tag + " id=\"" + escape(p_block.anchor) + "\">" + visible_opening + inline_html(p_block.text) +
+				visible_closing + "</" + tag + ">";
 		}
 		case MARKDOWN_BLOCK_TABLE: {
 			String html = "<table>";
@@ -445,9 +544,17 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		if (edit_selection) {
 			const int64_t from = std::min(edit_selection->x, edit_selection->y);
 			const int64_t to = std::max(edit_selection->x, edit_selection->y);
-			block.source_expanded = from == to
+			const bool selection_touches_block = from == to
 				? from >= block.source_start && (from < block.source_end || (i + 1 == p_blocks.size() && from == block.source_end))
 				: from < block.source_end && to > block.source_start;
+			block.source_expanded = selection_touches_block && p_blocks[i].type != MARKDOWN_BLOCK_PARAGRAPH &&
+				p_blocks[i].type != MARKDOWN_BLOCK_HEADING;
+			if (selection_touches_block && !block.source_expanded) {
+				const uint64_t relative_from = static_cast<uint64_t>(from - block.source_start);
+				const uint64_t relative_to = static_cast<uint64_t>(to - block.source_start);
+				block.content_hash ^= relative_from * UINT64_C(0x9e3779b185ebca87);
+				block.content_hash ^= relative_to * UINT64_C(0xc2b2ae3d27d4eb4f);
+			}
 		}
 		if (block.source_expanded) block.content_hash ^= p_source.substr(block.source_start, block.source_end - block.source_start).hash() ^ UINT64_C(0x9f6533a714ba2291);
 		const bool reusable = !footnotes_changed && i < source_blocks.size() && source_blocks[i].content_hash == block.content_hash && source_blocks[i].source_expanded == block.source_expanded &&

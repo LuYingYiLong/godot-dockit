@@ -13,7 +13,7 @@ label.undo()
 
 Source selections use Godot String character offsets, not UTF-8 bytes. `get_source_selection()` returns the anchor in `x` and caret in `y`, preserving direction. The upper boundary is excluded. `get_selected_source_text()` returns the exact original characters, including selected delimiters, tabs and newlines.
 
-An active paragraph or complex block expands to literal source, participates in real layout and returns to preview when left. Lists, tables, images and footnotes use whole-block source editing in this version. ATX heading source selection in reading mode retains its existing first-grapheme trigger. Fine-grained inline markup expansion and structural table editing are not provided yet.
+Paragraphs and ATX headings stay rendered while editing. The delimiters for the inline construct under the caret or selection appear in place, while unrelated emphasis, links, and other inline syntax remain rendered. Heading markers appear while the caret or selection is within that heading. Complex blocks such as lists, tables, images, code blocks, and footnotes expand to source while active, then return to preview when left. These blocks still use whole-block source editing; structural table editing is not provided.
 
 Both `editable` and `source_markup_selection_enabled` temporarily disable HTML, LaTeX and Mermaid rendering without overwriting the stored parsing properties. HTML and formulas remain literal text; Mermaid uses an ordinary code block. Editing does not activate links or embedded HTML controls.
 

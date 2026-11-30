@@ -721,14 +721,27 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 	const auto character_offset = [&](size_t p_byte) { return byte_offsets[p_byte]; };
 	const auto shift_sources = [&](MarkdownInlineSpanParseResult& r_inner, size_t p_byte) {
 		const int64_t shift = character_offset(p_byte);
-		for (auto& span : r_inner.spans) for (auto& offset : span.source_offsets) offset += shift;
+		for (auto& span : r_inner.spans) {
+			for (auto& offset : span.source_offsets) offset += shift;
+			for (auto& marker : span.source_open_markers) {
+				marker.source_start += shift;
+				marker.content_start += shift;
+				marker.content_end += shift;
+			}
+			for (auto& marker : span.source_close_markers) {
+				marker.source_start += shift;
+				marker.content_start += shift;
+				marker.content_end += shift;
+			}
+		}
 	};
 
 	auto append_span = [&](MarkdownInlineSpan span) {
 		if (span.source_offsets.empty()) span.source_offsets.assign(span.text.length(), character_offset(pos));
 		if (!result.spans.empty()) {
 			const MarkdownInlineSpan& last = result.spans.back();
-			if (!last.soft_break && !span.soft_break && !last.hard_break && !span.hard_break && last.html_close.is_empty() && span.html_open.is_empty() && last.latex.is_empty() && span.latex.is_empty() && !last.html_image && !span.html_image && last.link_uri == span.link_uri && last.image_uri == span.image_uri && last.image_title == span.image_title && last.footnote_id == span.footnote_id && last.footnote_number == span.footnote_number && last.footnote_ref == span.footnote_ref && last.bold == span.bold && last.italic == span.italic && last.code == span.code && last.strikethrough == span.strikethrough && last.highlight == span.highlight && last.custom_color == span.custom_color && (!last.custom_color || last.color == span.color) &&
+			if (last.source_open_markers.empty() && last.source_close_markers.empty() && span.source_open_markers.empty() && span.source_close_markers.empty() &&
+				!last.soft_break && !span.soft_break && !last.hard_break && !span.hard_break && last.html_close.is_empty() && span.html_open.is_empty() && last.latex.is_empty() && span.latex.is_empty() && !last.html_image && !span.html_image && last.link_uri == span.link_uri && last.image_uri == span.image_uri && last.image_title == span.image_title && last.footnote_id == span.footnote_id && last.footnote_number == span.footnote_number && last.footnote_ref == span.footnote_ref && last.bold == span.bold && last.italic == span.italic && last.code == span.code && last.strikethrough == span.strikethrough && last.highlight == span.highlight && last.custom_color == span.custom_color && (!last.custom_color || last.color == span.color) &&
 				last.custom_background == span.custom_background && (!last.custom_background || last.background_color == span.background_color) && last.end == span.start) {
 				result.spans.back().source_offsets.insert(result.spans.back().source_offsets.end(), span.source_offsets.begin(), span.source_offsets.end());
 				result.spans.back().text += span.text;
@@ -739,6 +752,30 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 		}
 		result.spans.push_back(span);
 		};
+
+	auto attach_source_markers = [&](MarkdownInlineSpanParseResult& r_inner,
+			size_t p_open_start, size_t p_open_end, size_t p_close_start, size_t p_close_end,
+			size_t p_content_start, size_t p_content_end) {
+		if (r_inner.spans.empty()) return;
+		const int64_t content_start = character_offset(p_content_start);
+		const int64_t content_end = character_offset(p_content_end);
+		if (p_open_end > p_open_start) {
+			MarkdownInlineSourceMarker marker;
+			marker.text = String::utf8(raw.data() + p_open_start, static_cast<int64_t>(p_open_end - p_open_start));
+			marker.source_start = character_offset(p_open_start);
+			marker.content_start = content_start;
+			marker.content_end = content_end;
+			r_inner.spans.front().source_open_markers.insert(r_inner.spans.front().source_open_markers.begin(), marker);
+		}
+		if (p_close_end > p_close_start) {
+			MarkdownInlineSourceMarker marker;
+			marker.text = String::utf8(raw.data() + p_close_start, static_cast<int64_t>(p_close_end - p_close_start));
+			marker.source_start = character_offset(p_close_start);
+			marker.content_start = content_start;
+			marker.content_end = content_end;
+			r_inner.spans.back().source_close_markers.push_back(marker);
+		}
+	};
 
 	auto emit_plain = [&](size_t start, size_t end, bool p_decode = true) {
 		if (end <= start) {
@@ -1041,6 +1078,12 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				span.start = static_cast<int64_t>(output.length());
 				output += span.text;
 				span.end = static_cast<int64_t>(output.length());
+				MarkdownInlineSourceMarker source_marker;
+				source_marker.text = String::utf8(raw.data() + pos, static_cast<int64_t>(close_pos - pos + 1));
+				source_marker.source_start = character_offset(pos);
+				source_marker.content_start = character_offset(pos + 2);
+				source_marker.content_end = character_offset(close_pos);
+				span.source_open_markers.push_back(source_marker);
 				append_span(span);
 				pos = close_pos + 1;
 				continue;
@@ -1074,6 +1117,20 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 					String alt_text = String::utf8(raw.data() + pos + 2, static_cast<int64_t>(bracket_end - pos - 2));
 					const String display_text = alt_text.is_empty() ? String::chr(0xfffc) : alt_text;
 					span.text = display_text;
+					for (int64_t i = 0; i < display_text.length(); ++i)
+						span.source_offsets.push_back(alt_text.is_empty() ? character_offset(pos) : character_offset(pos + 2) + i);
+					MarkdownInlineSourceMarker open_marker;
+					open_marker.text = String::utf8(raw.data() + pos, 2);
+					open_marker.source_start = character_offset(pos);
+					open_marker.content_start = character_offset(pos + 2);
+					open_marker.content_end = character_offset(bracket_end);
+					span.source_open_markers.push_back(open_marker);
+					MarkdownInlineSourceMarker close_marker;
+					close_marker.text = String::utf8(raw.data() + bracket_end, static_cast<int64_t>(url_end - bracket_end + 1));
+					close_marker.source_start = character_offset(bracket_end);
+					close_marker.content_start = character_offset(pos + 2);
+					close_marker.content_end = character_offset(bracket_end);
+					span.source_close_markers.push_back(close_marker);
 					output += display_text;
 					span.start = static_cast<int64_t>(output.length()) - static_cast<int64_t>(display_text.length());
 					span.end = static_cast<int64_t>(output.length());
@@ -1104,6 +1161,18 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 					span.start = static_cast<int64_t>(output.length());
 					output += url;
 					span.end = static_cast<int64_t>(output.length());
+					MarkdownInlineSourceMarker open_marker;
+					open_marker.text = "<";
+					open_marker.source_start = character_offset(pos);
+					open_marker.content_start = character_offset(pos + 1);
+					open_marker.content_end = character_offset(gt);
+					span.source_open_markers.push_back(open_marker);
+					MarkdownInlineSourceMarker close_marker;
+					close_marker.text = ">";
+					close_marker.source_start = character_offset(gt);
+					close_marker.content_start = character_offset(pos + 1);
+					close_marker.content_end = character_offset(gt);
+					span.source_close_markers.push_back(close_marker);
 					append_span(span);
 					pos = gt + 1;
 					continue;
@@ -1123,6 +1192,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 					const String link_uri = String::utf8(raw.data() + bracket_end + 2, static_cast<int64_t>(url_end - bracket_end - 2)).strip_edges();
 					MarkdownInlineSpanParseResult inner_result = parse_inline_spans(link_text, p_options);
 					shift_sources(inner_result, pos + 1);
+					attach_source_markers(inner_result, pos, pos + 1, bracket_end, url_end + 1, pos + 1, bracket_end);
 					if (inner_result.spans.empty()) {
 						MarkdownInlineSpan span;
 						span.text = inner_result.output_text.is_empty() ? link_text : inner_result.output_text;
@@ -1158,6 +1228,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				String inner = String::utf8(raw.data() + inner_start, static_cast<int64_t>(end - inner_start));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
 				shift_sources(inner_result, inner_start);
+				attach_source_markers(inner_result, pos, pos + 2, end, end + 2, inner_start, end);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.strikethrough = true;
 					span.start += static_cast<int64_t>(output.length());
@@ -1182,6 +1253,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				String inner = String::utf8(raw.data() + inner_start, static_cast<int64_t>(end - inner_start));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
 				shift_sources(inner_result, inner_start);
+				attach_source_markers(inner_result, pos, pos + 2, end, end + 2, inner_start, end);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.highlight = true;
 					span.start += static_cast<int64_t>(output.length());
@@ -1227,7 +1299,10 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 					span.start = static_cast<int64_t>(output.length());
 					output += span.text;
 					span.end = static_cast<int64_t>(output.length());
-					append_span(span);
+					MarkdownInlineSpanParseResult marker_result;
+					marker_result.spans.push_back(std::move(span));
+					attach_source_markers(marker_result, pos, end, close_pos, close_pos + backtick_count, end, close_pos);
+					append_span(std::move(marker_result.spans.front()));
 					pos = close_pos + backtick_count;
 					continue;
 				}
@@ -1243,6 +1318,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				String inner = String::utf8(raw.data() + pos + 3, static_cast<int64_t>(close_pos - pos - 3));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
 				shift_sources(inner_result, pos + 3);
+				attach_source_markers(inner_result, pos, pos + 3, close_pos, close_pos + 3, pos + 3, close_pos);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.bold = true;
 					span.italic = true;
@@ -1264,6 +1340,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				String inner = String::utf8(raw.data() + pos + 2, static_cast<int64_t>(close_pos - pos - 2));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
 				shift_sources(inner_result, pos + 2);
+				attach_source_markers(inner_result, pos, pos + 2, close_pos, close_pos + 2, pos + 2, close_pos);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.bold = true;
 					span.start += static_cast<int64_t>(output.length());
@@ -1284,6 +1361,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				String inner = String::utf8(raw.data() + pos + 1, static_cast<int64_t>(close_pos - pos - 1));
 				MarkdownInlineSpanParseResult inner_result = parse_inline_spans(inner, p_options);
 				shift_sources(inner_result, pos + 1);
+				attach_source_markers(inner_result, pos, pos + 1, close_pos, close_pos + 1, pos + 1, close_pos);
 				for (MarkdownInlineSpan& span : inner_result.spans) {
 					span.italic = true;
 					span.start += static_cast<int64_t>(output.length());
