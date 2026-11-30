@@ -205,16 +205,16 @@ public:
 	String get_resource_base_dir() const;														// 返回解析文档相对资源时使用的基础目录
 	void set_document(const Ref<RSTDocument>& p_document);										// 设置文档资源
 	Ref<RSTDocument> get_document() const;														// 返回文档资源
-	void set_stylesheet(const Ref<CSSStyleSheet>& p_stylesheet);									// 设置作者样式表
-	Ref<CSSStyleSheet> get_stylesheet() const;														// 返回作者样式表
+	void set_stylesheet(const Ref<CSSStyleSheet>& p_stylesheet);								// 设置作者样式表
+	Ref<CSSStyleSheet> get_stylesheet() const;													// 返回作者样式表
 	void set_rst_text(const String& p_text);													// 设置要显示的 reStructuredText 文本
 	String get_rst_text() const;																// 返回当前 reStructuredText 文本
 	void set_extra_font_size(int32_t p_extra);													// 设置附加字号
 	int32_t get_extra_font_size() const;														// 返回附加字号
 	void set_open_external_links(bool p_enabled);												// 设置自动打开外部链接功能
 	bool get_open_external_links() const;														// 返回自动打开外部链接功能
-	void set_html_interaction_enabled(bool p_enabled);							// 设置嵌入 HTML 控件的交互状态
-	bool is_html_interaction_enabled() const;								// 返回嵌入 HTML 控件是否允许交互
+	void set_html_interaction_enabled(bool p_enabled);											// 设置嵌入 HTML 控件的交互状态
+	bool is_html_interaction_enabled() const;													// 返回嵌入 HTML 控件是否允许交互
 	void set_selection_enabled(bool p_enabled);													// 设置是否允许选择文本
 	bool is_selection_enabled() const;															// 返回是否启用文本选择功能
 	void set_deselect_on_focus_loss_enabled(bool p_enabled);									// 设置失焦时清除选区功能
