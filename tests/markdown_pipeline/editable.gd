@@ -80,32 +80,42 @@ func _run() -> void:
 	_check(label.get_rendered_html().contains("# Title"), "Selecting the first heading character did not reveal its marker")
 	label.select_source(0, 1)
 	_check(label.get_rendered_html().contains("# Title"), "Selecting the heading marker did not keep it visible")
-	label.text = "- First list item\n- Second list item"
+	label.text = "- First list item\n- Second list item\n\nAfter the list."
 	var list_layout: HTMLLayout = label.get_html_layout()
 	var list_plain_text: String = list_layout.get_plain_text()
 	var first_item_offset: int = list_plain_text.find("First list item")
 	var first_item_rects: Array[Rect2] = list_layout.get_selection_rects(first_item_offset, first_item_offset + 1)
 	var second_item_offset: int = list_plain_text.find("Second list item")
 	var second_item_rects: Array[Rect2] = list_layout.get_selection_rects(second_item_offset, second_item_offset + 1)
+	var after_list_offset: int = list_plain_text.find("After the list.")
+	var after_list_rects: Array[Rect2] = list_layout.get_selection_rects(after_list_offset, after_list_offset + 1)
 	_check(first_item_rects.size() > 0, "Could not locate the first list item before source reveal")
 	_check(second_item_rects.size() > 0, "Could not locate the second list item before source reveal")
+	_check(after_list_rects.size() > 0, "Could not locate the paragraph after the list before source reveal")
+	var first_item_x: float = first_item_rects[0].position.x if first_item_rects.size() > 0 else 0.0
 	var first_item_height: float = first_item_rects[0].size.y if first_item_rects.size() > 0 else 0.0
 	var second_item_y: float = second_item_rects[0].position.y if second_item_rects.size() > 0 else 0.0
+	var after_list_y: float = after_list_rects[0].position.y if after_list_rects.size() > 0 else 0.0
 	label.select_source(label.text.find("First list item") + 2, label.text.find("First list item") + 3)
 	var first_item_source_html: String = label.get_rendered_html()
-	_check(first_item_source_html.contains("- First list item"), "Selecting a list item did not reveal its source marker")
-	_check(first_item_source_html.contains("Second list item") and not first_item_source_html.contains("- Second list item"), "Revealing one list item expanded another item")
+	_check(first_item_source_html.contains(">- </span><span class=\"dockit-source-edit\" style=") and first_item_source_html.contains(">First list item"), "Selecting a list item did not reveal its source marker")
+	_check(first_item_source_html.contains("<li><p>Second list item</p></li>"), "Revealing one list item expanded another item")
 	list_layout = label.get_html_layout()
 	list_plain_text = list_layout.get_plain_text()
 	first_item_offset = list_plain_text.find("First list item")
 	first_item_rects = list_layout.get_selection_rects(first_item_offset, first_item_offset + 1)
 	second_item_offset = list_plain_text.find("Second list item")
 	second_item_rects = list_layout.get_selection_rects(second_item_offset, second_item_offset + 1)
+	after_list_offset = list_plain_text.find("After the list.")
+	after_list_rects = list_layout.get_selection_rects(after_list_offset, after_list_offset + 1)
+	_check(first_item_rects.size() > 0 and is_equal_approx(first_item_rects[0].position.x, first_item_x), "Revealing a list item shifted its text to the right")
 	_check(first_item_rects.size() > 0 and is_equal_approx(first_item_rects[0].size.y, first_item_height), "Revealing a list item's source changed its line height")
 	_check(second_item_rects.size() > 0 and is_equal_approx(second_item_rects[0].position.y, second_item_y), "Revealing a list item changed the following row's line height")
+	_check(after_list_rects.size() > 0 and is_equal_approx(after_list_rects[0].position.y, after_list_y), "Revealing a list item removed spacing before the following paragraph")
 	label.select_source(label.text.find("Second list item") + 2, label.text.find("Second list item") + 3)
 	var second_item_source_html: String = label.get_rendered_html()
-	_check(second_item_source_html.contains("- Second list item") and not second_item_source_html.contains("- First list item"), "List source reveal did not follow the active item")
+	_check(second_item_source_html.contains(">- </span><span class=\"dockit-source-edit\" style=") and second_item_source_html.contains(">Second list item"), "List source reveal did not follow the active item")
+	_check(second_item_source_html.contains("<li><p>First list item</p></li>"), "Changing the active list item left the previous item in source mode")
 	label.text = "# HeadingTarget\n\nOutside paragraph."
 	var outside_source: int = label.text.find("Outside") + 3
 	label.select_source(outside_source, outside_source)

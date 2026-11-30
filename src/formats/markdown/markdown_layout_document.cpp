@@ -463,24 +463,62 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 					: from < source_coverage_end && to > source_start;
 				if (!active || source_text_end <= source_start) return String();
 
-				MarkdownGeneratedChunk chunk;
-				const String original = mapping_source.substr(source_start, source_text_end - source_start);
-				for (int64_t i = 0; i < original.length(); ++i) {
-					const String encoded = escape(original.substr(i, 1));
-					chunk.html += encoded;
-					chunk.offsets.insert(chunk.offsets.end(), encoded.length(), source_start + i);
+				int64_t first_line_end = p_start_line + 1 < int32_t(mapping_line_starts->size())
+					? (*mapping_line_starts)[p_start_line + 1] : mapping_source.length();
+				while (first_line_end > source_start && (mapping_source[first_line_end - 1] == '\n' || mapping_source[first_line_end - 1] == '\r')) --first_line_end;
+				int64_t marker_end = 0;
+				while (marker_end < first_line_end - source_start &&
+					(mapping_source[source_start + marker_end] == ' ' || mapping_source[source_start + marker_end] == '\t')) ++marker_end;
+				if (marker_end < first_line_end - source_start &&
+					(mapping_source[source_start + marker_end] == '-' || mapping_source[source_start + marker_end] == '+' || mapping_source[source_start + marker_end] == '*')) {
+					++marker_end;
 				}
-				chunk.html += String::chr(0x200b);
-				chunk.offsets.push_back(source_text_end);
-				generated_chunks.push_back(chunk);
+				else {
+					const int64_t digits_start = marker_end;
+					while (marker_end < first_line_end - source_start && mapping_source[source_start + marker_end] >= '0' && mapping_source[source_start + marker_end] <= '9') ++marker_end;
+					if (marker_end == digits_start || marker_end >= first_line_end - source_start ||
+						(mapping_source[source_start + marker_end] != '.' && mapping_source[source_start + marker_end] != ')')) marker_end = 0;
+					else ++marker_end;
+				}
+				if (marker_end > 0) {
+					while (marker_end < first_line_end - source_start &&
+						(mapping_source[source_start + marker_end] == ' ' || mapping_source[source_start + marker_end] == '\t')) ++marker_end;
+					if (task_list && marker_end + 3 < first_line_end - source_start && mapping_source[source_start + marker_end] == '[' &&
+						(mapping_source[source_start + marker_end + 1] == ' ' || mapping_source[source_start + marker_end + 1] == 'x' || mapping_source[source_start + marker_end + 1] == 'X') &&
+						mapping_source[source_start + marker_end + 2] == ']' &&
+						(mapping_source[source_start + marker_end + 3] == ' ' || mapping_source[source_start + marker_end + 3] == '\t')) {
+						marker_end += 4;
+					}
+				}
+
+				const auto mapped_source_segment = [&](int64_t p_begin, int64_t p_end, bool p_add_caret_anchor) {
+					MarkdownGeneratedChunk chunk;
+					for (int64_t i = p_begin; i < p_end; ++i) {
+						const String encoded = escape(mapping_source.substr(i, 1));
+						chunk.html += encoded;
+						chunk.offsets.insert(chunk.offsets.end(), encoded.length(), i);
+					}
+					if (p_add_caret_anchor) {
+						chunk.html += String::chr(0x200b);
+						chunk.offsets.push_back(p_end);
+					}
+					generated_chunks.push_back(chunk);
+					return chunk.html;
+				};
+				String marker_html;
+				if (marker_end > 0) {
+					marker_html = "<span style=\"position:absolute;right:100%;top:0;white-space:pre;line-height:inherit;user-select:text;\">" +
+						mapped_source_segment(source_start, source_start + marker_end, false) + "</span>";
+				}
+			const String source_text = mapped_source_segment(source_start + marker_end, source_text_end, true);
 				mapping_cursor = source_coverage_end;
-				return "<span class=\"dockit-source-edit\" style=\"white-space:pre-wrap;overflow-wrap:anywhere;line-height:inherit;user-select:text;\">" + chunk.html + "</span>";
+				return "<p>" + marker_html + "<span class=\"dockit-source-edit\" style=\"white-space:pre-wrap;overflow-wrap:anywhere;line-height:inherit;user-select:text;\">" + source_text + "</span></p>";
 			};
 			if (!p_block.list_items.empty()) {
 				for (const auto& item : p_block.list_items) {
 					const String source = source_item_html(item.line - 1, item.end_line);
 					html += task_list ? "<li class=\"dockit-task-item\"" : "<li";
-					if (!source.is_empty()) html += " style=\"list-style:none;\"";
+					if (!source.is_empty()) html += " style=\"list-style:none;position:relative;\"";
 					html += ">";
 					if (!source.is_empty()) {
 						html += source + String("</li>");
@@ -495,7 +533,7 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				for (int i = 0; i < p_block.items.size(); ++i) {
 					const String source = source_item_html(p_block.line - 1 + i, p_block.line + i);
 					html += task_list ? "<li class=\"dockit-task-item\"" : "<li";
-					if (!source.is_empty()) html += " style=\"list-style:none;\"";
+					if (!source.is_empty()) html += " style=\"list-style:none;position:relative;\"";
 					html += ">";
 					if (!source.is_empty()) {
 						html += source + String("</li>");
