@@ -37,6 +37,7 @@ func _run() -> void:
 	var label: MarkdownLabel = MarkdownLabel.new()
 	label.size = Vector2(760.0, 560.0)
 	root.add_child(label)
+	await process_frame
 	_check(not label.editable, "Editing unexpectedly enabled by default")
 	label.text = "# Title\n\nParagraph **bold**\n\n| A | B |\n|--|--|\n| X | Y |"
 	label.editable = true
@@ -66,9 +67,72 @@ func _run() -> void:
 	label.delete_selection()
 	_check(label.text.begins_with("# "), "Deleting selected text implicitly removed unselected markup")
 	label.text = "# Title **bold** and *italic* ###"
-	label.select_source(4, 4)
+	label.select_source(2, 2)
 	var heading_html: String = label.get_rendered_html()
 	_check(heading_html.contains("# Title") and not heading_html.contains("**bold**") and not heading_html.contains("*italic*"), "Heading edit revealed unrelated inline markers")
+	for caret_offset: int in range(3, label.text.length() - 4):
+		label.select_source(caret_offset, caret_offset)
+		_check(not label.get_rendered_html().contains("# Title"), "Heading source appeared away from its first character at offset %d" % caret_offset)
+	var heading_selection: int = label.text.find("italic") + 3
+	label.select_source(heading_selection, heading_selection + 1)
+	_check(not label.get_rendered_html().contains("# Title"), "Heading source appeared for a selection away from its first character")
+	label.select_source(2, 3)
+	_check(label.get_rendered_html().contains("# Title"), "Selecting the first heading character did not reveal its marker")
+	label.select_source(0, 1)
+	_check(label.get_rendered_html().contains("# Title"), "Selecting the heading marker did not keep it visible")
+	label.text = "- First list item\n- Second list item"
+	var list_layout: HTMLLayout = label.get_html_layout()
+	var list_plain_text: String = list_layout.get_plain_text()
+	var first_item_offset: int = list_plain_text.find("First list item")
+	var first_item_rects: Array[Rect2] = list_layout.get_selection_rects(first_item_offset, first_item_offset + 1)
+	var second_item_offset: int = list_plain_text.find("Second list item")
+	var second_item_rects: Array[Rect2] = list_layout.get_selection_rects(second_item_offset, second_item_offset + 1)
+	_check(first_item_rects.size() > 0, "Could not locate the first list item before source reveal")
+	_check(second_item_rects.size() > 0, "Could not locate the second list item before source reveal")
+	var first_item_height: float = first_item_rects[0].size.y if first_item_rects.size() > 0 else 0.0
+	var second_item_y: float = second_item_rects[0].position.y if second_item_rects.size() > 0 else 0.0
+	label.select_source(label.text.find("First list item") + 2, label.text.find("First list item") + 3)
+	var first_item_source_html: String = label.get_rendered_html()
+	_check(first_item_source_html.contains("- First list item"), "Selecting a list item did not reveal its source marker")
+	_check(first_item_source_html.contains("Second list item") and not first_item_source_html.contains("- Second list item"), "Revealing one list item expanded another item")
+	list_layout = label.get_html_layout()
+	list_plain_text = list_layout.get_plain_text()
+	first_item_offset = list_plain_text.find("First list item")
+	first_item_rects = list_layout.get_selection_rects(first_item_offset, first_item_offset + 1)
+	second_item_offset = list_plain_text.find("Second list item")
+	second_item_rects = list_layout.get_selection_rects(second_item_offset, second_item_offset + 1)
+	_check(first_item_rects.size() > 0 and is_equal_approx(first_item_rects[0].size.y, first_item_height), "Revealing a list item's source changed its line height")
+	_check(second_item_rects.size() > 0 and is_equal_approx(second_item_rects[0].position.y, second_item_y), "Revealing a list item changed the following row's line height")
+	label.select_source(label.text.find("Second list item") + 2, label.text.find("Second list item") + 3)
+	var second_item_source_html: String = label.get_rendered_html()
+	_check(second_item_source_html.contains("- Second list item") and not second_item_source_html.contains("- First list item"), "List source reveal did not follow the active item")
+	label.text = "# HeadingTarget\n\nOutside paragraph."
+	var outside_source: int = label.text.find("Outside") + 3
+	label.select_source(outside_source, outside_source)
+	var html_layout: HTMLLayout = label.get_html_layout()
+	var rendered_text: String = html_layout.get_plain_text()
+	var rendered_target: int = rendered_text.find("HeadingTarget") + 7
+	var target_rects: Array[Rect2] = html_layout.get_selection_rects(rendered_target, rendered_target + 1)
+	_check(not label.get_rendered_html().contains("# HeadingTarget"), "Heading source was already visible before pointer hit testing")
+	if target_rects.size() > 0:
+		var label_canvas: Control = _canvas(label)
+		var mouse_position: Vector2 = label_canvas.global_position + target_rects[0].position + target_rects[0].size * 0.5
+		var mouse_down: InputEventMouseButton = InputEventMouseButton.new()
+		mouse_down.button_index = MOUSE_BUTTON_LEFT
+		mouse_down.pressed = true
+		mouse_down.position = mouse_position
+		root.push_input(mouse_down, true)
+		var pointer_selection: Vector2i = label.get_source_selection()
+		var expected_source: int = label.text.find("HeadingTarget") + 7
+		_check(pointer_selection.y >= expected_source and pointer_selection.y <= expected_source + 1, "Mouse hit mapped to the wrong heading source position: %s" % pointer_selection)
+		_check(not label.get_rendered_html().contains("# HeadingTarget"), "Mouse hit in the middle of a heading revealed its source marker")
+		var mouse_up: InputEventMouseButton = InputEventMouseButton.new()
+		mouse_up.button_index = MOUSE_BUTTON_LEFT
+		mouse_up.position = mouse_position
+		root.push_input(mouse_up, true)
+	else:
+		_check(false, "Could not locate heading text geometry for pointer hit testing")
+	label.text = "# Title **bold** and *italic* ###"
 	var bold_source: int = label.text.find("bold")
 	label.select_source(bold_source + 2, bold_source + 2)
 	var bold_html: String = label.get_rendered_html()

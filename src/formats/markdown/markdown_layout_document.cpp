@@ -11,6 +11,8 @@
 #include "markdown_formula_texture.h"
 
 #include <godot_cpp/classes/os.hpp>
+#include <godot_cpp/classes/text_server_manager.hpp>
+#include <godot_cpp/classes/text_server.hpp>
 #include <algorithm>
 #include <deque>
 #include <functional>
@@ -339,6 +341,15 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 					const int64_t content_at = p_block.text.is_empty() ? prefix_end : source_line_text.find(p_block.text, prefix_end);
 					body_source_start = line_start + (content_at >= 0 ? content_at : prefix_end);
 					body_source_end = body_source_start + (content_at >= 0 ? p_block.text.length() : 0);
+					if (body_source_end > body_source_start) {
+						const Ref<TextServer> server = TextServerManager::get_singleton()->get_primary_interface();
+						const PackedInt32Array breaks = server.is_valid() ? server->string_get_character_breaks(p_block.text) : PackedInt32Array();
+						int64_t first_grapheme_end = 1;
+						for (const int32_t boundary : breaks) {
+							if (boundary > 0) { first_grapheme_end = boundary; break; }
+						}
+						body_source_end = body_source_start + first_grapheme_end;
+					}
 					opening_marker = source_line_text.substr(0, prefix_end);
 					marker_source_start = line_start;
 					if (content_at >= 0) {
@@ -356,8 +367,13 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				const int64_t from = std::min(edit_selection->x, edit_selection->y);
 				const int64_t to = std::max(edit_selection->x, edit_selection->y);
 				const int64_t marker_end = p_marker_start + p_marker.length();
-				if (from == to) return (from >= p_body_start && from <= p_body_end) || (from >= p_marker_start && from <= marker_end);
-				return (from < p_body_end && to > p_body_start) || (from < marker_end && to > p_marker_start);
+				const std::pair<int64_t, int64_t> marker_group = { p_body_start, p_body_end };
+				const bool latched = std::find(edit_marker_latches.begin(), edit_marker_latches.end(), marker_group) != edit_marker_latches.end();
+				const bool active = from == to
+					? (from >= p_body_start && from < p_body_end) || (from >= p_marker_start && from < marker_end)
+					: (from < p_body_end && to > p_body_start) || (from < marker_end && to > p_marker_start);
+				if (edit_marker_latching && active && !latched) edit_marker_latches.push_back(marker_group);
+				return active || (edit_marker_latching && latched);
 			};
 			const auto mapped_marker_html = [&](const String& p_marker, int64_t p_source_start) {
 				if (p_marker.is_empty() || p_source_start < 0) return String();
@@ -431,9 +447,45 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 			String html = "<" + tag + (task_list ? " class=\"dockit-task-list\" style=\"padding-left:" +
 				String::num_int64(std::max(1, p_block.indent + 1) * p_theme.constant.list_indent) + "px\"" : "") +
 				" start=\"" + String::num_int64(p_block.list_start) + "\">";
+			const auto source_item_html = [&](int32_t p_start_line, int32_t p_end_line) {
+				if (!edit_selection || !mapping_line_starts || p_start_line < 0 || p_start_line >= int32_t(mapping_line_starts->size())) return String();
+				const int32_t last_line = std::max(p_start_line, p_end_line - 1);
+				const int64_t source_start = (*mapping_line_starts)[p_start_line];
+				int64_t source_coverage_end = last_line + 1 < int32_t(mapping_line_starts->size())
+					? (*mapping_line_starts)[last_line + 1] : mapping_source.length();
+				source_coverage_end = CLAMP<int64_t>(source_coverage_end, source_start, mapping_source.length());
+				int64_t source_text_end = source_coverage_end;
+				while (source_text_end > source_start && (mapping_source[source_text_end - 1] == '\n' || mapping_source[source_text_end - 1] == '\r')) --source_text_end;
+				const int64_t from = std::min(edit_selection->x, edit_selection->y);
+				const int64_t to = std::max(edit_selection->x, edit_selection->y);
+				const bool active = from == to
+					? from >= source_start && from <= source_text_end
+					: from < source_coverage_end && to > source_start;
+				if (!active || source_text_end <= source_start) return String();
+
+				MarkdownGeneratedChunk chunk;
+				const String original = mapping_source.substr(source_start, source_text_end - source_start);
+				for (int64_t i = 0; i < original.length(); ++i) {
+					const String encoded = escape(original.substr(i, 1));
+					chunk.html += encoded;
+					chunk.offsets.insert(chunk.offsets.end(), encoded.length(), source_start + i);
+				}
+				chunk.html += String::chr(0x200b);
+				chunk.offsets.push_back(source_text_end);
+				generated_chunks.push_back(chunk);
+				mapping_cursor = source_coverage_end;
+				return "<span class=\"dockit-source-edit\" style=\"white-space:pre-wrap;overflow-wrap:anywhere;line-height:inherit;user-select:text;\">" + chunk.html + "</span>";
+			};
 			if (!p_block.list_items.empty()) {
 				for (const auto& item : p_block.list_items) {
-					html += task_list ? "<li class=\"dockit-task-item\">" : "<li>";
+					const String source = source_item_html(item.line - 1, item.end_line);
+					html += task_list ? "<li class=\"dockit-task-item\"" : "<li";
+					if (!source.is_empty()) html += " style=\"list-style:none;\"";
+					html += ">";
+					if (!source.is_empty()) {
+						html += source + String("</li>");
+						continue;
+					}
 					if (task_list) html += task_marker_html(item.checked, p_theme, textures);
 					for (const auto& child : item.children) html += render_block(child, p_options, p_theme, p_mermaid);
 					html += "</li>";
@@ -441,7 +493,14 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 			}
 			else {
 				for (int i = 0; i < p_block.items.size(); ++i) {
-					html += task_list ? "<li class=\"dockit-task-item\">" : "<li>";
+					const String source = source_item_html(p_block.line - 1 + i, p_block.line + i);
+					html += task_list ? "<li class=\"dockit-task-item\"" : "<li";
+					if (!source.is_empty()) html += " style=\"list-style:none;\"";
+					html += ">";
+					if (!source.is_empty()) {
+						html += source + String("</li>");
+						continue;
+					}
 					if (task_list) html += task_marker_html(i < int(p_block.task_checked.size()) && p_block.task_checked[i], p_theme, textures);
 					html += inline_html(p_block.items[i]) + "</li>";
 				}
@@ -554,7 +613,8 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 				? from >= block.source_start && (from < block.source_end || (i + 1 == p_blocks.size() && from == block.source_end))
 				: from < block.source_end && to > block.source_start;
 			block.source_expanded = selection_touches_block && p_blocks[i].type != MARKDOWN_BLOCK_PARAGRAPH &&
-				p_blocks[i].type != MARKDOWN_BLOCK_HEADING;
+				p_blocks[i].type != MARKDOWN_BLOCK_HEADING && p_blocks[i].type != MARKDOWN_BLOCK_ORDERED_LIST &&
+				p_blocks[i].type != MARKDOWN_BLOCK_UNORDERED_LIST && p_blocks[i].type != MARKDOWN_BLOCK_TASK_LIST;
 			if (selection_touches_block && !block.source_expanded) {
 				const uint64_t relative_from = static_cast<uint64_t>(from - block.source_start);
 				const uint64_t relative_to = static_cast<uint64_t>(to - block.source_start);
