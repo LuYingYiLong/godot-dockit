@@ -86,6 +86,8 @@ struct MarkdownInlineSpan {
 	std::vector<int64_t> source_offsets;
 	std::vector<MarkdownInlineSourceMarker> source_open_markers;
 	std::vector<MarkdownInlineSourceMarker> source_close_markers;
+	int64_t source_token_start = -1;
+	int64_t source_token_end = -1;
 	bool soft_break = false;
 	bool hard_break = false;
 	String link_uri;

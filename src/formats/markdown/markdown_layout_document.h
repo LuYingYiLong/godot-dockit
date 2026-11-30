@@ -5,6 +5,7 @@
 #include "formats/html/css/css_style_sheet.h"
 #include <godot_cpp/classes/control.hpp>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -21,6 +22,13 @@ struct MarkdownNodeSource {
 struct MarkdownGeneratedChunk {
 	godot::String html;
 	std::vector<int64_t> offsets;
+};
+
+struct MarkdownSourceInlineImage {
+	godot::String uri;
+	int64_t source_start = -1;
+	int64_t source_end = -1;
+	godot::Rect2 bounds;
 };
 
 struct MarkdownSourceBlock {
@@ -40,6 +48,7 @@ struct MarkdownSourceBlock {
 	std::vector<godot::Ref<HTMLNode>> nodes;
 	std::vector<MarkdownFootnoteDefinition> footnotes;
 	std::vector<godot::String> footnote_references;
+	std::vector<MarkdownSourceInlineImage> inline_images;
 };
 
 struct MarkdownSourceLineMap {
@@ -92,6 +101,7 @@ class MarkdownLayoutDocument {
 	int64_t mapping_cursor = 0;
 	const std::vector<int64_t>* mapping_line_starts = nullptr;
 	std::vector<MarkdownGeneratedChunk> generated_chunks;
+	std::vector<MarkdownSourceInlineImage> generated_inline_images;
 	std::unordered_map<const HTMLNode*, bool> source_open_attributes;
 	std::vector<int64_t> resolve_sources(const godot::String& p_text);
 	godot::String mapped_code(const godot::String& p_text);
@@ -108,6 +118,8 @@ public:
 	void begin_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = true; } // 在鼠标选区拖动期间固定已显示的语法标记
 	void end_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = false; } // 结束鼠标选区拖动时重新计算语法标记
 	int64_t source_at_point(const godot::Vector2& p_point) const; // 从文本或对象命中源码端点
+	bool inline_image_caret_between(float p_current_y, float p_target_y, float p_target_x,
+		int p_direction, bool p_has_target, int64_t& r_source) const; // 查找上下导航路径中的行内图片源码端点
 	godot::Error update(const std::vector<MarkdownBlock>& p_blocks, const godot::String& p_source,
 		const std::vector<int64_t>& p_line_starts,
 		const MarkdownParseOptions& p_options,

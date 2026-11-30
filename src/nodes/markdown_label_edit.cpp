@@ -346,9 +346,20 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			*edit_preferred_x, direction, edit_caret_visual_line,
 			[&](int64_t p_rendered) { return layout_document.has_source_caret_at_rendered(p_rendered); }) : dockit::HTMLVisualCaret();
 		if (moved.valid) {
-			next = layout_document.source_caret_at_rendered(moved.offset, direction > 0);
-			edit_caret_trailing_affinity = moved.trailing_affinity;
-			edit_caret_visual_line = moved.visual_line;
+			int64_t image_source = -1;
+			const bool has_text_target = moved.visual_line != edit_caret_visual_line;
+			const bool moved_to_image = layout_document.inline_image_caret_between(caret.get_center().y,
+				moved.rect.get_center().y, *edit_preferred_x, direction, has_text_target, image_source);
+			if (moved_to_image) {
+				next = image_source;
+				edit_caret_trailing_affinity = false;
+				edit_caret_visual_line = -1;
+			}
+			else {
+				next = layout_document.source_caret_at_rendered(moved.offset, direction > 0);
+				edit_caret_trailing_affinity = moved.trailing_affinity;
+				edit_caret_visual_line = moved.visual_line;
+			}
 		} else {
 			next = layout_document.source_at_point(Vector2(*edit_preferred_x,
 				code == KEY_UP ? caret.position.y - 1 : caret.get_end().y + 1));

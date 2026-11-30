@@ -207,6 +207,16 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 		if (p_offset >= 0 && p_offset < int64_t(origins.size())) return origins[p_offset];
 		return mapping_cursor;
 	};
+	const auto append_source_text = [&](String& r_text, std::vector<int64_t>& r_offsets, int64_t p_start, int64_t p_end) {
+		r_text = String();
+		r_offsets.clear();
+		for (int64_t i = p_start; i < p_end; ++i) {
+			const String encoded = escape(p_text.substr(i, 1));
+			r_text += encoded;
+			const int64_t source = local_source_offset(i);
+			r_offsets.insert(r_offsets.end(), encoded.length(), source);
+		}
+	};
 	const auto marker_is_active = [&](const MarkdownInlineSourceMarker& p_marker) {
 		if (!edit_selection || p_marker.text.is_empty()) return false;
 		const int64_t marker_start = local_source_offset(p_marker.source_start);
@@ -238,6 +248,20 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 	for (const auto& span : parsed.spans) {
 		const int64_t point = span.source_offsets.empty() || origins.empty() ? mapping_cursor
 			: origins[CLAMP<int64_t>(span.source_offsets.front(), 0, origins.size() - 1)];
+		bool reveal_image_source = false;
+		if (!span.image_uri.is_empty() && span.source_token_start >= 0 && span.source_token_end > span.source_token_start &&
+			span.source_token_end <= p_text.length()) {
+			const int64_t token_source_a = local_source_offset(span.source_token_start);
+			const int64_t token_source_b = local_source_offset(span.source_token_end - 1);
+			const int64_t token_start = std::min(token_source_a, token_source_b);
+			const int64_t token_end = std::max(token_source_a, token_source_b) + 1;
+			generated_inline_images.push_back({ span.image_uri, token_start, token_end, {} });
+			if (edit_selection) {
+				reveal_image_source = selection_from == selection_to
+					? selection_from >= token_start && selection_from <= token_end
+					: selection_from < token_end && selection_to > token_start;
+			}
+		}
 		output += span.html_open;
 		chunk.offsets.insert(chunk.offsets.end(), span.html_open.length(), point);
 		if (span.html_open.to_lower().contains("<a ")) inside_html_link = true;
@@ -262,10 +286,15 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 			if (textures.has(key)) text = "<img class=\"dockit-formula\" src=\"" + key + "\" alt=\"" + escape(span.text) + "\">";
 		}
 		else if (!span.image_uri.is_empty()) {
-			text = "<img src=\"" + escape(span.image_uri) + "\" alt=\"" + escape(span.text) + "\" title=\"" + escape(span.image_title) + "\"";
-			if (span.image_size.x > 0) text += " width=\"" + String::num_int64(span.image_size.x) + "\"";
-			if (span.image_size.y > 0) text += " height=\"" + String::num_int64(span.image_size.y) + "\"";
-			text += ">";
+			if (reveal_image_source) {
+				append_source_text(text, text_sources, span.source_token_start, span.source_token_end);
+			}
+			else {
+				text = "<img src=\"" + escape(span.image_uri) + "\" alt=\"" + escape(span.text) + "\" title=\"" + escape(span.image_title) + "\"";
+				if (span.image_size.x > 0) text += " width=\"" + String::num_int64(span.image_size.x) + "\"";
+				if (span.image_size.y > 0) text += " height=\"" + String::num_int64(span.image_size.y) + "\"";
+				text += ">";
+			}
 		}
 		else if (span.footnote_ref) {
 			if (!footnotes.has(span.footnote_id)) footnotes[span.footnote_id] = footnotes.size() + 1;
@@ -279,14 +308,14 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 		if (text_sources.size() != size_t(text.length())) text_sources.assign(text.length(), point);
 		String source_markers;
 		std::vector<int64_t> source_marker_offsets;
-		for (const auto& marker : span.source_open_markers) append_source_marker(source_markers, source_marker_offsets, marker);
+		if (!reveal_image_source) for (const auto& marker : span.source_open_markers) append_source_marker(source_markers, source_marker_offsets, marker);
 		if (!source_markers.is_empty()) {
 			text = source_markers + text;
 			text_sources.insert(text_sources.begin(), source_marker_offsets.begin(), source_marker_offsets.end());
 		}
 		source_markers = String();
 		source_marker_offsets.clear();
-		for (const auto& marker : span.source_close_markers) append_source_marker(source_markers, source_marker_offsets, marker);
+		if (!reveal_image_source) for (const auto& marker : span.source_close_markers) append_source_marker(source_markers, source_marker_offsets, marker);
 		if (!source_markers.is_empty()) {
 			text += source_markers;
 			text_sources.insert(text_sources.end(), source_marker_offsets.begin(), source_marker_offsets.end());
@@ -302,7 +331,7 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 		if (span.strikethrough) wrap("<del>", "</del>");
 		if (span.highlight) wrap("<mark>", "</mark>");
 		// 原始 HTML 的 style 属性由同一 DOM 计算，不能把局部颜色再次写成覆盖继承的行内声明
-		if (!span.link_uri.is_empty() && !inside_html_link)
+		if (!span.link_uri.is_empty() && !inside_html_link && !reveal_image_source)
 			wrap("<a href=\"" + escape(span.link_uri) + "\">", "</a>");
 		output += text + span.html_close;
 		chunk.offsets.insert(chunk.offsets.end(), text_sources.begin(), text_sources.end());
@@ -685,13 +714,20 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		if (reusable) {
 			block.html = source_blocks[i].html;
 			block.html_sources = source_blocks[i].html_sources;
+			block.inline_images = source_blocks[i].inline_images;
 			const int64_t delta = block.source_start - source_blocks[i].source_start;
 			for (auto& offset : block.html_sources) if (offset >= 0) offset += delta;
+			for (auto& image : block.inline_images) {
+				if (image.source_start >= 0) image.source_start += delta;
+				if (image.source_end >= 0) image.source_end += delta;
+				image.bounds = {};
+			}
 		}
 		else {
 			mapping_source = p_source;
 			mapping_cursor = block.source_start;
 			generated_chunks.clear();
+			generated_inline_images.clear();
 			if (block.source_expanded) {
 				const String tag = p_blocks[i].type == MARKDOWN_BLOCK_HEADING ? "h" + String::num_int64(p_blocks[i].level) : "div";
 				const String original = p_source.substr(block.source_start, block.source_end - block.source_start);
@@ -709,6 +745,7 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 				block.html = "<" + tag + " class=\"dockit-source-edit\" style=\"white-space:pre-wrap;overflow-wrap:anywhere;min-height:1em;user-select:text;\">" + escaped + "</" + tag + ">";
 			}
 			else block.html = render_block(p_blocks[i], p_options, p_theme, p_mermaid);
+			block.inline_images = std::move(generated_inline_images);
 			block.html_sources.assign(block.html.length(), block.source_start);
 			if (p_blocks[i].type == MARKDOWN_BLOCK_HTML && p_options.parse_html && !block.source_expanded) {
 				const auto origins = resolve_sources(p_blocks[i].text);
@@ -923,6 +960,21 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 		MarkdownSourceBlock& block = source_blocks[i];
 		const Rect2 previous_bounds = block.bounds;
 		block.bounds = source_bounds(block);
+		if (block.element.is_valid() && !block.inline_images.empty()) {
+			const TypedArray<HTMLElement> elements = block.element->query_selector_all("img");
+			std::vector<bool> matched(elements.size(), false);
+			for (MarkdownSourceInlineImage& image : block.inline_images) {
+				image.bounds = {};
+				for (int64_t element_index = 0; element_index < elements.size(); ++element_index) {
+					if (matched[element_index]) continue;
+					const Ref<HTMLElement> element = elements[element_index];
+					if (element.is_null() || element->get_attribute("src") != image.uri) continue;
+					image.bounds = element->get_bounding_rect();
+					matched[element_index] = true;
+					break;
+				}
+			}
+		}
 		if (i < p_prefix_block_count && previous_bounds != block.bounds) p_prefix_block_count = i;
 	}
 	if (p_prefix_block_count > 0 && p_prefix_block_count < static_cast<int32_t>(source_blocks.size())) {
@@ -1146,12 +1198,47 @@ double MarkdownLayoutDocument::y_to_source_line(double p_y, int32_t p_line_count
 
 int64_t MarkdownLayoutDocument::source_at_point(const Vector2& p_point) const {
 	if (layout.is_null()) return 0;
+	for (auto block = source_blocks.rbegin(); block != source_blocks.rend(); ++block) {
+		for (auto image = block->inline_images.rbegin(); image != block->inline_images.rend(); ++image) {
+			if (image->source_start < 0 || image->source_end <= image->source_start || !image->bounds.has_point(p_point)) continue;
+			const float left_distance = std::abs(p_point.x - image->bounds.position.x);
+			const float right_distance = std::abs(p_point.x - image->bounds.get_end().x);
+			return left_distance <= right_distance ? image->source_start : image->source_end;
+		}
+	}
 	if (!layout->hit_test_selectable_text(p_point)) {
 		for (const auto& block : source_blocks) {
 			if (!block.source_expanded && block.type == MARKDOWN_BLOCK_IMAGE && block.bounds.has_point(p_point)) return block.source_start;
 		}
 	}
 	return source_caret_at_rendered(layout->hit_test_text(p_point), true);
+}
+
+bool MarkdownLayoutDocument::inline_image_caret_between(float p_current_y, float p_target_y, float p_target_x,
+	int p_direction, bool p_has_target, int64_t& r_source) const {
+	if (p_direction == 0 || !std::isfinite(p_current_y) || !std::isfinite(p_target_x)) return false;
+	const int direction = p_direction < 0 ? -1 : 1;
+	const MarkdownSourceInlineImage* closest = nullptr;
+	float closest_distance = std::numeric_limits<float>::infinity();
+	for (const MarkdownSourceBlock& block : source_blocks) {
+		for (const MarkdownSourceInlineImage& image : block.inline_images) {
+			if (image.source_start < 0 || image.source_end <= image.source_start || !image.bounds.has_area()) continue;
+			const float center_y = image.bounds.get_center().y;
+			const float delta_y = (center_y - p_current_y) * direction;
+			if (delta_y <= 1.0f) continue;
+			if (p_has_target && (p_target_y - p_current_y) * direction > 1.0f &&
+				delta_y >= (p_target_y - p_current_y) * direction) continue;
+			if (delta_y < closest_distance) {
+				closest = &image;
+				closest_distance = delta_y;
+			}
+		}
+	}
+	if (closest == nullptr) return false;
+	const float left_distance = std::abs(p_target_x - closest->bounds.position.x);
+	const float right_distance = std::abs(p_target_x - closest->bounds.get_end().x);
+	r_source = left_distance <= right_distance ? closest->source_start : closest->source_end;
+	return true;
 }
 
 int64_t MarkdownLayoutDocument::source_offset_at(int64_t p_rendered) const {

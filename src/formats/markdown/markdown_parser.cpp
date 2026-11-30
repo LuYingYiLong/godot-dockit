@@ -723,6 +723,8 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 		const int64_t shift = character_offset(p_byte);
 		for (auto& span : r_inner.spans) {
 			for (auto& offset : span.source_offsets) offset += shift;
+			if (span.source_token_start >= 0) span.source_token_start += shift;
+			if (span.source_token_end >= 0) span.source_token_end += shift;
 			for (auto& marker : span.source_open_markers) {
 				marker.source_start += shift;
 				marker.content_start += shift;
@@ -759,6 +761,17 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 		if (r_inner.spans.empty()) return;
 		const int64_t content_start = character_offset(p_content_start);
 		const int64_t content_end = character_offset(p_content_end);
+		if (r_inner.spans.size() == 1 && !r_inner.spans.front().image_uri.is_empty()) {
+			MarkdownInlineSpan& image = r_inner.spans.front();
+			if (p_open_end > p_open_start) {
+				const int64_t open_start = character_offset(p_open_start);
+				image.source_token_start = image.source_token_start < 0 ? open_start : std::min(image.source_token_start, open_start);
+			}
+			if (p_close_end > p_close_start) {
+				const int64_t close_end = character_offset(p_close_end);
+				image.source_token_end = std::max(image.source_token_end, close_end);
+			}
+		}
 		if (p_open_end > p_open_start) {
 			MarkdownInlineSourceMarker marker;
 			marker.text = String::utf8(raw.data() + p_open_start, static_cast<int64_t>(p_open_end - p_open_start));
@@ -1114,6 +1127,8 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 					else {
 						span.image_uri = full_url;
 					}
+					span.source_token_start = character_offset(pos);
+					span.source_token_end = character_offset(url_end + 1);
 					String alt_text = String::utf8(raw.data() + pos + 2, static_cast<int64_t>(bracket_end - pos - 2));
 					const String display_text = alt_text.is_empty() ? String::chr(0xfffc) : alt_text;
 					span.text = display_text;

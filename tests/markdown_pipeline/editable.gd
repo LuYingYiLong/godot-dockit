@@ -173,6 +173,25 @@ func _run() -> void:
 	label.select_source(link_source + 2, link_source + 2)
 	var link_html: String = label.get_rendered_html()
 	_check(link_html.contains("[link](https://example.com)") and not link_html.contains("~~strike~~"), "Link selection did not reveal only its own source markers")
+	var linked_image_markup: String = "[![MarkdownLabel icon](uid://babn27hd7j422)](https://markdown.com.cn)"
+	label.text = "Before " + linked_image_markup + " after"
+	label.select_source(0, 0)
+	var normal_image_html: String = label.get_rendered_html()
+	_check(normal_image_html.contains("<img") and not normal_image_html.contains(linked_image_markup), "Inline image did not render normally when its source was inactive")
+	var image_uri_source: int = label.text.find("uid://babn27hd7j422")
+	label.select_source(image_uri_source + 2, image_uri_source + 2)
+	var image_source_html: String = label.get_rendered_html()
+	_check(image_source_html.contains(linked_image_markup) and not image_source_html.contains("<img"), "Revealing a linked image source left its image rendered or dropped part of its Markdown token")
+	_check(label.get_html_layout().get_plain_text().contains(linked_image_markup), "Revealed image source was not mapped as navigable text")
+	label.text = "Before\n\n" + linked_image_markup + "\n\nAfter"
+	await process_frame
+	await process_frame
+	var image_start: int = label.text.find(linked_image_markup)
+	label.select_source(label.text.find("Before") + 2, label.text.find("Before") + 2)
+	_canvas(label).grab_focus()
+	_key(KEY_DOWN)
+	var image_navigation_caret: int = label.get_source_selection().y
+	_check(image_navigation_caret >= image_start and image_navigation_caret <= image_start + linked_image_markup.length(), "Down navigation skipped the inline image source token")
 	label.text = "| Same | Same |\n|--|--|\n| Same | Same |"
 	var last: int = label.text.rfind("Same")
 	label.select_source(last, last + 4)
