@@ -354,6 +354,7 @@
     <ClCompile Include="src\nodes\latex_label.cpp" />
     <ClCompile Include="src\nodes\latex_label_3d.cpp" />
     <ClCompile Include="src\nodes\markdown_label.cpp" />
+    <ClCompile Include="src\nodes\markdown_label_canvas.cpp" />
     <ClCompile Include="src\nodes\mermaid_label.cpp" />
     <ClCompile Include="src\nodes\restructuredtext_label.cpp" />
     <ClCompile Include="src\register_types.cpp" />
@@ -675,6 +676,7 @@
     <ClInclude Include="src\nodes\latex_label.h" />
     <ClInclude Include="src\nodes\latex_label_3d.h" />
     <ClInclude Include="src\nodes\markdown_label.h" />
+    <ClInclude Include="src\nodes\markdown_label_canvas.h" />
     <ClInclude Include="src\nodes\mermaid_label.h" />
     <ClInclude Include="src\nodes\restructuredtext_label.h" />
     <ClInclude Include="src\register_types.h" />

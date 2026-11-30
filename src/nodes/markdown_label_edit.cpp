@@ -1,4 +1,5 @@
 #include "markdown_label.h"
+#include "markdown_label_canvas.h"
 #include "formats/word_boundaries.h"
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/engine.hpp>

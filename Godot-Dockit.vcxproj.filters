@@ -1011,6 +1011,9 @@
     <ClCompile Include="src\nodes\markdown_label.cpp">
       <Filter>Source Files\nodes</Filter>
     </ClCompile>
+    <ClCompile Include="src\nodes\markdown_label_canvas.cpp">
+      <Filter>Source Files\nodes</Filter>
+    </ClCompile>
     <ClCompile Include="src\nodes\mermaid_label.cpp">
       <Filter>Source Files\nodes</Filter>
     </ClCompile>
@@ -1989,6 +1992,9 @@
       <Filter>Header Files\nodes</Filter>
     </ClInclude>
     <ClInclude Include="src\nodes\markdown_label.h">
+      <Filter>Header Files\nodes</Filter>
+    </ClInclude>
+    <ClInclude Include="src\nodes\markdown_label_canvas.h">
       <Filter>Header Files\nodes</Filter>
     </ClInclude>
     <ClInclude Include="src\nodes\mermaid_label.h">

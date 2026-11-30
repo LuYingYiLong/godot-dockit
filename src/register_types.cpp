@@ -63,6 +63,7 @@
 #include "nodes/latex_label.h"
 #include "nodes/latex_label_3d.h"
 #include "nodes/markdown_label.h"
+#include "nodes/markdown_label_canvas.h"
 #include "nodes/mermaid_label.h"
 #include "formats/mermaid/mermaid_render.h"
 #include "formats/latex/tex_render.h"
