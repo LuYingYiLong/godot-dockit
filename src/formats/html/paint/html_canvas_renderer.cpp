@@ -650,47 +650,37 @@ void fragment() {
 	void HTMLCanvasRenderer::submit(CanvasItem& p_canvas, const Vector2& p_position, const Rect2& p_clip,
 		const std::vector<HTMLPaintRun>& p_runs, const std::vector<HTMLPaintGroup>& p_groups, const std::vector<HTMLPaintRun>& p_diagnostics,
 		const HTMLHighlight& p_selection, const HTMLHighlight& p_search, const Vector2& p_viewport_origin, bool p_selection_only,
-		const HTMLTextRenderEffects& p_text_effects, const HTMLTextReplacement* p_replacement) {
+		const HTMLTextRenderEffects& p_text_effects, const std::vector<HTMLTextReplacement>* p_replacements) {
 		std::vector<HTMLPaintRun> replacement_runs;
 		const std::vector<HTMLPaintRun>* render_runs = &p_runs;
-		if (p_replacement && p_replacement->from >= 0 && p_replacement->to > p_replacement->from &&
-			p_replacement->text.layout.is_valid() && p_replacement->text.length > 0) {
-			bool found_text = false;
-			for (const HTMLPaintRun& run : *render_runs) {
-				for (const HTMLPaintCommand& command : run.commands) {
-					const auto* text = std::get_if<HTMLText>(&command);
-					if (!text || !text->selectable || text->offset < 0 || text->length <= 0) continue;
-					const int64_t text_to = text->offset + text->length;
-					if (text->offset >= p_replacement->to || text_to <= p_replacement->from) continue;
-					found_text = true;
-				}
-			}
-			if (found_text) {
-				replacement_runs = p_runs;
-				bool replacement_inserted = false;
+		if (p_replacements && !p_replacements->empty()) {
+			replacement_runs = p_runs;
+			render_runs = &replacement_runs;
+			for (const HTMLTextReplacement& entry : *p_replacements) {
+				if (entry.from < 0 || entry.to <= entry.from || !entry.text.layout.is_valid() || entry.text.length <= 0) continue;
+				bool inserted = false;
 				for (HTMLPaintRun& run : replacement_runs) {
 					std::vector<HTMLPaintCommand> commands;
 					commands.reserve(run.commands.size() + 1);
 					for (const HTMLPaintCommand& command : run.commands) {
 						const auto* text = std::get_if<HTMLText>(&command);
-						if (!text || !text->selectable || text->offset < 0 || text->length <= 0 ||
-							text->offset >= p_replacement->to || text->offset + text->length <= p_replacement->from) {
+						if (!text || text->source_replacement || !text->selectable || text->offset < 0 || text->length <= 0 ||
+							text->offset >= entry.to || text->offset + text->length <= entry.from) {
 							commands.push_back(command);
 							continue;
 						}
-						if (!replacement_inserted) {
-							HTMLText replacement = p_replacement->text;
+						if (!inserted) {
+							HTMLText replacement = entry.text;
 							replacement.position = text->position + Vector2(0.0f,
 								text->layout.line_ascent() - replacement.layout.line_ascent());
-							replacement.offset = p_replacement->from;
+							replacement.offset = entry.from;
 							replacement.source_replacement = true;
 							commands.emplace_back(std::move(replacement));
-							replacement_inserted = true;
+							inserted = true;
 						}
 					}
 					run.commands = std::move(commands);
 				}
-				if (replacement_inserted) render_runs = &replacement_runs;
 			}
 		}
 		const uint64_t instance_id = p_canvas.get_instance_id();

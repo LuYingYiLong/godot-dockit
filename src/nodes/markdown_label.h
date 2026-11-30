@@ -143,16 +143,22 @@ private:
 		int64_t source_line_start = 0;
 		int64_t rendered_from = 0;
 		int64_t rendered_to = 0;
+		int64_t source_prefix_start = 0;
 		int64_t source_prefix_end = 0;
-		int64_t source_content_from = 0;
-		int64_t source_content_to = 0;
+		int64_t source_trigger_from = 0;
+		int64_t source_trigger_to = 0;
 		int32_t heading_level = 1;
 		Ref<TextLine> text_line;
 		Vector2 position;
 		int64_t source_selection_anchor = 0;
 		int64_t source_selection_caret = 0;
+		float pointer_x_offset = 0.0f;
+		float pointer_alignment_x = 0.0f;
+		bool pointer_aligned = false;
 	};
-	std::optional<SourceRevealSelection> source_reveal_selection;
+	std::vector<SourceRevealSelection> source_reveal_selections;
+	float selection_pointer_x_offset = 0.0f;
+	Rect2 selection_pointer_remap_rect;
 	MarkdownLabel* label = nullptr;
 	String raw_text;
 	String plain_text;
@@ -218,8 +224,8 @@ private:
 	double pending_layout_elapsed_msec = 0.0;
 
 	void mark_layout_dirty();
-	void refresh_source_reveal_selection();
-	void update_source_reveal_visibility();
+	void refresh_source_reveal_selection(int64_t p_preserve_source_line = -1);
+	void update_source_reveal_visibility(int64_t p_active_source_line = -1);
 	String get_selected_copy_text();
 	void reset_source_line_starts();
 	void append_source_line_starts(int64_t p_previous_length);
@@ -242,7 +248,10 @@ private:
 	void on_margin_gui_input(const Ref<InputEvent>& p_event);
 	void update_pointer(const Vector2& p_position);
 	bool source_reveal_contains_point(const Vector2& p_position) const;
-	int64_t source_reveal_hit_test(const Vector2& p_position) const;
+	SourceRevealSelection* source_reveal_at_point(const Vector2& p_position);
+	const SourceRevealSelection* source_reveal_at_point(const Vector2& p_position) const;
+	int64_t source_reveal_hit_test(const SourceRevealSelection& p_reveal, const Vector2& p_position) const;
+	void align_source_reveal_pointer(SourceRevealSelection& p_reveal, const Vector2& p_position);
 	void queue_pointer_update();
 	void refresh_pointer();
 	static void refresh_after_html_edit(uint64_t p_canvas);

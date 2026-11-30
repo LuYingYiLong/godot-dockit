@@ -480,7 +480,7 @@ public:
 		const godot::StyleBox* p_search_style,
 		const godot::Vector2& p_viewport_origin,
 		const dockit::HTMLTextRenderEffects& p_text_effects,
-		const dockit::HTMLTextReplacement* p_replacement = nullptr
+		const std::vector<dockit::HTMLTextReplacement>* p_replacements = nullptr
 	); // 在指定画布上使用主题文字效果绘制 HTML
 	void draw_selection_drag_image(godot::CanvasItem* p_canvas, const godot::Vector2i& p_selection,
 		const godot::Vector2& p_position, const godot::Rect2& p_clip);							// 绘制文本选区的拖拽预览图像

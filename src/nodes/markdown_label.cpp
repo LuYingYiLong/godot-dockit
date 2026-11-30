@@ -1253,7 +1253,7 @@ void MarkdownLabelCanvas::set_markdown_text(const String& p_text) {
 	reset_source_line_starts();
 	selection_anchor = 0;
 	selection_caret = 0;
-	source_reveal_selection.reset();
+	source_reveal_selections.clear();
 	search_match_start = -1;
 	search_match_end = -1;
 	dragging_selection = false;
@@ -1352,7 +1352,7 @@ void MarkdownLabelCanvas::parse_current_text_incremental() {
 
 void MarkdownLabelCanvas::append_text_incremental(const String& p_delta) {
 	const int64_t previous_length = raw_text.length();
-	source_reveal_selection.reset();
+	source_reveal_selections.clear();
 	raw_text += p_delta;
 	append_source_line_starts(previous_length);
 
@@ -1396,7 +1396,7 @@ void MarkdownLabelCanvas::clear_document() {
 	rendered_block_count = 0;
 	selection_anchor = 0;
 	selection_caret = 0;
-	source_reveal_selection.reset();
+	source_reveal_selections.clear();
 	search_match_start = -1;
 	search_match_end = -1;
 	dragging_selection = false;
@@ -1624,7 +1624,9 @@ void MarkdownLabelCanvas::update_html_scrollbar_hover(const Ref<HTMLLayout>& p_l
 }
 
 void MarkdownLabelCanvas::mark_layout_dirty() {
-	source_reveal_selection.reset();
+	source_reveal_selections.clear();
+	selection_pointer_x_offset = 0.0f;
+	selection_pointer_remap_rect = {};
 	update_html_scrollbar_hover({});
 	if (html_scrollbar_drag) html_scrollbar_drag->layout->set_scrollbar_pressed(std::nullopt);
 	html_scrollbar_drag.reset();
@@ -1633,30 +1635,32 @@ void MarkdownLabelCanvas::mark_layout_dirty() {
 	queue_redraw();
 }
 
-void MarkdownLabelCanvas::refresh_source_reveal_selection() {
-	source_reveal_selection.reset();
-	if (label == nullptr || !label->is_source_markup_selection_enabled() || !has_selection()) return;
+void MarkdownLabelCanvas::refresh_source_reveal_selection(int64_t p_preserve_source_line) {
+	const std::vector<SourceRevealSelection> previous_reveals = source_reveal_selections;
+	source_reveal_selections.clear();
+	const bool has_document_selection = selection_anchor != selection_caret;
+	const bool has_preserved_source_selection = std::any_of(previous_reveals.begin(), previous_reveals.end(),
+		[](const SourceRevealSelection& p_reveal) {
+			const int64_t from = std::min(p_reveal.source_selection_anchor, p_reveal.source_selection_caret);
+			const int64_t to = std::max(p_reveal.source_selection_anchor, p_reveal.source_selection_caret);
+			return from < p_reveal.source_prefix_end && to > p_reveal.source_prefix_start;
+		});
+	if (label == nullptr || !label->is_source_markup_selection_enabled() ||
+		(!has_document_selection && !has_preserved_source_selection)) {
+		return;
+	}
 	const int64_t selection_from = std::min(selection_anchor, selection_caret);
 	const int64_t selection_to = std::max(selection_anchor, selection_caret);
-	if (selection_from < 0 || selection_to > plain_text.length() || selection_from >= selection_to) return;
-
-	const int64_t source_from = layout_document.source_offset_at(selection_from);
-	const int64_t source_to = layout_document.source_offset_at(selection_to - 1);
-	if (source_from < 0 || source_to < source_from) return;
-	const auto source_line_for = [&](int64_t p_offset) -> int32_t {
-		const auto found = std::upper_bound(source_line_starts.begin(), source_line_starts.end(), p_offset);
-		if (found == source_line_starts.begin()) return -1;
-		return static_cast<int32_t>(std::distance(source_line_starts.begin(), found) - 1);
-	};
-	const int32_t first_line = source_line_for(source_from);
-	const int32_t last_line = source_line_for(source_to);
-	if (first_line < 0 || first_line != last_line || first_line >= static_cast<int32_t>(source_line_starts.size())) return;
-
+	if (has_document_selection && (selection_from < 0 || selection_to > plain_text.length())) return;
 	for (const MarkdownBlock& block : cached_blocks) {
-		if (block.type != MARKDOWN_BLOCK_HEADING || block.line != first_line + 1 || block.level < 1 || block.level > 6) continue;
-		const int64_t source_line_start = source_line_starts[first_line];
-		int64_t source_line_end = first_line + 1 < static_cast<int32_t>(source_line_starts.size())
-			? source_line_starts[first_line + 1]
+		const int32_t source_line_index = block.line - 1;
+		if (block.type != MARKDOWN_BLOCK_HEADING || source_line_index < 0 ||
+			source_line_index >= static_cast<int32_t>(source_line_starts.size()) || block.level < 1 || block.level > 6) {
+			continue;
+		}
+		const int64_t source_line_start = source_line_starts[source_line_index];
+		int64_t source_line_end = source_line_index + 1 < static_cast<int32_t>(source_line_starts.size())
+			? source_line_starts[source_line_index + 1]
 			: raw_text.length();
 		while (source_line_end > source_line_start && (raw_text[source_line_end - 1] == '\n' || raw_text[source_line_end - 1] == '\r')) {
 			--source_line_end;
@@ -1671,15 +1675,56 @@ void MarkdownLabelCanvas::refresh_source_reveal_selection() {
 			(marker_end < source_line.length() && source_line[marker_end] != ' ' && source_line[marker_end] != '\t')) {
 			continue;
 		}
-		int32_t prefix_end = marker_end;
-		while (prefix_end < source_line.length() && (source_line[prefix_end] == ' ' || source_line[prefix_end] == '\t')) ++prefix_end;
+		int32_t content_start = marker_end;
+		while (content_start < source_line.length() && (source_line[content_start] == ' ' || source_line[content_start] == '\t')) ++content_start;
 
 		int64_t rendered_from = 0;
 		int64_t rendered_to = 0;
 		if (!layout_document.rendered_range_for_source_range(source_line_start, source_line_end, rendered_from, rendered_to) ||
-			selection_from != rendered_from || selection_to <= rendered_from || selection_to > rendered_to) {
+			rendered_from >= rendered_to) {
 			continue;
 		}
+		const int64_t selected_heading_from = std::max(selection_from, rendered_from);
+		const int64_t selected_heading_to = std::min(selection_to, rendered_to);
+		const bool heading_intersects_selection = has_document_selection && selected_heading_from < selected_heading_to;
+		int64_t local_selection_from = 0;
+		int64_t local_selection_to = 0;
+		if (heading_intersects_selection) {
+			const int64_t mapped_source_from = layout_document.source_offset_at(selected_heading_from);
+			const int64_t mapped_source_to = layout_document.source_offset_at(selected_heading_to - 1) + 1;
+			if (mapped_source_from < source_line_start || mapped_source_to < mapped_source_from) continue;
+			local_selection_from = std::clamp<int64_t>(mapped_source_from - source_line_start, 0, source_line.length());
+			local_selection_to = std::clamp<int64_t>(mapped_source_to - source_line_start,
+				local_selection_from, source_line.length());
+		}
+		// 从前面的块跨入标题时，源码前缀属于连续选区
+		if (heading_intersects_selection && selection_from < rendered_from) local_selection_from = 0;
+		const int64_t trigger_from = std::clamp<int64_t>(
+			layout_document.source_offset_at(rendered_from) - source_line_start, content_start, source_line.length());
+		int64_t trigger_to = std::min<int64_t>(trigger_from + 1, source_line.length());
+		const Ref<TextServer> text_server = TextServerManager::get_singleton()->get_primary_interface();
+		if (text_server.is_valid() && trigger_from < source_line.length()) {
+			const PackedInt32Array grapheme_breaks = text_server->string_get_character_breaks(source_line.substr(trigger_from));
+			if (grapheme_breaks.size() > 1) {
+				trigger_to = std::min<int64_t>(source_line.length(), trigger_from + grapheme_breaks[1]);
+			}
+		}
+		const int64_t selected_source_from = std::min(local_selection_from, local_selection_to);
+		const int64_t selected_source_to = std::max(local_selection_from, local_selection_to);
+		const bool trigger_selected = heading_intersects_selection &&
+			selected_source_from < trigger_to && selected_source_to > trigger_from;
+		const auto previous_reveal = std::find_if(previous_reveals.begin(), previous_reveals.end(),
+			[source_line_start](const SourceRevealSelection& p_reveal) {
+				return p_reveal.source_line_start == source_line_start;
+			});
+		const bool is_preserved_line = previous_reveal != previous_reveals.end();
+		const bool preserved_prefix_selected = is_preserved_line &&
+			(source_line_start == p_preserve_source_line ||
+				(selection_anchor >= rendered_from && selection_anchor <= rendered_to)) &&
+			std::min(previous_reveal->source_selection_anchor, previous_reveal->source_selection_caret) < marker_end &&
+			std::max(previous_reveal->source_selection_anchor, previous_reveal->source_selection_caret) > marker_start;
+		if (!trigger_selected && !preserved_prefix_selected) continue;
+
 		const int32_t heading_index = CLAMP(block.level - 1, 0, 5);
 		const Ref<Font> font = theme_cache.font.heading[heading_index].is_valid()
 			? theme_cache.font.heading[heading_index]
@@ -1688,14 +1733,6 @@ void MarkdownLabelCanvas::refresh_source_reveal_selection() {
 		Ref<TextLine> text_line;
 		text_line.instantiate();
 		if (!text_line->add_string(source_line, font, theme_cache.font_size.heading[heading_index])) continue;
-
-		const bool forward_selection = selection_anchor < selection_caret;
-		const int64_t source_selection_anchor = forward_selection
-			? layout_document.source_offset_at(selection_anchor)
-			: layout_document.source_offset_at(selection_anchor - 1) + 1;
-		const int64_t source_selection_caret = forward_selection
-			? layout_document.source_offset_at(selection_caret - 1) + 1
-			: layout_document.source_offset_at(selection_caret);
 		Vector2 replacement_position;
 		for (const MarkdownCanvasItem& item : items) {
 			if (item.html_layout.is_null() || rendered_from < item.global_start || rendered_to > item.global_end) continue;
@@ -1712,49 +1749,75 @@ void MarkdownLabelCanvas::refresh_source_reveal_selection() {
 		reveal.source_line_start = source_line_start;
 		reveal.rendered_from = rendered_from;
 		reveal.rendered_to = rendered_to;
-		reveal.source_prefix_end = prefix_end;
-		reveal.source_content_from = std::clamp<int64_t>(
-			layout_document.source_offset_at(rendered_from) - source_line_start, prefix_end, source_line.length());
-		reveal.source_content_to = std::clamp<int64_t>(
-			layout_document.source_offset_at(rendered_to - 1) + 1 - source_line_start, reveal.source_content_from, source_line.length());
+		reveal.source_prefix_start = marker_start;
+		reveal.source_prefix_end = marker_end;
+		reveal.source_trigger_from = trigger_from;
+		reveal.source_trigger_to = trigger_to;
 		reveal.heading_level = block.level;
 		reveal.text_line = text_line;
 		reveal.position = replacement_position;
-		reveal.source_selection_anchor = std::clamp<int64_t>(source_selection_anchor - source_line_start, 0, source_line.length());
-		reveal.source_selection_caret = std::clamp<int64_t>(source_selection_caret - source_line_start, 0, source_line.length());
-		source_reveal_selection = std::move(reveal);
-		return;
+		const bool forward_selection = selection_anchor < selection_caret;
+		reveal.source_selection_anchor = forward_selection ? local_selection_from : local_selection_to;
+		reveal.source_selection_caret = forward_selection ? local_selection_to : local_selection_from;
+		if (source_line_start == p_preserve_source_line && is_preserved_line) {
+			reveal.source_selection_anchor = previous_reveal->source_selection_anchor;
+			reveal.source_selection_caret = previous_reveal->source_selection_caret;
+			reveal.pointer_x_offset = previous_reveal->pointer_x_offset;
+			reveal.pointer_alignment_x = previous_reveal->pointer_alignment_x;
+			reveal.pointer_aligned = previous_reveal->pointer_aligned;
+		}
+		else if (preserved_prefix_selected) {
+			const int64_t previous_from = std::min(previous_reveal->source_selection_anchor, previous_reveal->source_selection_caret);
+			const int64_t previous_to = std::max(previous_reveal->source_selection_anchor, previous_reveal->source_selection_caret);
+			local_selection_from = std::min(local_selection_from, std::max<int64_t>(previous_from, marker_start));
+			local_selection_to = std::max(local_selection_to, std::min<int64_t>(previous_to, marker_end));
+			reveal.source_selection_anchor = forward_selection ? local_selection_from : local_selection_to;
+			reveal.source_selection_caret = forward_selection ? local_selection_to : local_selection_from;
+		}
+		source_reveal_selections.push_back(std::move(reveal));
 	}
+	std::sort(source_reveal_selections.begin(), source_reveal_selections.end(),
+		[](const SourceRevealSelection& p_left, const SourceRevealSelection& p_right) {
+			return p_left.rendered_from < p_right.rendered_from;
+		});
 }
 
-void MarkdownLabelCanvas::update_source_reveal_visibility() {
-	if (!source_reveal_selection) return;
-	const SourceRevealSelection& reveal = *source_reveal_selection;
-	const int64_t selection_from = std::min(reveal.source_selection_anchor, reveal.source_selection_caret);
-	const int64_t selection_to = std::max(reveal.source_selection_anchor, reveal.source_selection_caret);
-	const bool prefix_selected = selection_from < reveal.source_prefix_end && selection_to > 0;
-	const bool content_selected = selection_from < reveal.source_content_to && selection_to > reveal.source_content_from;
-	if (prefix_selected || content_selected) return;
-	const int64_t source_caret = reveal.source_line_start + reveal.source_selection_caret;
-	const int64_t rendered_caret = std::clamp<int64_t>(layout_document.rendered_offset_at(source_caret), 0, plain_text.length());
-	selection_anchor = rendered_caret;
-	selection_caret = rendered_caret;
-	source_reveal_selection.reset();
-	queue_redraw();
+void MarkdownLabelCanvas::update_source_reveal_visibility(int64_t p_active_source_line) {
+	if (source_reveal_selections.empty()) return;
+	bool changed = false;
+	for (auto reveal = source_reveal_selections.begin(); reveal != source_reveal_selections.end();) {
+		const int64_t selection_from = std::min(reveal->source_selection_anchor, reveal->source_selection_caret);
+		const int64_t selection_to = std::max(reveal->source_selection_anchor, reveal->source_selection_caret);
+		const bool prefix_selected = selection_from < reveal->source_prefix_end && selection_to > reveal->source_prefix_start;
+		const bool trigger_selected = selection_from < reveal->source_trigger_to && selection_to > reveal->source_trigger_from;
+		if (prefix_selected || trigger_selected) {
+			++reveal;
+			continue;
+		}
+		if (reveal->source_line_start == p_active_source_line) {
+			selection_pointer_remap_rect = Rect2(reveal->position, reveal->text_line->get_size()).grow(3.0f);
+			// 隐藏前缀后反向补偿坐标偏移，避免同一拖拽位置重新选中标题
+			selection_pointer_x_offset = -reveal->pointer_x_offset;
+		}
+		reveal = source_reveal_selections.erase(reveal);
+		changed = true;
+	}
+	if (changed) queue_redraw();
 }
 
 String MarkdownLabelCanvas::get_selected_copy_text() {
 	flush_pending_layout();
 	rebuild_layout();
-	if (!source_reveal_selection && has_selection()) refresh_source_reveal_selection();
+	if (source_reveal_selections.empty() && has_selection()) refresh_source_reveal_selection();
 	return get_selected_text();
 }
 
 bool MarkdownLabelCanvas::has_selection() const {
-	if (source_reveal_selection) {
-		return source_reveal_selection->source_selection_anchor != source_reveal_selection->source_selection_caret;
+	if (selection_anchor != selection_caret) return true;
+	for (const SourceRevealSelection& reveal : source_reveal_selections) {
+		if (reveal.source_selection_anchor != reveal.source_selection_caret) return true;
 	}
-	return selection_anchor != selection_caret;
+	return false;
 }
 
 bool MarkdownLabelCanvas::is_character_selected(int64_t p_character) const {
@@ -1769,11 +1832,10 @@ bool MarkdownLabelCanvas::is_position_inside_selection(const Vector2& p_position
 	}
 	flush_pending_layout();
 	rebuild_layout();
-	if (source_reveal_selection) {
-		if (!source_reveal_contains_point(p_position)) return false;
-		const int64_t hit = source_reveal_hit_test(p_position);
-		const int64_t from = std::min(source_reveal_selection->source_selection_anchor, source_reveal_selection->source_selection_caret);
-		const int64_t to = std::max(source_reveal_selection->source_selection_anchor, source_reveal_selection->source_selection_caret);
+	if (const SourceRevealSelection* reveal = source_reveal_at_point(p_position)) {
+		const int64_t hit = source_reveal_hit_test(*reveal, p_position);
+		const int64_t from = std::min(reveal->source_selection_anchor, reveal->source_selection_caret);
+		const int64_t to = std::max(reveal->source_selection_anchor, reveal->source_selection_caret);
 		return hit >= from && hit < to;
 	}
 	return is_character_selected(hit_test_document(p_position));
@@ -1782,6 +1844,8 @@ bool MarkdownLabelCanvas::is_position_inside_selection(const Vector2& p_position
 void MarkdownLabelCanvas::select_all() {
 	flush_pending_layout();
 	rebuild_layout();
+	selection_pointer_x_offset = 0.0f;
+	selection_pointer_remap_rect = {};
 	selection_anchor = 0;
 	selection_caret = plain_text.length();
 	refresh_source_reveal_selection();
@@ -1791,11 +1855,12 @@ void MarkdownLabelCanvas::select_all() {
 void MarkdownLabelCanvas::select_between_points(const Vector2& p_from, const Vector2& p_to) {
 	flush_pending_layout();
 	rebuild_layout();
-	source_reveal_selection.reset();
+	source_reveal_selections.clear();
+	selection_pointer_x_offset = 0.0f;
+	selection_pointer_remap_rect = {};
 	selection_origin = selection_point_at(p_from);
 	if (selection_origin.excluded) return;
 	extend_document_selection(p_to);
-	refresh_source_reveal_selection();
 	queue_redraw();
 }
 
@@ -1808,8 +1873,10 @@ String MarkdownLabelCanvas::get_link_uri_at_point(const Vector2& p_position) {
 
 void MarkdownLabelCanvas::clear_selection() {
 	selection_drag_attempt = false;
+	selection_pointer_x_offset = 0.0f;
+	selection_pointer_remap_rect = {};
 	selection_anchor = selection_caret;
-	source_reveal_selection.reset();
+	source_reveal_selections.clear();
 	queue_redraw();
 }
 
@@ -1871,41 +1938,73 @@ Vector2i MarkdownLabelCanvas::search(const String& p_text, int32_t p_flags, int3
 String MarkdownLabelCanvas::get_selected_text() const {
 	const_cast<MarkdownLabelCanvas*>(this)->flush_pending_layout();
 	const_cast<MarkdownLabelCanvas*>(this)->rebuild_layout();
-	if (source_reveal_selection) {
-		const int64_t from = std::min(source_reveal_selection->source_selection_anchor, source_reveal_selection->source_selection_caret);
-		const int64_t to = std::max(source_reveal_selection->source_selection_anchor, source_reveal_selection->source_selection_caret);
-		return source_reveal_selection->source_text.substr(from, to - from);
-	}
 	const int64_t from = std::min<int64_t>(selection_anchor, selection_caret);
 	const int64_t to = std::max<int64_t>(selection_anchor, selection_caret);
-	if (from >= to || from < 0 || to > plain_text.length()) {
+	if (from < 0 || to > plain_text.length()) {
 		return String();
 	}
 
-	if (!label) return plain_text.substr(from, to - from);
-	String text;
-	int64_t offset = from;
-	const auto append_html = [&](const HTMLLayout& p_layout, int64_t p_start, int64_t p_end) {
-		if (p_end <= offset || p_start >= to) return;
-		if (offset < p_start) text += plain_text.substr(offset, p_start - offset);
-		const int64_t end = std::min(to, p_end);
-		text += p_layout.get_copyable_text(std::max(offset, p_start) - p_start, end - p_start);
-		offset = end;
+	const auto copy_rendered_range = [&](int64_t p_from, int64_t p_to) -> String {
+		if (p_from >= p_to) return String();
+		if (!label) return plain_text.substr(p_from, p_to - p_from);
+		String copied_text;
+		int64_t offset = p_from;
+		const auto append_html = [&](const HTMLLayout& p_layout, int64_t p_start, int64_t p_end) {
+			if (p_end <= offset || p_start >= p_to) return;
+			if (offset < p_start) copied_text += plain_text.substr(offset, p_start - offset);
+			const int64_t end = std::min(p_to, p_end);
+			copied_text += p_layout.get_copyable_text(std::max(offset, p_start) - p_start, end - p_start);
+			offset = end;
 		};
-	for (const MarkdownCanvasItem& item : items) {
-		if (item.global_start >= to) break;
-		if (item.global_end <= offset) continue;
-		if (item.html_layout.is_valid()) {
-			append_html(*item.html_layout.ptr(), item.global_start, item.global_end);
-		}
-		else {
-			for (const MarkdownContainerLine& line : item.container_lines) {
-				if (line.html_layout.is_valid()) append_html(*line.html_layout.ptr(), line.global_start, line.global_end);
+		for (const MarkdownCanvasItem& item : items) {
+			if (item.global_start >= p_to) break;
+			if (item.global_end <= offset) continue;
+			if (item.html_layout.is_valid()) {
+				append_html(*item.html_layout.ptr(), item.global_start, item.global_end);
+			}
+			else {
+				for (const MarkdownContainerLine& line : item.container_lines) {
+					if (line.html_layout.is_valid()) append_html(*line.html_layout.ptr(), line.global_start, line.global_end);
+				}
 			}
 		}
+		if (offset < p_to) copied_text += plain_text.substr(offset, p_to - offset);
+		return copied_text;
+	};
+
+	if (!source_reveal_selections.empty()) {
+		if (from < to) {
+			String copied_text;
+			int64_t offset = from;
+			bool replaced_heading = false;
+			for (const SourceRevealSelection& reveal : source_reveal_selections) {
+				const int64_t heading_from = std::max(from, reveal.rendered_from);
+				const int64_t heading_to = std::min(to, reveal.rendered_to);
+				if (heading_from >= heading_to) continue;
+				copied_text += copy_rendered_range(offset, heading_from);
+				const int64_t source_from = std::min(reveal.source_selection_anchor, reveal.source_selection_caret);
+				const int64_t source_to = std::max(reveal.source_selection_anchor, reveal.source_selection_caret);
+				copied_text += reveal.source_text.substr(source_from, source_to - source_from);
+				offset = heading_to;
+				replaced_heading = true;
+			}
+			if (replaced_heading) {
+				copied_text += copy_rendered_range(offset, to);
+				return copied_text;
+			}
+		}
+		else {
+			String copied_text;
+			for (const SourceRevealSelection& reveal : source_reveal_selections) {
+				const int64_t source_from = std::min(reveal.source_selection_anchor, reveal.source_selection_caret);
+				const int64_t source_to = std::max(reveal.source_selection_anchor, reveal.source_selection_caret);
+				copied_text += reveal.source_text.substr(source_from, source_to - source_from);
+			}
+			if (!copied_text.is_empty()) return copied_text;
+		}
 	}
-	if (offset < to) text += plain_text.substr(offset, to - offset);
-	return text;
+	if (from >= to) return String();
+	return copy_rendered_range(from, to);
 }
 
 Variant MarkdownLabelCanvas::_get_drag_data(const Vector2& p_at_position) {
@@ -2257,7 +2356,7 @@ void MarkdownLabelCanvas::_draw() {
 	text_effects.shadow_offset = Vector2(theme_cache.constant.shadow_offset_x, theme_cache.constant.shadow_offset_y);
 	text_effects.shadow_color = theme_cache.color.font_shadow;
 	auto draw_html = [&](const Ref<HTMLLayout>& p_layout, const Rect2& p_rect, int64_t p_from, int64_t p_to,
-		const dockit::HTMLTextReplacement* p_replacement) {
+		const std::vector<dockit::HTMLTextReplacement>* p_replacements) {
 		if (p_layout.is_valid()) {
 			const Rect2 clip = visible.intersection(p_rect);
 			if (clip.has_area()) {
@@ -2267,7 +2366,7 @@ void MarkdownLabelCanvas::_draw() {
 				p_layout->draw_with_text_effects(this, p_rect.position, clip, local_range(selection_from, selection_to),
 					theme_cache.stylebox.selection.ptr(), theme_cache.color.selection_color,
 					local_range(search_match_start, search_match_end), theme_cache.stylebox.search_result.ptr(), {}, text_effects,
-					p_replacement);
+					p_replacements);
 			}
 		}
 		};
@@ -2278,28 +2377,27 @@ void MarkdownLabelCanvas::_draw() {
 		if (item.rect.get_end().y < visible.position.y) {
 			continue;
 		}
-		std::optional<dockit::HTMLTextReplacement> replacement;
-		if (source_reveal_selection && item.html_layout.is_valid() &&
-			source_reveal_selection->rendered_from >= item.global_start &&
-			source_reveal_selection->rendered_to <= item.global_end) {
-			const SourceRevealSelection& reveal = *source_reveal_selection;
-			const int32_t heading_index = CLAMP(reveal.heading_level - 1, 0, 5);
-			if (reveal.text_line.is_valid()) {
-				replacement.emplace();
-				replacement->from = reveal.rendered_from - item.global_start;
-				replacement->to = reveal.rendered_to - item.global_start;
-				replacement->text.layout = dockit::HTMLTextLayout(reveal.text_line);
-				replacement->text.color = theme_cache.color.heading[heading_index];
-				replacement->text.length = reveal.source_text.length();
-				replacement->text.selectable = true;
-				replacement->text.replacement_selection_style = theme_cache.stylebox.selection.ptr();
-				replacement->text.replacement_selection_color = theme_cache.color.selection_color;
-				replacement->text.replacement_selection_from = std::min(reveal.source_selection_anchor, reveal.source_selection_caret);
-				replacement->text.replacement_selection_to = std::max(reveal.source_selection_anchor, reveal.source_selection_caret);
+		std::vector<dockit::HTMLTextReplacement> replacements;
+		for (const SourceRevealSelection& reveal : source_reveal_selections) {
+			if (!item.html_layout.is_valid() || reveal.rendered_from < item.global_start || reveal.rendered_to > item.global_end) {
+				continue;
 			}
+			const int32_t heading_index = CLAMP(reveal.heading_level - 1, 0, 5);
+			if (reveal.text_line.is_null()) continue;
+			dockit::HTMLTextReplacement& replacement = replacements.emplace_back();
+			replacement.from = reveal.rendered_from - item.global_start;
+			replacement.to = reveal.rendered_to - item.global_start;
+			replacement.text.layout = dockit::HTMLTextLayout(reveal.text_line);
+			replacement.text.color = theme_cache.color.heading[heading_index];
+			replacement.text.length = reveal.source_text.length();
+			replacement.text.selectable = true;
+			replacement.text.replacement_selection_style = theme_cache.stylebox.selection.ptr();
+			replacement.text.replacement_selection_color = theme_cache.color.selection_color;
+			replacement.text.replacement_selection_from = std::min(reveal.source_selection_anchor, reveal.source_selection_caret);
+			replacement.text.replacement_selection_to = std::max(reveal.source_selection_anchor, reveal.source_selection_caret);
 		}
 		draw_html(item.html_layout, item.text_rect, item.global_start, item.global_end,
-			replacement ? &replacement.value() : nullptr);
+			&replacements);
 		for (const MarkdownContainerLine& line : item.container_lines) {
 			draw_html(line.html_layout, line.text_rect, line.global_start, line.global_end, nullptr);
 		}
@@ -2582,17 +2680,51 @@ dockit::HTMLSelectionPoint MarkdownLabelCanvas::selection_point_at(const Vector2
 }
 
 void MarkdownLabelCanvas::extend_document_selection(const Vector2& p_position) {
-	if (source_reveal_selection && source_reveal_selection->text_line.is_valid()) {
-		SourceRevealSelection& reveal = *source_reveal_selection;
-		reveal.source_selection_caret = source_reveal_hit_test(p_position);
-		if (selection_dragged) update_source_reveal_visibility();
+	SourceRevealSelection* reveal = source_reveal_at_point(p_position);
+	if (!reveal) {
+		// 拖到行左右边界之外时仍使用该源码行的端点
+		for (SourceRevealSelection& candidate : source_reveal_selections) {
+			if (candidate.text_line.is_null()) continue;
+			const Rect2 bounds = Rect2(candidate.position, candidate.text_line->get_size()).grow(3.0f);
+			if (p_position.y >= bounds.position.y && p_position.y < bounds.get_end().y) {
+				reveal = &candidate;
+				break;
+			}
+		}
+	}
+	if (reveal) {
+		if (!reveal->pointer_aligned) align_source_reveal_pointer(*reveal, p_position);
+		const int64_t hit = source_reveal_hit_test(*reveal, p_position);
+		if (hit != reveal->source_selection_caret) {
+			const int64_t source_line_start = reveal->source_line_start;
+			reveal->source_selection_caret = hit;
+			selection_caret = std::clamp<int64_t>(layout_document.rendered_offset_at(source_line_start + hit),
+				0, plain_text.length());
+			refresh_source_reveal_selection(source_line_start);
+			update_source_reveal_visibility(source_line_start);
+		}
 		queue_redraw();
 		return;
 	}
-	const Vector2i selection = dockit::html_selection_between(selection_origin, selection_point_at(p_position));
+	Vector2 selection_position = p_position;
+	if (selection_pointer_remap_rect.has_point(p_position)) {
+		selection_position.x += selection_pointer_x_offset;
+	}
+	else if (selection_pointer_remap_rect.has_area()) {
+		selection_pointer_x_offset = 0.0f;
+		selection_pointer_remap_rect = {};
+	}
+	const Vector2i selection = dockit::html_selection_between(selection_origin, selection_point_at(selection_position));
 	selection_anchor = selection.x;
 	selection_caret = selection.y;
 	refresh_source_reveal_selection();
+	if (!source_reveal_selections.empty()) {
+		selection_pointer_x_offset = 0.0f;
+		selection_pointer_remap_rect = {};
+		if (SourceRevealSelection* reveal = source_reveal_at_point(p_position)) {
+			align_source_reveal_pointer(*reveal, p_position);
+		}
+	}
 }
 
 int64_t MarkdownLabelCanvas::line_column_to_offset(int32_t p_line, int32_t p_column) const {
@@ -2878,16 +3010,52 @@ void MarkdownLabelCanvas::update_pointer(const Vector2& p_position) {
 }
 
 bool MarkdownLabelCanvas::source_reveal_contains_point(const Vector2& p_position) const {
-	if (!source_reveal_selection || source_reveal_selection->text_line.is_null()) return false;
-	Rect2 bounds(source_reveal_selection->position, source_reveal_selection->text_line->get_size());
-	bounds = bounds.grow(3.0f);
-	return bounds.has_point(p_position);
+	return source_reveal_at_point(p_position) != nullptr;
 }
 
-int64_t MarkdownLabelCanvas::source_reveal_hit_test(const Vector2& p_position) const {
-	if (!source_reveal_selection || source_reveal_selection->text_line.is_null()) return 0;
-	const int32_t hit = source_reveal_selection->text_line->hit_test(p_position.x - source_reveal_selection->position.x);
-	return std::clamp<int64_t>(hit, 0, source_reveal_selection->source_text.length());
+MarkdownLabelCanvas::SourceRevealSelection* MarkdownLabelCanvas::source_reveal_at_point(const Vector2& p_position) {
+	for (SourceRevealSelection& reveal : source_reveal_selections) {
+		if (reveal.text_line.is_null()) continue;
+		if (Rect2(reveal.position, reveal.text_line->get_size()).grow(3.0f).has_point(p_position)) return &reveal;
+	}
+	return nullptr;
+}
+
+const MarkdownLabelCanvas::SourceRevealSelection* MarkdownLabelCanvas::source_reveal_at_point(const Vector2& p_position) const {
+	for (const SourceRevealSelection& reveal : source_reveal_selections) {
+		if (reveal.text_line.is_null()) continue;
+		if (Rect2(reveal.position, reveal.text_line->get_size()).grow(3.0f).has_point(p_position)) return &reveal;
+	}
+	return nullptr;
+}
+
+int64_t MarkdownLabelCanvas::source_reveal_hit_test(const SourceRevealSelection& p_reveal, const Vector2& p_position) const {
+	if (p_reveal.text_line.is_null()) return 0;
+	const float local_x = p_position.x - p_reveal.position.x;
+	// 首次插入前缀时保持光标位置，向行首拖动时逐渐消除补偿以允许选中前缀
+	const float weight = p_reveal.pointer_alignment_x > 0.0f
+		? std::clamp(local_x / p_reveal.pointer_alignment_x, 0.0f, 1.0f) : 0.0f;
+	const int32_t hit = p_reveal.text_line->hit_test(local_x + p_reveal.pointer_x_offset * weight);
+	return std::clamp<int64_t>(hit, 0, p_reveal.source_text.length());
+}
+
+void MarkdownLabelCanvas::align_source_reveal_pointer(SourceRevealSelection& p_reveal, const Vector2& p_position) {
+	if (p_reveal.text_line.is_null()) return;
+	const Ref<TextServer> text_server = TextServerManager::get_singleton()->get_primary_interface();
+	if (text_server.is_null()) return;
+	const Dictionary carets = text_server->shaped_text_get_carets(p_reveal.text_line->get_rid(), p_reveal.source_selection_caret);
+	const Rect2 leading = carets.get("leading_rect", Rect2());
+	const Rect2 trailing = carets.get("trailing_rect", Rect2());
+	const bool forward_selection = selection_anchor < selection_caret;
+	const Rect2 preferred_caret = forward_selection ? leading : trailing;
+	const Rect2 fallback_caret = forward_selection ? trailing : leading;
+	const float source_caret_x = preferred_caret.size.y > 0.0f
+		? preferred_caret.position.x
+		: fallback_caret.position.x;
+	// 源码前缀插入会改变文字位置，将当前鼠标点对齐到原选区光标
+	p_reveal.pointer_alignment_x = std::max(0.0f, p_position.x - p_reveal.position.x);
+	p_reveal.pointer_x_offset = source_caret_x - (p_position.x - p_reveal.position.x);
+	p_reveal.pointer_aligned = true;
 }
 
 void MarkdownLabelCanvas::queue_pointer_update() {
@@ -3009,13 +3177,20 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 				return;
 			}
 			if (mouse_button->is_pressed()) {
+				selection_pointer_x_offset = 0.0f;
+				selection_pointer_remap_rect = {};
+				for (SourceRevealSelection& reveal : source_reveal_selections) {
+					reveal.pointer_x_offset = 0.0f;
+					reveal.pointer_aligned = true;
+				}
 				press_position = mouse_button->get_position();
 				const bool double_click = mouse_button->is_double_click();
 				pressed_blank = false;
 				selection_dragged = false;
 				selection_drag_attempt = false;
 				dragging_selection = false;
-				if (label->is_selection_enabled() && source_reveal_contains_point(press_position)) {
+				SourceRevealSelection* pressed_reveal = source_reveal_at_point(press_position);
+				if (label->is_selection_enabled() && pressed_reveal != nullptr) {
 					if (!double_click && label->is_drag_and_drop_selection_enabled() &&
 						is_position_inside_selection(press_position)) {
 						selection_drag_attempt = true;
@@ -3023,18 +3198,24 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 						accept_event();
 						return;
 					}
-					SourceRevealSelection& reveal = *source_reveal_selection;
-					const int64_t hit = source_reveal_hit_test(press_position);
-					reveal.source_selection_anchor = hit;
-					reveal.source_selection_caret = hit;
+					const int64_t source_line_start = pressed_reveal->source_line_start;
+				const int64_t hit = source_reveal_hit_test(*pressed_reveal, press_position);
+				pressed_reveal->source_selection_anchor = hit;
+				pressed_reveal->source_selection_caret = hit;
 					if (double_click) {
 						const std::optional<dockit::WordBoundary> boundary = dockit::word_boundary_at(
-							reveal.source_text, hit, dockit::get_project_word_language(), 0, -1, label->get_word_selection_mode());
+							pressed_reveal->source_text, hit, dockit::get_project_word_language(), 0, -1, label->get_word_selection_mode());
 						if (boundary) {
-							reveal.source_selection_anchor = boundary->start;
-							reveal.source_selection_caret = boundary->end;
+							pressed_reveal->source_selection_anchor = boundary->start;
+							pressed_reveal->source_selection_caret = boundary->end;
 						}
 					}
+					selection_anchor = std::clamp<int64_t>(layout_document.rendered_offset_at(
+						source_line_start + pressed_reveal->source_selection_anchor), 0, plain_text.length());
+					selection_caret = std::clamp<int64_t>(layout_document.rendered_offset_at(
+						source_line_start + pressed_reveal->source_selection_caret), 0, plain_text.length());
+					selection_origin = {};
+					selection_origin.offset = selection_anchor;
 					dragging_selection = true;
 					pressed_html_layout.unref();
 					pressed_html_link = 0;
@@ -3091,7 +3272,7 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 					if (html_interaction.has_focused_element() && !has_focus()) grab_focus();
 				}
 				if (selectable) {
-					source_reveal_selection.reset();
+					source_reveal_selections.clear();
 					selection_origin = selection_point_at(press_position);
 					dragging_selection = !selection_origin.excluded;
 					if (dragging_selection) {
@@ -3141,8 +3322,16 @@ void MarkdownLabelCanvas::_gui_input(const Ref<InputEvent>& p_event) {
 					queue_redraw();
 				}
 				update_internal_processing();
-				if (source_reveal_selection) update_source_reveal_visibility();
-				if (!source_reveal_selection) refresh_source_reveal_selection();
+				if (!source_reveal_selections.empty()) {
+					update_source_reveal_visibility();
+					for (SourceRevealSelection& reveal : source_reveal_selections) {
+						reveal.pointer_x_offset = 0.0f;
+						reveal.pointer_aligned = true;
+					}
+				}
+				if (source_reveal_selections.empty()) refresh_source_reveal_selection();
+				selection_pointer_x_offset = 0.0f;
+				selection_pointer_remap_rect = {};
 				accept_event();
 			}
 
