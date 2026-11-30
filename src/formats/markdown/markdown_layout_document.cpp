@@ -314,7 +314,7 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 }
 
 String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const MarkdownParseOptions& p_options,
-	const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid) {
+	const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid, int32_t p_source_line_offset) {
 	const auto inline_html = [&](const String& p_text) { return render_inline(p_text, p_options, p_theme, p_mermaid); };
 	switch (p_block.type) {
 		case MARKDOWN_BLOCK_HTML: return p_options.parse_html ? p_block.text : "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
@@ -326,7 +326,7 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 			int64_t closing_source_start = -1;
 			int64_t body_source_start = -1;
 			int64_t body_source_end = -1;
-			const int32_t source_line = p_block.line - 1;
+			const int32_t source_line = p_block.line - 1 + p_source_line_offset;
 			if (mapping_line_starts && source_line >= 0 && source_line < int32_t(mapping_line_starts->size())) {
 				const int64_t line_start = (*mapping_line_starts)[source_line];
 				const int64_t next_line = source_line + 1 < int32_t(mapping_line_starts->size())
@@ -436,7 +436,8 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 		case MARKDOWN_BLOCK_BLOCKQUOTE: {
 			String html = "<blockquote>";
 			const auto children = p_block.children.empty() ? parse_markdown_document(p_block.text, nullptr, INT_MAX, p_options).blocks : p_block.children;
-			for (const auto& child : children) html += render_block(child, p_options, p_theme, p_mermaid);
+			const int32_t child_line_offset = p_source_line_offset + p_block.line - 1;
+			for (const auto& child : children) html += render_block(child, p_options, p_theme, p_mermaid, child_line_offset);
 			return html + "</blockquote>";
 		}
 		case MARKDOWN_BLOCK_ORDERED_LIST:
@@ -448,6 +449,8 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				String::num_int64(std::max(1, p_block.indent + 1) * p_theme.constant.list_indent) + "px\"" : "") +
 				" start=\"" + String::num_int64(p_block.list_start) + "\">";
 			const auto source_item_html = [&](int32_t p_start_line, int32_t p_end_line) {
+				p_start_line += p_source_line_offset;
+				p_end_line += p_source_line_offset;
 				if (!edit_selection || !mapping_line_starts || p_start_line < 0 || p_start_line >= int32_t(mapping_line_starts->size())) return String();
 				const int32_t last_line = std::max(p_start_line, p_end_line - 1);
 				const int64_t source_start = (*mapping_line_starts)[p_start_line];
@@ -516,16 +519,31 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 			};
 			if (!p_block.list_items.empty()) {
 				for (const auto& item : p_block.list_items) {
-					const String source = source_item_html(item.line - 1, item.end_line);
+					const int32_t item_source_line = p_source_line_offset + item.line - 1;
+					const auto nested_list = std::find_if(item.children.begin(), item.children.end(), [](const MarkdownBlock& p_child) {
+						return p_child.type == MARKDOWN_BLOCK_ORDERED_LIST || p_child.type == MARKDOWN_BLOCK_UNORDERED_LIST ||
+							p_child.type == MARKDOWN_BLOCK_TASK_LIST;
+					});
+					const bool has_nested_list = nested_list != item.children.end() && nested_list->line > 1;
+					const int32_t source_end_line = has_nested_list
+						? item.line - 1 + nested_list->line - 1 : item.end_line;
+					const String source = source_item_html(item.line - 1, source_end_line);
 					html += task_list ? "<li class=\"dockit-task-item\"" : "<li";
 					if (!source.is_empty()) html += " style=\"list-style:none;position:relative;\"";
 					html += ">";
 					if (!source.is_empty()) {
-						html += source + String("</li>");
+						html += source;
+						if (has_nested_list) {
+							for (const auto& child : item.children) {
+								if (child.line < nested_list->line) continue;
+								html += render_block(child, p_options, p_theme, p_mermaid, item_source_line);
+							}
+						}
+						html += "</li>";
 						continue;
 					}
 					if (task_list) html += task_marker_html(item.checked, p_theme, textures);
-					for (const auto& child : item.children) html += render_block(child, p_options, p_theme, p_mermaid);
+					for (const auto& child : item.children) html += render_block(child, p_options, p_theme, p_mermaid, item_source_line);
 					html += "</li>";
 				}
 			}

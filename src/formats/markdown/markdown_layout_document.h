@@ -93,7 +93,7 @@ class MarkdownLayoutDocument {
 	godot::String render_inline(const godot::String& p_text, const MarkdownParseOptions& p_options,
 		const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid);
 	godot::String render_block(const MarkdownBlock& p_block, const MarkdownParseOptions& p_options,
-		const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid);
+		const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid, int32_t p_source_line_offset = 0);
 	void rebuild_source_map(const godot::String& p_source, const std::vector<int64_t>& p_line_starts,
 		int32_t p_prefix_block_count);
 

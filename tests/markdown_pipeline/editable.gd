@@ -116,6 +116,15 @@ func _run() -> void:
 	var second_item_source_html: String = label.get_rendered_html()
 	_check(second_item_source_html.contains(">- </span><span class=\"dockit-source-edit\" style=") and second_item_source_html.contains(">Second list item"), "List source reveal did not follow the active item")
 	_check(second_item_source_html.contains("<li><p>First list item</p></li>"), "Changing the active list item left the previous item in source mode")
+	label.text = "- Parent item\n  - Nested item\n- Parent sibling"
+	label.select_source(label.text.find("Parent item") + 2, label.text.find("Parent item") + 3)
+	var parent_source_html: String = label.get_rendered_html()
+	_check(parent_source_html.contains(">- </span><span class=\"dockit-source-edit\" style=") and parent_source_html.contains(">Parent item"), "Selecting a parent list item did not reveal its source")
+	_check(parent_source_html.contains("<ul start=\"1\"><li><p>Nested item</p></li></ul>"), "Revealing a parent item changed its nested list to source")
+	label.select_source(label.text.find("Nested item") + 2, label.text.find("Nested item") + 3)
+	var nested_source_html: String = label.get_rendered_html()
+	_check(nested_source_html.contains(">  - </span><span class=\"dockit-source-edit\" style=") and nested_source_html.contains(">Nested item"), "Selecting a nested item did not reveal the nested item's source")
+	_check(nested_source_html.contains("<li><p>Parent item</p><ul"), "Editing a nested item unnecessarily revealed its parent source")
 	label.text = "# HeadingTarget\n\nOutside paragraph."
 	var outside_source: int = label.text.find("Outside") + 3
 	label.select_source(outside_source, outside_source)
