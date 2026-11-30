@@ -984,6 +984,18 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			}
 		}
 	}
+	rendered_source_boundaries.assign(rendered_source_offsets.size() + 1, MarkdownSourceCaretBoundary());
+	for (int64_t boundary_index = 0; boundary_index < int64_t(rendered_source_boundaries.size()); ++boundary_index) {
+		MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[boundary_index];
+		if (boundary_index > 0) {
+			const int64_t preceding = rendered_source_offsets[boundary_index - 1];
+			if (preceding >= 0) boundary.preceding_source = preceding + 1;
+		}
+		if (boundary_index < int64_t(rendered_source_offsets.size())) {
+			const int64_t following = rendered_source_offsets[boundary_index];
+			if (following >= 0) boundary.following_source = following;
+		}
+	}
 	for (int32_t line_index = dirty_line; line_index < static_cast<int32_t>(source_lines.size()); ++line_index) {
 		MarkdownSourceLineMap& line = source_lines[line_index];
 		std::sort(line.rendered_offsets.begin(), line.rendered_offsets.end());
@@ -1139,7 +1151,7 @@ int64_t MarkdownLayoutDocument::source_at_point(const Vector2& p_point) const {
 			if (!block.source_expanded && block.type == MARKDOWN_BLOCK_IMAGE && block.bounds.has_point(p_point)) return block.source_start;
 		}
 	}
-	return source_offset_at(layout->hit_test_text(p_point));
+	return source_caret_at_rendered(layout->hit_test_text(p_point), true);
 }
 
 int64_t MarkdownLayoutDocument::source_offset_at(int64_t p_rendered) const {
@@ -1152,15 +1164,103 @@ int64_t MarkdownLayoutDocument::source_offset_at(int64_t p_rendered) const {
 }
 
 int64_t MarkdownLayoutDocument::rendered_offset_at(int64_t p_source) const {
-	int64_t closest = 0;
-	int64_t distance = std::numeric_limits<int64_t>::max();
-	for (int64_t i = 0; i < int64_t(rendered_source_offsets.size()); ++i) {
-		const int64_t source = rendered_source_offsets[i];
-		if (source < 0) continue;
-		const int64_t candidate = std::abs(source - p_source);
-		if (candidate < distance) { closest = i; distance = candidate; }
+	return rendered_caret_at_source(p_source, true);
+}
+
+int64_t MarkdownLayoutDocument::source_caret_at_rendered(int64_t p_rendered, bool p_prefer_following) const {
+	if (rendered_source_boundaries.empty()) return source_offset_at(p_rendered);
+	const int64_t rendered = CLAMP<int64_t>(p_rendered, 0, int64_t(rendered_source_boundaries.size()) - 1);
+	const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[rendered];
+	if (p_prefer_following) {
+		if (boundary.following_source >= 0) return boundary.following_source;
+		if (boundary.preceding_source >= 0) return boundary.preceding_source;
 	}
-	if (!rendered_source_offsets.empty() && p_source > rendered_source_offsets.back()) return rendered_source_offsets.size();
+	else {
+		if (boundary.preceding_source >= 0) return boundary.preceding_source;
+		if (boundary.following_source >= 0) return boundary.following_source;
+	}
+
+	int64_t preceding = -1;
+	int64_t following = -1;
+	for (int64_t index = rendered - 1; index >= 0; --index) {
+		if (rendered_source_offsets[index] >= 0) {
+			preceding = rendered_source_offsets[index] + 1;
+			break;
+		}
+	}
+	for (int64_t index = rendered; index < int64_t(rendered_source_offsets.size()); ++index) {
+		if (rendered_source_offsets[index] >= 0) {
+			following = rendered_source_offsets[index];
+			break;
+		}
+	}
+	if (p_prefer_following) {
+		if (following >= 0) return following;
+		if (preceding >= 0) return preceding;
+	}
+	else {
+		if (preceding >= 0) return preceding;
+		if (following >= 0) return following;
+	}
+	return 0;
+}
+
+bool MarkdownLayoutDocument::has_source_caret_at_rendered(int64_t p_rendered) const {
+	if (rendered_source_boundaries.empty()) return false;
+	const int64_t rendered = CLAMP<int64_t>(p_rendered, 0, int64_t(rendered_source_boundaries.size()) - 1);
+	const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[rendered];
+	return boundary.preceding_source >= 0 || boundary.following_source >= 0;
+}
+
+int64_t MarkdownLayoutDocument::rendered_caret_at_source(int64_t p_source, bool p_prefer_following) const {
+	if (rendered_source_boundaries.empty()) {
+		int64_t closest = 0;
+		int64_t distance = std::numeric_limits<int64_t>::max();
+		for (int64_t index = 0; index < int64_t(rendered_source_offsets.size()); ++index) {
+			const int64_t source = rendered_source_offsets[index];
+			if (source < 0) continue;
+			const int64_t candidate = std::abs(source - p_source);
+			if (candidate < distance) {
+				closest = index;
+				distance = candidate;
+			}
+		}
+		if (!rendered_source_offsets.empty() && p_source > rendered_source_offsets.back()) return rendered_source_offsets.size();
+		return closest;
+	}
+	int64_t preferred = -1;
+	int64_t alternate = -1;
+	for (int64_t index = 0; index < int64_t(rendered_source_boundaries.size()); ++index) {
+		const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[index];
+		const int64_t preferred_source = p_prefer_following ? boundary.following_source : boundary.preceding_source;
+		const int64_t alternate_source = p_prefer_following ? boundary.preceding_source : boundary.following_source;
+		if (preferred_source == p_source) {
+			preferred = index;
+			break;
+		}
+		if (alternate < 0 && alternate_source == p_source) alternate = index;
+	}
+	if (preferred >= 0) return preferred;
+	if (alternate >= 0) return alternate;
+
+	int64_t closest = 0;
+	int64_t closest_distance = std::numeric_limits<int64_t>::max();
+	bool closest_uses_preferred_side = false;
+	for (int64_t index = 0; index < int64_t(rendered_source_boundaries.size()); ++index) {
+		const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[index];
+		const int64_t sources[] = { boundary.preceding_source, boundary.following_source };
+		for (int side = 0; side < 2; ++side) {
+			const int64_t source = sources[side];
+			if (source < 0) continue;
+			const bool uses_preferred_side = (side == 0) != p_prefer_following;
+			const int64_t distance = std::abs(source - p_source);
+			if (distance < closest_distance || (distance == closest_distance && uses_preferred_side && !closest_uses_preferred_side)) {
+				closest = index;
+				closest_distance = distance;
+				closest_uses_preferred_side = uses_preferred_side;
+			}
+		}
+	}
 	return closest;
 }
 
@@ -1184,7 +1284,7 @@ bool MarkdownLayoutDocument::rendered_range_for_source_range(int64_t p_source_fr
 }
 
 void MarkdownLayoutDocument::clear() {
-	layout.unref(); source_blocks.clear(); source_lines.clear(); rendered_source_offsets.clear(); visual_source_lines.clear(); textures.clear(); theme_css = String(); author_css = String(); footnotes.clear();
+	layout.unref(); source_blocks.clear(); source_lines.clear(); rendered_source_offsets.clear(); rendered_source_boundaries.clear(); visual_source_lines.clear(); textures.clear(); theme_css = String(); author_css = String(); footnotes.clear();
 	source_open_attributes.clear();
 	task_checked_icon_id = 0; task_unchecked_icon_id = 0;
 	has_last_viewport_size = false;

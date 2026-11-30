@@ -191,6 +191,41 @@ namespace dockit {
 		return std::clamp<int64_t>(line->hit_test(native) - source_prefix, 0, source_length);
 	}
 
+	HTMLTextCaret HTMLTextLayout::caret_at(int64_t p_offset, bool p_trailing_affinity) const {
+		HTMLTextCaret result;
+		result.offset = p_offset;
+		result.trailing_affinity = p_trailing_affinity;
+		const auto server = TextServerManager::get_singleton()->get_primary_interface();
+		if (!is_valid() || server.is_null()) return result;
+		const auto range = server->shaped_text_get_range(get_rid());
+		const int64_t prefix = slice ? 0 : source_prefix;
+		const int64_t suffix = slice ? 0 : source_suffix;
+		const int64_t source_length = std::max<int64_t>(0, int64_t(range.y) - range.x - prefix - suffix);
+		const int64_t local_offset = std::clamp<int64_t>(p_offset, 0, source_length);
+		const int64_t shaped_offset = text_start(*server.ptr()) + local_offset;
+		const Dictionary carets = server->shaped_text_get_carets(get_rid(), shaped_offset);
+		const Rect2 leading = carets.get("leading_rect", Rect2());
+		const Rect2 trailing = carets.get("trailing_rect", Rect2());
+		const bool has_leading = leading.size.y > 0;
+		const bool has_trailing = trailing.size.y > 0;
+		if (!has_leading && !has_trailing) return result;
+		result.rect = p_trailing_affinity && has_trailing ? trailing : has_leading ? leading : trailing;
+		if (spacing) result.rect.position.x = spacing->from_native(result.rect.position.x);
+		result.rect.position.x -= inline_trim.x;
+		result.offset = local_offset;
+		result.valid = true;
+		return result;
+	}
+
+	HTMLTextCaret HTMLTextLayout::caret_at_x(double p_x) const {
+		const int64_t offset = hit_test(p_x);
+		const HTMLTextCaret leading = caret_at(offset, false);
+		const HTMLTextCaret trailing = caret_at(offset, true);
+		if (!leading.valid) return trailing;
+		if (!trailing.valid) return leading;
+		return std::abs(trailing.rect.position.x - p_x) < std::abs(leading.rect.position.x - p_x) ? trailing : leading;
+	}
+
 	void HTMLTextLayout::draw(const TextServer* p_server, const RID& p_canvas, const Vector2& p_position,
 		const Color& p_color) const {
 		const Vector2 origin = p_position - Vector2(inline_trim.x, 0);

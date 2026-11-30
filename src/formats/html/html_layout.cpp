@@ -1872,25 +1872,21 @@ String HTMLLayout::get_copyable_text(int64_t p_from, int64_t p_to) const {
 }
 
 Rect2 HTMLLayout::get_text_caret_rect(int64_t p_offset) const {
+	return get_text_caret_position(p_offset).rect;
+}
+
+dockit::HTMLVisualCaret HTMLLayout::get_text_caret_position(int64_t p_offset, bool p_trailing_affinity,
+	int32_t p_visual_line_hint) const {
 	if (!state->has_layout()) return {};
-	const Ref<TextServer> server = TextServerManager::get_singleton()->get_primary_interface();
-	if (server.is_null()) return {};
-	Rect2 fallback;
-	for (const auto& run : state->container->get_paint_recorder().get_paint_runs()) {
-		for (const auto& command : run.commands) {
-			const auto* text = std::get_if<dockit::HTMLText>(&command);
-			if (!text || !text->selectable || !text->layout.is_valid() || text->offset < 0 ||
-				p_offset < text->offset || p_offset > text->offset + text->length) continue;
-			const auto carets = server->shaped_text_get_carets(text->layout.get_rid(), text->layout.text_start(*server.ptr()) + p_offset - text->offset);
-			Rect2 rect = carets.get("leading_rect", Rect2());
-			if (rect.size.y <= 0) rect = carets.get("trailing_rect", Rect2());
-			rect.position += text->position + Vector2(-text->layout.trim_start(), text->layout.line_ascent());
-			rect.size.x = 1.0f;
-			if (p_offset < text->offset + text->length && rect.size.y > 0) return rect;
-			fallback = rect;
-		}
-	}
-	return fallback;
+	return state->container->get_paint_recorder().get_text_caret_position(p_offset, p_trailing_affinity, p_visual_line_hint);
+}
+
+dockit::HTMLVisualCaret HTMLLayout::move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
+	float p_target_x, int p_direction, int32_t p_visual_line_hint,
+	const std::function<bool(int64_t)>& p_is_navigable) const {
+	if (!state->has_layout()) return {};
+	return state->container->get_paint_recorder().move_text_caret_vertical(
+		p_offset, p_trailing_affinity, p_target_x, p_direction, p_visual_line_hint, p_is_navigable);
 }
 
 TypedArray<Rect2> HTMLLayout::get_selection_rects(int64_t p_from, int64_t p_to) const {

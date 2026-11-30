@@ -58,11 +58,17 @@ struct MarkdownSourceLineMap {
 	std::vector<double> visual_ys;
 };
 
+struct MarkdownSourceCaretBoundary {
+	int64_t preceding_source = -1;
+	int64_t following_source = -1;
+};
+
 class MarkdownLayoutDocument {
 	godot::Ref<HTMLLayout> layout;
 	std::vector<MarkdownSourceBlock> source_blocks;
 	std::vector<MarkdownSourceLineMap> source_lines;
 	std::vector<int64_t> rendered_source_offsets;
+	std::vector<MarkdownSourceCaretBoundary> rendered_source_boundaries;
 	std::map<std::pair<double, int32_t>, double> visual_source_lines;
 	godot::Dictionary textures;
 	godot::String theme_css;
@@ -112,6 +118,9 @@ public:
 	double y_to_source_line(double p_y, int32_t p_line_count) const; // 将文档纵向位置映射为源码行
 	int64_t source_offset_at(int64_t p_rendered) const; // 将选区端点定位到原始源码
 	int64_t rendered_offset_at(int64_t p_source) const; // 在新 DOM 中恢复源码端点
+	int64_t source_caret_at_rendered(int64_t p_rendered, bool p_prefer_following) const; // 将排版光标边界映射到源码边界
+	int64_t rendered_caret_at_source(int64_t p_source, bool p_prefer_following) const; // 将源码光标边界映射到排版边界
+	bool has_source_caret_at_rendered(int64_t p_rendered) const; // 检查排版光标边界是否对应源码
 	bool rendered_range_for_source_range(
 		int64_t p_source_from,
 		int64_t p_source_to,

@@ -22,6 +22,7 @@
 #include <godot_cpp/variant/vector2i.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <unordered_set>
@@ -443,6 +444,11 @@ public:
 	godot::Vector2i get_content_size() const;													// 返回最近一次成功排版的内容尺寸
 	godot::String get_plain_text() const;														// 返回排版后的可复制文本
 	godot::String get_accessible_text() const;													// 返回应用 CSS 替代文本后的无障碍文本
+	dockit::HTMLVisualCaret get_text_caret_position(int64_t p_offset, bool p_trailing_affinity = false,
+		int32_t p_visual_line_hint = -1) const;
+	dockit::HTMLVisualCaret move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
+		float p_target_x, int p_direction, int32_t p_visual_line_hint = -1,
+		const std::function<bool(int64_t)>& p_is_navigable = {}) const;
 	godot::Rect2 get_text_caret_rect(int64_t p_offset) const; // 获取文本光标的排版矩形
 	int64_t hit_test_text(const godot::Vector2& p_position) const;								// 返回离指定文档坐标最近的文本光标偏移
 	bool hit_test_selectable_text(

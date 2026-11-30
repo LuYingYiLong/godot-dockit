@@ -171,9 +171,14 @@ private:
 	uint64_t ime_commit_frame = 0;
 	std::optional<int32_t> edit_ime_window;
 	std::optional<float> edit_preferred_x;
+	bool edit_caret_trailing_affinity = false;
+	int32_t edit_caret_visual_line = -1;
+	bool edit_caret_visible = true;
+	double edit_caret_blink_elapsed = 0.0;
 	bool process_edit_input(const Ref<InputEvent>& p_event);
 	void apply_edit(bool p_text_changed, bool p_reveal_caret = true);
 	void sync_edit_selection(bool p_reveal_caret = true);
+	void reset_edit_caret_blink();
 	Rect2 edit_caret_rect() const;
 	void update_edit_ime();
 	void close_edit_ime();

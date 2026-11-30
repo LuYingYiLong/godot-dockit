@@ -7,7 +7,6 @@
 #include <godot_cpp/classes/input_event_mouse_motion.hpp>
 #include <godot_cpp/classes/text_server.hpp>
 #include <godot_cpp/classes/text_server_manager.hpp>
-#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/window.hpp>
 #include <godot_cpp/classes/viewport.hpp>
 #include <godot_cpp/classes/label.hpp>
@@ -43,11 +42,12 @@ void MarkdownLabel::set_editable(bool p_enabled) {
 	ensure_controls();
 	canvas->close_edit_ime();
 	canvas->edit_dragging = false;
+	canvas->edit_preferred_x.reset(); canvas->edit_caret_trailing_affinity = false; canvas->edit_caret_visual_line = -1;
 	canvas->layout_document.end_edit_marker_latch();
 	if (p_enabled) {
 		canvas->flush_pending_layout(); canvas->rebuild_layout();
-		const int64_t anchor = canvas->layout_document.source_offset_at(canvas->selection_anchor);
-		const int64_t caret = canvas->layout_document.source_offset_at(canvas->selection_caret);
+		const int64_t anchor = canvas->layout_document.source_caret_at_rendered(canvas->selection_anchor, true);
+		const int64_t caret = canvas->layout_document.source_caret_at_rendered(canvas->selection_caret, true);
 		raw_text = dockit::MarkdownEditController::normalize(raw_text);
 		if (canvas->editor.text != raw_text) canvas->editor.reset(raw_text);
 		canvas->editor.select(anchor, caret);
@@ -83,7 +83,9 @@ bool MarkdownLabel::has_redo() const { return canvas && canvas->editor.has_redo(
 void MarkdownLabel::select_source(int64_t p_anchor, int64_t p_caret) {
 	ensure_controls();
 	if (editable) {
-		canvas->close_edit_ime(); canvas->editor.select(p_anchor, p_caret);
+		canvas->close_edit_ime(); canvas->edit_preferred_x.reset();
+		canvas->edit_caret_trailing_affinity = false; canvas->edit_caret_visual_line = -1;
+		canvas->editor.select(p_anchor, p_caret);
 		canvas->edit_active = true; canvas->sync_edit_selection();
 	} else {
 		canvas->rebuild_layout();
@@ -96,7 +98,8 @@ Vector2i MarkdownLabel::get_source_selection() const {
 	if (!canvas) return {};
 	if (editable) return Vector2i(canvas->editor.anchor, canvas->editor.caret);
 	const_cast<MarkdownLabelCanvas*>(canvas)->rebuild_layout();
-	return Vector2i(canvas->layout_document.source_offset_at(canvas->selection_anchor), canvas->layout_document.source_offset_at(canvas->selection_caret));
+	return Vector2i(canvas->layout_document.source_caret_at_rendered(canvas->selection_anchor, true),
+		canvas->layout_document.source_caret_at_rendered(canvas->selection_caret, true));
 }
 String MarkdownLabel::get_selected_source_text() const {
 	const Vector2i range = get_source_selection();
@@ -105,6 +108,7 @@ String MarkdownLabel::get_selected_source_text() const {
 
 void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 	if (!p_changed || !label || !label->is_editable()) return;
+	edit_preferred_x.reset(); edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
 	raw_text = editor.text;
 	label->raw_text = editor.text;
 	pending_stream_parse = false;
@@ -119,6 +123,13 @@ void MarkdownLabelCanvas::sync_edit_selection(bool p_reveal_caret) {
 	const Rect2 before = edit_caret_rect();
 	const double old_scroll = label && label->get_v_scroll_bar() ? label->get_v_scroll_bar()->get_value() : 0.0;
 	mark_layout_dirty(); rebuild_layout();
+	const auto& layout = layout_document.get_layout();
+	if (layout.is_valid()) {
+		const dockit::HTMLVisualCaret position = layout->get_text_caret_position(
+			layout_document.rendered_offset_at(editor.display_caret()), edit_caret_trailing_affinity, edit_caret_visual_line);
+		edit_caret_visual_line = position.valid ? position.visual_line : -1;
+	}
+	reset_edit_caret_blink();
 	if (label && label->get_v_scroll_bar()) {
 		VScrollBar* scroll = label->get_v_scroll_bar();
 		const Rect2 after = edit_caret_rect();
@@ -136,7 +147,13 @@ void MarkdownLabelCanvas::sync_edit_selection(bool p_reveal_caret) {
 Rect2 MarkdownLabelCanvas::edit_caret_rect() const {
 	const auto& layout = layout_document.get_layout();
 	if (layout.is_null()) return {};
-	return layout->get_text_caret_rect(layout_document.rendered_offset_at(editor.display_caret()));
+	const int64_t rendered_offset = layout_document.rendered_offset_at(editor.display_caret());
+	const dockit::HTMLVisualCaret caret = layout->get_text_caret_position(rendered_offset, edit_caret_trailing_affinity, edit_caret_visual_line);
+	return caret.valid ? caret.rect : layout->get_text_caret_rect(rendered_offset);
+}
+void MarkdownLabelCanvas::reset_edit_caret_blink() {
+	edit_caret_visible = true;
+	edit_caret_blink_elapsed = 0.0;
 }
 void MarkdownLabelCanvas::draw_edit_caret() {
 	if (!has_focus() || !edit_active) return;
@@ -146,7 +163,7 @@ void MarkdownLabelCanvas::draw_edit_caret() {
 		const int64_t to = layout_document.rendered_offset_at(editor.start() + editor.preedit.length());
 		for (const Rect2& rect : layout->get_selection_rects(from, to)) draw_line(Vector2(rect.position.x, rect.get_end().y), rect.get_end(), theme_cache.color.text);
 	}
-	if (!editor.preedit.is_empty() || Time::get_singleton()->get_ticks_msec() % 1000 < 600) {
+	if (!editor.preedit.is_empty() || edit_caret_visible) {
 		const Rect2 rect = edit_caret_rect();
 		if (get_html_visible_rect().intersects(rect)) draw_rect(rect, theme_cache.color.text);
 	}
@@ -231,7 +248,8 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			if (button->is_double_click()) {
 				if (const auto word = dockit::word_boundary_at(editor.text, hit, dockit::get_project_word_language(), 0, -1, label->get_word_selection_mode())) editor.select(word->start, word->end);
 			}
-			edit_preferred_x.reset(); edit_active = true; edit_dragging = !edit_drag_pending;
+			edit_preferred_x.reset(); edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
+			edit_active = true; edit_dragging = !edit_drag_pending;
 			if (edit_dragging) layout_document.begin_edit_marker_latch();
 			if (!has_focus()) grab_focus();
 			sync_edit_selection(false);
@@ -310,18 +328,32 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			edit_preferred_x.reset(); accept_event(); return true;
 		}
 		if (!extend && editor.anchor != editor.caret) next = direction < 0 ? editor.start() : editor.end();
-		edit_preferred_x.reset();
+		edit_preferred_x.reset(); edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
 	} else if (code == KEY_HOME || code == KEY_END) {
 		if (shortcut) next = code == KEY_HOME ? 0 : editor.text.length();
 		else {
 			const Rect2 caret = edit_caret_rect();
 			next = layout_document.source_at_point(Vector2(code == KEY_HOME ? 0 : get_size().x + 1, caret.get_center().y));
 		}
-		edit_preferred_x.reset();
+		edit_preferred_x.reset(); edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
 	} else if (code == KEY_UP || code == KEY_DOWN) {
 		const Rect2 caret = edit_caret_rect();
 		if (!edit_preferred_x) edit_preferred_x = caret.position.x;
-		next = layout_document.source_at_point(Vector2(*edit_preferred_x, code == KEY_UP ? caret.position.y - 1 : caret.get_end().y + 1));
+		const auto& layout = layout_document.get_layout();
+		const int direction = code == KEY_UP ? -1 : 1;
+		const dockit::HTMLVisualCaret moved = layout.is_valid() ? layout->move_text_caret_vertical(
+			layout_document.rendered_offset_at(editor.display_caret()), edit_caret_trailing_affinity,
+			*edit_preferred_x, direction, edit_caret_visual_line,
+			[&](int64_t p_rendered) { return layout_document.has_source_caret_at_rendered(p_rendered); }) : dockit::HTMLVisualCaret();
+		if (moved.valid) {
+			next = layout_document.source_caret_at_rendered(moved.offset, direction > 0);
+			edit_caret_trailing_affinity = moved.trailing_affinity;
+			edit_caret_visual_line = moved.visual_line;
+		} else {
+			next = layout_document.source_at_point(Vector2(*edit_preferred_x,
+				code == KEY_UP ? caret.position.y - 1 : caret.get_end().y + 1));
+			edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
+		}
 	} else if (code == KEY_ENTER || code == KEY_KP_ENTER) {
 		apply_edit(editor.replace("\n")); edit_preferred_x.reset(); accept_event(); return true;
 	} else return false;

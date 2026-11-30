@@ -225,6 +225,88 @@ func _run() -> void:
 	_check(label.text == "中文", "Unicode input was dropped")
 	label.undo()
 	_check(label.text.is_empty(), "Continuous Unicode typing did not undo together")
+	label.size = Vector2(420.0, 560.0)
+	label.text = "abcdefghij\n\nxy\n\nabcdefghij"
+	await process_frame
+	await process_frame
+	var short_line_start: int = label.text.find("xy")
+	var final_line_start: int = label.text.rfind("abcdefghij")
+	label.select_source(8, 8)
+	_canvas(label).grab_focus()
+	_key(KEY_DOWN)
+	var short_line_caret: int = label.get_source_selection().y
+	_check(short_line_caret >= short_line_start and short_line_caret <= short_line_start + 2,
+		"Down did not move to the nearest caret stop in the next visual line")
+	_key(KEY_DOWN)
+	var final_line_caret: int = label.get_source_selection().y
+	_check(abs(final_line_caret - (final_line_start + 8)) <= 1,
+		"Vertical movement did not preserve its preferred X across a short line")
+	label.size = Vector2(160.0, 560.0)
+	label.text = "A long paragraph that wraps across several visual lines and should keep the caret aligned when moving vertically."
+	await process_frame
+	await process_frame
+	label.select_source(14, 14)
+	var wrapped_line_caret_before: int = label.get_source_selection().y
+	_key(KEY_DOWN)
+	var wrapped_line_caret_after: int = label.get_source_selection().y
+	_check(wrapped_line_caret_after > wrapped_line_caret_before,
+		"Down did not advance to the next wrapped visual line")
+	label.size = Vector2(420.0, 560.0)
+	var list_navigation_text: String = "### Lists\n- First item\n- Second item\n  - Nested item\n- [x] A completed task\n- [ ] A task to do\n\n1. First step\n2. Second step\n  1. Nested step"
+	var list_navigation_items: Array[String] = [
+		"First item",
+		"Second item",
+		"Nested item",
+		"A completed task",
+		"A task to do",
+		"First step",
+		"Second step",
+		"Nested step",
+	]
+	var list_navigation_offsets: Array[int] = []
+	for list_item: String in list_navigation_items:
+		list_navigation_offsets.append(list_navigation_text.find(list_item))
+	label.text = list_navigation_text
+	await process_frame
+	await process_frame
+	var list_heading_start: int = list_navigation_text.find("Lists")
+	label.select_source(list_heading_start + 2, list_heading_start + 2)
+	_canvas(label).grab_focus()
+	_key(KEY_DOWN)
+	var first_item_caret: int = label.get_source_selection().y
+	_check(first_item_caret >= list_navigation_offsets[0] and
+		first_item_caret <= list_navigation_offsets[0] + list_navigation_items[0].length(),
+		"Moving down from a heading into a list landed on its marker instead of its text")
+	_key(KEY_UP)
+	var list_heading_caret: int = label.get_source_selection().y
+	_check(list_heading_caret >= list_heading_start and list_heading_caret <= list_heading_start + "Lists".length(),
+		"Moving up from the first list item did not return to the heading")
+	label.select_source(list_navigation_offsets[0] + 3, list_navigation_offsets[0] + 3)
+	_canvas(label).grab_focus()
+	for list_index: int in range(list_navigation_items.size()):
+		var list_caret: int = label.get_source_selection().y
+		var list_start: int = list_navigation_offsets[list_index]
+		_check(list_caret >= list_start and list_caret <= list_start + list_navigation_items[list_index].length(),
+			"List Down navigation missed %s at source offset %d" % [list_navigation_items[list_index], list_caret])
+		if list_index + 1 < list_navigation_items.size():
+			_key(KEY_DOWN)
+	for list_index: int in range(list_navigation_items.size() - 1, 0, -1):
+		_key(KEY_UP)
+		var list_caret: int = label.get_source_selection().y
+		var previous_start: int = list_navigation_offsets[list_index - 1]
+		_check(list_caret >= previous_start and list_caret <= previous_start + list_navigation_items[list_index - 1].length(),
+			"List Up navigation missed %s at source offset %d" % [list_navigation_items[list_index - 1], list_caret])
+	var first_item_end: int = list_navigation_offsets[0] + list_navigation_items[0].length()
+	label.select_source(first_item_end, first_item_end)
+	_canvas(label).grab_focus()
+	_key(KEY_DOWN)
+	var second_item_caret: int = label.get_source_selection().y
+	_check(second_item_caret >= list_navigation_offsets[1] and
+		second_item_caret <= list_navigation_offsets[1] + list_navigation_items[1].length(),
+		"Moving down from a list item's end landed outside the next item")
+	_key(KEY_UP)
+	_check(label.get_source_selection().y == first_item_end,
+		"Moving back up did not restore the list item's end boundary")
 	label.text = "# Empty\n\ntext"
 	label.select_all()
 	label.delete_selection()

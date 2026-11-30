@@ -79,6 +79,12 @@ namespace dockit {
 			const litehtml::element* selection_owner = nullptr;
 			bool selectable = false;
 		};
+		struct VisualCaretLine {
+			float baseline_y = 0;
+			float top = 0;
+			float bottom = 0;
+			std::vector<HTMLVisualCaret> stops;
+		};
 
 		struct ElidedSource {
 			const litehtml::element* element;
@@ -177,6 +183,8 @@ namespace dockit {
 		std::vector<int64_t> selection_scope_starts;
 		std::optional<bool> separator_selectable;
 		std::vector<TextRun> text_runs;
+		mutable bool visual_caret_lines_valid = false;
+		mutable std::vector<VisualCaretLine> visual_caret_lines;
 		struct EmbeddedObjectText {
 			godot::String text;
 			godot::Rect2 box;
@@ -196,6 +204,7 @@ namespace dockit {
 		godot::HashMap<const litehtml::render_item*, std::vector<Text*>> painted_text_by_renderer;
 		godot::HashMap<const litehtml::element*, std::vector<std::pair<Text*, int64_t>>> painted_text_by_source;
 
+		void rebuild_visual_caret_lines() const;
 		void prepare_text_overflow(const litehtml::render_item& p_root, const OverflowTextShaper& p_shaper);
 		void prepare_inline_overflow(const litehtml::render_item_inline_context& p_context, const OverflowTextShaper& p_shaper);
 		bool has_elided_ancestor(const litehtml::render_item& p_item) const;
@@ -290,6 +299,11 @@ namespace dockit {
 		const godot::String& get_accessible_text() const { return accessible_text; }			// 获取应用替代文本后的无障碍文本
 		godot::String get_copyable_text(int64_t p_from, int64_t p_to) const;					// 提取指定文本范围内可复制的内容
 		bool has_selectable_text(int64_t p_from, int64_t p_to) const;							// 检查给定文本范围内是否包含可选择内容
+		HTMLVisualCaret get_text_caret_position(int64_t p_offset, bool p_trailing_affinity = false,
+			int32_t p_visual_line_hint = -1) const;
+		HTMLVisualCaret move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
+			float p_target_x, int p_direction, int32_t p_visual_line_hint = -1,
+			const std::function<bool(int64_t)>& p_is_navigable = {}) const;
 		HTMLSelectionPoint selection_point_at(
 			const godot::Vector2& p_point,
 			std::shared_ptr<litehtml::element> p_target,

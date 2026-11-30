@@ -2,6 +2,7 @@
 
 #include <godot_cpp/classes/text_line.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/rect2.hpp>
 
 #include <memory>
 #include <vector>
@@ -25,6 +26,21 @@ namespace dockit {
 		int64_t end;
 		float ascent;
 		float descent;
+	};
+
+	struct HTMLTextCaret {
+		int64_t offset = 0;
+		bool trailing_affinity = false;
+		godot::Rect2 rect;
+		bool valid = false;
+	};
+
+	struct HTMLVisualCaret {
+		int64_t offset = -1;
+		bool trailing_affinity = false;
+		int32_t visual_line = -1;
+		godot::Rect2 rect;
+		bool valid = false;
 	};
 
 	class HTMLTextLayout {
@@ -77,6 +93,8 @@ namespace dockit {
 			int64_t p_to
 		) const;																				// 获取文本选区对应的绘制矩形
 		int64_t hit_test(double p_x) const;														// 获取指定横坐标对应的文本偏移
+		HTMLTextCaret caret_at(int64_t p_offset, bool p_trailing_affinity = false) const;
+		HTMLTextCaret caret_at_x(double p_x) const;
 		void draw(const godot::TextServer* p_server, const godot::RID& p_canvas, const godot::Vector2& p_position,
 			const godot::Color& p_color) const;													// 绘制已排版的文本
 		void draw_outline(const godot::TextServer* p_server, const godot::RID& p_canvas, const godot::Vector2& p_position,

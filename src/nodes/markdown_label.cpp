@@ -1851,7 +1851,10 @@ bool MarkdownLabelCanvas::is_position_inside_selection(const Vector2& p_position
 }
 
 void MarkdownLabelCanvas::select_all() {
-	if (label && label->is_editable()) { editor.select(0, editor.text.length()); edit_active = true; sync_edit_selection(); return; }
+	if (label && label->is_editable()) {
+		edit_preferred_x.reset(); edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
+		editor.select(0, editor.text.length()); edit_active = true; sync_edit_selection(); return;
+	}
 	flush_pending_layout();
 	rebuild_layout();
 	selection_pointer_x_offset = 0.0f;
@@ -1882,7 +1885,10 @@ String MarkdownLabelCanvas::get_link_uri_at_point(const Vector2& p_position) {
 
 
 void MarkdownLabelCanvas::clear_selection() {
-	if (label && label->is_editable()) { editor.select(editor.caret, editor.caret); sync_edit_selection(false); return; }
+	if (label && label->is_editable()) {
+		edit_preferred_x.reset(); edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
+		editor.select(editor.caret, editor.caret); sync_edit_selection(false); return;
+	}
 	selection_drag_attempt = false;
 	selection_pointer_x_offset = 0.0f;
 	selection_pointer_remap_rect = {};
@@ -2317,8 +2323,8 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	const Ref<HTMLLayout> previous_html = layout_document.get_layout();
 	const dockit::HTMLBoundary previous_anchor = previous_html.is_valid() ? previous_html->text_boundary_at(selection_anchor) : dockit::HTMLBoundary();
 	const dockit::HTMLBoundary previous_caret = previous_html.is_valid() ? previous_html->text_boundary_at(selection_caret) : dockit::HTMLBoundary();
-	const int64_t anchor_source = layout_document.source_offset_at(selection_anchor);
-	const int64_t caret_source = layout_document.source_offset_at(selection_caret);
+	const int64_t anchor_source = layout_document.source_caret_at_rendered(selection_anchor, true);
+	const int64_t caret_source = layout_document.source_caret_at_rendered(selection_caret, true);
 	const auto composition_blocks = editing && !editor.preedit.is_empty() ? composition_layout_blocks() : std::vector<MarkdownBlock>();
 	const Error error = layout_document.update(composition_blocks.empty() ? cached_blocks : composition_blocks, raw_text, source_line_starts, options, theme_cache, label, mermaid_cache,
 		Vector2i(std::max(1, int(width)), height), label ? label->get_resource_base_dir() : String("res://"),
@@ -2489,15 +2495,24 @@ bool MarkdownLabelCanvas::is_rect_visible(const Rect2& p_rect, const Rect2& p_vi
 void MarkdownLabelCanvas::_notification(int p_what) {
 	if (p_what == NOTIFICATION_OS_IME_UPDATE) edit_ime_updated();
 	if (p_what == NOTIFICATION_FOCUS_ENTER && label && label->is_editable()) {
+		reset_edit_caret_blink();
 		set_process_internal(true);
 	}
 	if (p_what == NOTIFICATION_FOCUS_EXIT || p_what == NOTIFICATION_EXIT_TREE || (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible_in_tree())) {
+		edit_caret_visible = false; edit_caret_blink_elapsed = 0.0;
 		close_edit_ime();
 		if (label && label->is_editable() && !(menu && menu->is_visible())) {
 			edit_active = false; edit_dragging = false; layout_document.end_edit_marker_latch(); mark_layout_dirty();
 		}
 	}
 	if (p_what == NOTIFICATION_INTERNAL_PROCESS && label && label->is_editable()) {
+		if (has_focus() && edit_active && editor.preedit.is_empty()) {
+			edit_caret_blink_elapsed += get_process_delta_time();
+			while (edit_caret_blink_elapsed >= 0.65) {
+				edit_caret_blink_elapsed -= 0.65;
+				edit_caret_visible = !edit_caret_visible;
+			}
+		}
 		update_edit_ime(); process_pending_local_images(); queue_redraw();
 		if (edit_dragging) {
 			const Vector2 mouse = label->get_local_mouse_position();
@@ -2787,7 +2802,11 @@ dockit::HTMLSelectionPoint MarkdownLabelCanvas::selection_point_at(const Vector2
 }
 
 void MarkdownLabelCanvas::extend_document_selection(const Vector2& p_position) {
-	if (label && label->is_editable()) { editor.select(editor.anchor, editor.display_to_source(layout_document.source_at_point(p_position))); sync_edit_selection(false); return; }
+	if (label && label->is_editable()) {
+		edit_preferred_x.reset(); edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
+		editor.select(editor.anchor, editor.display_to_source(layout_document.source_at_point(p_position)));
+		sync_edit_selection(false); return;
+	}
 	SourceRevealSelection* reveal = source_reveal_at_point(p_position);
 	if (!reveal) {
 		// 拖到行左右边界之外时仍使用该源码行的端点

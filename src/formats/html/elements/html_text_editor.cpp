@@ -472,18 +472,15 @@ namespace dockit {
 
 	float HTMLTextEditor::line_caret_x(const Line& p_line, int64_t p_offset, std::optional<float> p_near) const {
 		if (!p_line.shaped.is_valid()) return p_line.baseline.x;
-		const auto server = text_server();
-		const auto rid = p_line.shaped.get_rid();
-		const int64_t offset = p_line.shaped.text_start(*server.ptr()) + std::clamp(p_offset, p_line.start, p_line.end) - p_line.start;
-		const Dictionary carets = server->shaped_text_get_carets(rid, offset);
-		const Rect2 leading = carets.get("leading_rect", Rect2());
-		const Rect2 trailing = carets.get("trailing_rect", Rect2());
-		if (leading.size.y <= 0) return p_line.baseline.x + trailing.position.x;
-		if (trailing.size.y <= 0) return p_line.baseline.x + leading.position.x;
+		const int64_t offset = std::clamp(p_offset, p_line.start, p_line.end) - p_line.start;
+		const HTMLTextCaret leading = p_line.shaped.caret_at(offset, false);
+		const HTMLTextCaret trailing = p_line.shaped.caret_at(offset, true);
+		if (!leading.valid) return trailing.valid ? p_line.baseline.x + trailing.rect.position.x : p_line.baseline.x;
+		if (!trailing.valid) return p_line.baseline.x + leading.rect.position.x;
 		const bool use_trailing = p_near ?
-			std::abs(p_line.baseline.x + trailing.position.x - *p_near) < std::abs(p_line.baseline.x + leading.position.x - *p_near) :
+			std::abs(p_line.baseline.x + trailing.rect.position.x - *p_near) < std::abs(p_line.baseline.x + leading.rect.position.x - *p_near) :
 			trailing_affinity;
-		return p_line.baseline.x + (use_trailing ? trailing.position.x : leading.position.x);
+		return p_line.baseline.x + (use_trailing ? trailing.rect.position.x : leading.rect.position.x);
 	}
 
 	size_t HTMLTextEditor::line_at_offset(int64_t p_offset) const {
@@ -583,12 +580,13 @@ namespace dockit {
 		if (index == target) return;
 		const float x = preferred_x.value_or(line_caret_x(lines[index], caret));
 		const auto& line = lines[target];
-		const auto offset = line.start + (line.shaped.is_valid() ? line.shaped.hit_test(x - line.baseline.x) : 0);
+		const HTMLTextCaret caret = line.shaped.is_valid() ? line.shaped.caret_at_x(x - line.baseline.x) : HTMLTextCaret();
+		const auto offset = line.start + (line.shaped.is_valid() ?
+			(caret.valid ? caret.offset : line.shaped.hit_test(x - line.baseline.x)) : 0);
 		set_selection(p_extend ? anchor : offset, offset);
 		preferred_x = x;
 		caret_line_hint = target;
-		trailing_affinity = false;
-		trailing_affinity = line_caret_x(line, caret, x) != line_caret_x(line, caret);
+		trailing_affinity = caret.valid && caret.trailing_affinity;
 		reveal_caret = true;
 	}
 
