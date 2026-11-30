@@ -211,12 +211,18 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 		const int64_t marker_end = local_source_offset(p_marker.source_start + p_marker.text.length() - 1) + 1;
 		const int64_t content_start = local_source_offset(p_marker.content_start);
 		const int64_t content_end = local_source_offset(p_marker.content_end);
+		const std::pair<int64_t, int64_t> marker_group = { content_start, content_end };
+		const bool latched = std::find(edit_marker_latches.begin(), edit_marker_latches.end(), marker_group) != edit_marker_latches.end();
+		bool active = false;
 		if (selection_from == selection_to) {
-			return (selection_from >= content_start && selection_from <= content_end) ||
+			active = (selection_from >= content_start && selection_from <= content_end) ||
 				(selection_from >= marker_start && selection_from <= marker_end);
+		} else {
+			active = (selection_from < content_end && selection_to > content_start) ||
+				(selection_from < marker_end && selection_to > marker_start);
 		}
-		return (selection_from < content_end && selection_to > content_start) ||
-			(selection_from < marker_end && selection_to > marker_start);
+		if (edit_marker_latching && active && !latched) edit_marker_latches.push_back(marker_group);
+		return active || (edit_marker_latching && latched);
 	};
 	const auto append_source_marker = [&](String& r_html, std::vector<int64_t>& r_offsets, const MarkdownInlineSourceMarker& p_marker) {
 		if (!marker_is_active(p_marker)) return;
@@ -1067,6 +1073,8 @@ void MarkdownLayoutDocument::clear() {
 	task_checked_icon_id = 0; task_unchecked_icon_id = 0;
 	has_last_viewport_size = false;
 	previous_has_raw_html = false;
+	edit_selection.reset();
+	end_edit_marker_latch();
 	mapping_source = String();
 	mapping_line_starts = nullptr;
 	generated_chunks.clear();

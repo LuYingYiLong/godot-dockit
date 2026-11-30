@@ -78,6 +78,8 @@ class MarkdownLayoutDocument {
 	bool has_last_viewport_size = false;
 	bool previous_has_raw_html = false;
 	std::optional<godot::Vector2i> edit_selection;
+	bool edit_marker_latching = false;
+	std::vector<std::pair<int64_t, int64_t>> edit_marker_latches;
 	uint32_t previous_render_options = 0;
 	bool needs_reset = false;
 	godot::String mapping_source;
@@ -97,6 +99,8 @@ class MarkdownLayoutDocument {
 
 public:
 	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; } // 设置需要展开源码的选区
+	void begin_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = true; } // 在鼠标选区拖动期间固定已显示的语法标记
+	void end_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = false; } // 结束鼠标选区拖动时重新计算语法标记
 	int64_t source_at_point(const godot::Vector2& p_point) const; // 从文本或对象命中源码端点
 	godot::Error update(const std::vector<MarkdownBlock>& p_blocks, const godot::String& p_source,
 		const std::vector<int64_t>& p_line_starts,

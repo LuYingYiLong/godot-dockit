@@ -2494,7 +2494,7 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 	if (p_what == NOTIFICATION_FOCUS_EXIT || p_what == NOTIFICATION_EXIT_TREE || (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible_in_tree())) {
 		close_edit_ime();
 		if (label && label->is_editable() && !(menu && menu->is_visible())) {
-			edit_active = false; edit_dragging = false; mark_layout_dirty();
+			edit_active = false; edit_dragging = false; layout_document.end_edit_marker_latch(); mark_layout_dirty();
 		}
 	}
 	if (p_what == NOTIFICATION_INTERNAL_PROCESS && label && label->is_editable()) {
@@ -2569,6 +2569,11 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 
 	if (p_what == NOTIFICATION_DRAG_END) {
 		edit_drag_pending = false;
+		if (edit_dragging) {
+			edit_dragging = false;
+			layout_document.end_edit_marker_latch();
+			mark_layout_dirty();
+		}
 		selection_drag_attempt = false;
 		pressed_html_layout.unref();
 		pressed_html_link = 0;

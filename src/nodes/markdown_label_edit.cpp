@@ -42,6 +42,8 @@ void MarkdownLabel::set_editable(bool p_enabled) {
 	if (editable == p_enabled) return;
 	ensure_controls();
 	canvas->close_edit_ime();
+	canvas->edit_dragging = false;
+	canvas->layout_document.end_edit_marker_latch();
 	if (p_enabled) {
 		canvas->flush_pending_layout(); canvas->rebuild_layout();
 		const int64_t anchor = canvas->layout_document.source_offset_at(canvas->selection_anchor);
@@ -230,14 +232,20 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 				if (const auto word = dockit::word_boundary_at(editor.text, hit, dockit::get_project_word_language(), 0, -1, label->get_word_selection_mode())) editor.select(word->start, word->end);
 			}
 			edit_preferred_x.reset(); edit_active = true; edit_dragging = !edit_drag_pending;
+			if (edit_dragging) layout_document.begin_edit_marker_latch();
 			if (!has_focus()) grab_focus();
 			sync_edit_selection(false);
 		} else {
+			const bool was_edit_dragging = edit_dragging;
 			if (edit_drag_pending && !get_viewport()->gui_is_dragging()) {
 				const int64_t hit = layout_document.source_at_point(button->get_position());
 				editor.select(hit, hit); sync_edit_selection(false);
 			}
 			edit_drag_pending = false; edit_dragging = false;
+			if (was_edit_dragging) {
+				layout_document.end_edit_marker_latch();
+				mark_layout_dirty(); sync_edit_selection(false);
+			}
 		}
 		accept_event(); return true;
 	}
