@@ -373,7 +373,21 @@ void fragment() {
 				}
 				else if constexpr (std::is_same_v<Draw, HTMLText>) {
 					Color ink = p_draw.color;
-					if (p_text_server && p_draw.offset >= 0) {
+					if (p_draw.source_replacement && p_text_server && p_draw.selectable) {
+						const int64_t selection_from = CLAMP(p_draw.replacement_selection_from, int64_t(0), p_draw.length);
+						const int64_t selection_to = CLAMP(p_draw.replacement_selection_to, selection_from, p_draw.length);
+						for (const Vector2& range : p_draw.layout.selection(*p_text_server, selection_from, selection_to)) {
+							const Rect2 rect = translate_rect(Rect2(range.x, 0, range.y - range.x, p_draw.layout.height()),
+								p_draw.position + p_offset);
+							if (p_draw.replacement_selection_style) {
+								p_draw.replacement_selection_style->draw(p_canvas, rect);
+							}
+							else {
+								p_server.canvas_item_add_rect(p_canvas, rect, p_draw.replacement_selection_color);
+							}
+						}
+					}
+					else if (p_text_server && p_draw.offset >= 0) {
 						for (const HTMLHighlight* highlight : { &p_search, &p_selection }) {
 							const bool selection = highlight == &p_selection;
 							if (selection && !p_draw.selectable) continue;
@@ -636,7 +650,49 @@ void fragment() {
 	void HTMLCanvasRenderer::submit(CanvasItem& p_canvas, const Vector2& p_position, const Rect2& p_clip,
 		const std::vector<HTMLPaintRun>& p_runs, const std::vector<HTMLPaintGroup>& p_groups, const std::vector<HTMLPaintRun>& p_diagnostics,
 		const HTMLHighlight& p_selection, const HTMLHighlight& p_search, const Vector2& p_viewport_origin, bool p_selection_only,
-		const HTMLTextRenderEffects& p_text_effects) {
+		const HTMLTextRenderEffects& p_text_effects, const HTMLTextReplacement* p_replacement) {
+		std::vector<HTMLPaintRun> replacement_runs;
+		const std::vector<HTMLPaintRun>* render_runs = &p_runs;
+		if (p_replacement && p_replacement->from >= 0 && p_replacement->to > p_replacement->from &&
+			p_replacement->text.layout.is_valid() && p_replacement->text.length > 0) {
+			bool found_text = false;
+			for (const HTMLPaintRun& run : *render_runs) {
+				for (const HTMLPaintCommand& command : run.commands) {
+					const auto* text = std::get_if<HTMLText>(&command);
+					if (!text || !text->selectable || text->offset < 0 || text->length <= 0) continue;
+					const int64_t text_to = text->offset + text->length;
+					if (text->offset >= p_replacement->to || text_to <= p_replacement->from) continue;
+					found_text = true;
+				}
+			}
+			if (found_text) {
+				replacement_runs = p_runs;
+				bool replacement_inserted = false;
+				for (HTMLPaintRun& run : replacement_runs) {
+					std::vector<HTMLPaintCommand> commands;
+					commands.reserve(run.commands.size() + 1);
+					for (const HTMLPaintCommand& command : run.commands) {
+						const auto* text = std::get_if<HTMLText>(&command);
+						if (!text || !text->selectable || text->offset < 0 || text->length <= 0 ||
+							text->offset >= p_replacement->to || text->offset + text->length <= p_replacement->from) {
+							commands.push_back(command);
+							continue;
+						}
+						if (!replacement_inserted) {
+							HTMLText replacement = p_replacement->text;
+							replacement.position = text->position + Vector2(0.0f,
+								text->layout.line_ascent() - replacement.layout.line_ascent());
+							replacement.offset = p_replacement->from;
+							replacement.source_replacement = true;
+							commands.emplace_back(std::move(replacement));
+							replacement_inserted = true;
+						}
+					}
+					run.commands = std::move(commands);
+				}
+				if (replacement_inserted) render_runs = &replacement_runs;
+			}
+		}
 		const uint64_t instance_id = p_canvas.get_instance_id();
 		CanvasDrawing* drawing = drawings.getptr(instance_id);
 		if (!drawing) {
@@ -654,7 +710,7 @@ void fragment() {
 			on_canvas_redraw(instance_id);
 		}
 		// A currently empty scrollport still needs to be redrawn when content scrolls into it.
-		if (p_runs.empty() && p_diagnostics.empty()) return;
+		if (render_runs->empty() && p_diagnostics.empty()) return;
 
 		RenderingServer& server = *RenderingServer::get_singleton();
 		const Ref<TextServer> text_server = TextServerManager::get_singleton()->get_primary_interface();
@@ -812,7 +868,7 @@ void fragment() {
 			};
 		const std::optional<Rect2> clip = p_clip == Rect2() ? std::nullopt : std::optional<Rect2>(p_clip);
 		if (p_selection_only) {
-			for (const HTMLPaintRun& run : p_runs) {
+			for (const HTMLPaintRun& run : *render_runs) {
 				for (const HTMLPaintCommand& command : run.commands) {
 					const auto* text = std::get_if<HTMLText>(&command);
 					if (!text || !text->selectable || text->offset < 0 || text->length <= 0) continue;
@@ -827,7 +883,7 @@ void fragment() {
 			return;
 		}
 		if (p_groups.empty()) {
-			for (const auto& run : p_runs) submit_run(run, root, viewport->get_viewport_rid(), clip);
+			for (const auto& run : *render_runs) submit_run(run, root, viewport->get_viewport_rid(), clip);
 		}
 		else {
 			if (opacity_material.is_null()) {
@@ -837,7 +893,7 @@ void fragment() {
 				opacity_material.instantiate();
 				opacity_material->set_shader(shader);
 			}
-			const auto bounds = group_bounds(p_runs, p_groups);
+			const auto bounds = group_bounds(*render_runs, p_groups);
 			const auto first_surface = drawing->surfaces.size();
 			drawing->order_passes = std::any_of(p_groups.begin(), p_groups.end(), [](const HTMLPaintGroup& p_group) {
 				return p_group.captures_filter_backdrop;
@@ -1052,7 +1108,7 @@ void fragment() {
 						};
 					std::size_t run = scene.first_run;
 					const auto add_runs = [&](std::size_t p_end) {
-						for (; run < p_end; ++run) add_layer(run, false, run_bounds(p_runs[run]), p_runs[run].depth_plane);
+						for (; run < p_end; ++run) add_layer(run, false, run_bounds((*render_runs)[run]), (*render_runs)[run].depth_plane);
 						};
 					for (std::size_t child = p_scene + 1; child < scene.after_group; child = p_groups[child].after_group) {
 						const auto& group = p_groups[child];
@@ -1073,7 +1129,7 @@ void fragment() {
 									p_target.canvas, p_target.viewport, p_limit, p_scope, p_blend_output);
 							}
 							else {
-								submit_run(p_runs[p_layer.index], p_target.canvas, p_target.viewport, p_limit);
+								submit_run((*render_runs)[p_layer.index], p_target.canvas, p_target.viewport, p_limit);
 							}
 						};
 					for (const auto& slice : slices) {
@@ -1136,7 +1192,7 @@ void fragment() {
 					const auto submit_runs_until = [&](std::size_t p_end) {
 						const auto destination = active_surface();
 						for (; p_first < p_end; ++p_first)
-							submit_run(p_runs[p_first], destination.canvas, destination.viewport, p_limit);
+							submit_run((*render_runs)[p_first], destination.canvas, destination.viewport, p_limit);
 						};
 					for (std::size_t child = p_child; child < p_after; child = p_groups[child].after_group) {
 						const auto& group = p_groups[child];
@@ -1262,7 +1318,7 @@ void fragment() {
 					}
 					submit_runs_until(p_last);
 				};
-			submit_range(submit_range, 0, p_runs.size(), 0, p_groups.size(), root, viewport->get_viewport_rid(), clip);
+			submit_range(submit_range, 0, render_runs->size(), 0, p_groups.size(), root, viewport->get_viewport_rid(), clip);
 			if (drawing->order_passes) drawing->order_surface_passes(server, viewport->get_viewport_rid(), first_surface);
 		}
 		target = RID();

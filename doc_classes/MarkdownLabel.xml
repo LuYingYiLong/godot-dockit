@@ -153,7 +153,7 @@
 		<method name="get_selected_text" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the currently selected plain text, or an empty string if nothing is selected.
+				Returns the currently selected plain text, or an empty string if nothing is selected. When source markup selection is active, returns the selected range from the revealed Markdown source line.
 			</description>
 		</method>
 		<method name="get_v_scroll_bar" qualifiers="const">
@@ -209,6 +209,12 @@
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] if text selection is enabled. The default value is [code]true[/code].
+			</description>
+		</method>
+		<method name="is_source_markup_selection_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if selecting a Markdown ATX heading from its first visible character temporarily replaces its rendered text with the source line.
 			</description>
 		</method>
 		<method name="get_word_selection_mode" qualifiers="const">
@@ -382,6 +388,13 @@
 				Sets whether text selection with the mouse is enabled.
 			</description>
 		</method>
+		<method name="set_source_markup_selection_enabled">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Enables or disables replacing a Markdown ATX heading with its source line when the selection begins at the heading's first visible character.
+			</description>
+		</method>
 		<method name="set_word_selection_mode">
 			<return type="void" />
 			<param index="0" name="mode" type="int" enum="MarkdownLabel.WordSelectionMode" />
@@ -485,6 +498,9 @@
 		</member>
 		<member name="selection_enabled" type="bool" setter="set_selection_enabled" getter="is_selection_enabled" default="true">
 			If [code]true[/code], text can be selected with the mouse.
+		</member>
+		<member name="source_markup_selection_enabled" type="bool" setter="set_source_markup_selection_enabled" getter="is_source_markup_selection_enabled" default="true">
+			If [code]true[/code], a selection beginning at the first visible character in one Markdown ATX heading temporarily replaces its rendered text with the original Markdown source line. The original selection maps to the corresponding heading text; newly revealed Markdown markers are not selected automatically. While dragging, the source selection can be adjusted in either direction across the source line. The revealed source line can also be selected in a new mouse gesture. The source view hides when the selection covers neither the heading text nor its Markdown prefix; selecting the prefix alone keeps it visible. Selecting only later heading characters does not reveal the source. Copying a qualifying selection copies only the highlighted source range. [method get_selected_text] returns the highlighted source range while the source is revealed.
 		</member>
 		<member name="word_selection_mode" type="int" setter="set_word_selection_mode" getter="get_word_selection_mode" enum="MarkdownLabel.WordSelectionMode" default="0">
 			Controls how double-click selection finds word boundaries. Auto uses Jieba for Simplified Chinese when the optional [code]JiebaSegment[/code] class is available and TextServer for other languages. Jieba mode falls back to TextServer if the class is unavailable.

@@ -900,6 +900,25 @@ int64_t MarkdownLayoutDocument::rendered_offset_at(int64_t p_source) const {
 	return closest;
 }
 
+bool MarkdownLayoutDocument::rendered_range_for_source_range(int64_t p_source_from, int64_t p_source_to,
+	int64_t& r_rendered_from, int64_t& r_rendered_to) const {
+	r_rendered_from = 0;
+	r_rendered_to = 0;
+	if (p_source_to <= p_source_from) return false;
+	int64_t first = -1;
+	int64_t last = -1;
+	for (int64_t rendered = 0; rendered < int64_t(rendered_source_offsets.size()); ++rendered) {
+		const int64_t source = rendered_source_offsets[rendered];
+		if (source < p_source_from || source >= p_source_to) continue;
+		if (first < 0) first = rendered;
+		last = rendered;
+	}
+	if (first < 0) return false;
+	r_rendered_from = first;
+	r_rendered_to = last + 1;
+	return true;
+}
+
 void MarkdownLayoutDocument::clear() {
 	layout.unref(); source_blocks.clear(); source_lines.clear(); rendered_source_offsets.clear(); visual_source_lines.clear(); textures.clear(); theme_css = String(); author_css = String(); footnotes.clear();
 	source_open_attributes.clear();

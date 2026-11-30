@@ -17,6 +17,7 @@
 #include <godot_cpp/classes/scroll_container.hpp>
 #include <godot_cpp/classes/style_box.hpp>
 #include <godot_cpp/classes/text_paragraph.hpp>
+#include <godot_cpp/classes/text_line.hpp>
 #include <godot_cpp/classes/text_server.hpp>
 #include <godot_cpp/classes/texture2d.hpp>
 #include <godot_cpp/classes/v_scroll_bar.hpp>
@@ -26,6 +27,7 @@
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/vector2i.hpp>
 
+#include <optional>
 #include <vector>
 
 namespace godot {
@@ -136,6 +138,21 @@ class MarkdownLabelCanvas : public Control {
 	friend class MarkdownLabel;
 
 private:
+	struct SourceRevealSelection {
+		String source_text;
+		int64_t source_line_start = 0;
+		int64_t rendered_from = 0;
+		int64_t rendered_to = 0;
+		int64_t source_prefix_end = 0;
+		int64_t source_content_from = 0;
+		int64_t source_content_to = 0;
+		int32_t heading_level = 1;
+		Ref<TextLine> text_line;
+		Vector2 position;
+		int64_t source_selection_anchor = 0;
+		int64_t source_selection_caret = 0;
+	};
+	std::optional<SourceRevealSelection> source_reveal_selection;
 	MarkdownLabel* label = nullptr;
 	String raw_text;
 	String plain_text;
@@ -201,6 +218,9 @@ private:
 	double pending_layout_elapsed_msec = 0.0;
 
 	void mark_layout_dirty();
+	void refresh_source_reveal_selection();
+	void update_source_reveal_visibility();
+	String get_selected_copy_text();
 	void reset_source_line_starts();
 	void append_source_line_starts(int64_t p_previous_length);
 	MarkdownParseOptions get_parse_options() const;
@@ -221,6 +241,8 @@ private:
 	void scroll_html_input(const Vector2& p_position, const Ref<InputEvent>& p_event);
 	void on_margin_gui_input(const Ref<InputEvent>& p_event);
 	void update_pointer(const Vector2& p_position);
+	bool source_reveal_contains_point(const Vector2& p_position) const;
+	int64_t source_reveal_hit_test(const Vector2& p_position) const;
 	void queue_pointer_update();
 	void refresh_pointer();
 	static void refresh_after_html_edit(uint64_t p_canvas);
@@ -350,6 +372,7 @@ private:
 	bool parse_gfm = true;
 	bool parse_mermaid = false;
 	bool selection_enabled = true;
+	bool source_markup_selection_enabled = false;
 	WordSelectionMode word_selection_mode = WORD_SELECTION_MODE_AUTO;
 	bool deselect_on_focus_loss_enabled = true;
 	bool drag_and_drop_selection_enabled = true;
@@ -447,6 +470,8 @@ public:
 
 	void set_selection_enabled(bool p_enabled);													// 设置是否允许选择文本
 	bool is_selection_enabled() const;															// 返回是否启用文本选择功能
+	void set_source_markup_selection_enabled(bool p_enabled);										// 设置选中标题时是否显示 Markdown 源码
+	bool is_source_markup_selection_enabled() const;												// 返回选中标题时是否显示 Markdown 源码
 
 	void set_deselect_on_focus_loss_enabled(bool p_enabled);									// 设置失焦时清除选区功能
 	bool is_deselect_on_focus_loss_enabled() const;												// 返回是否启用失焦时清除选区功能

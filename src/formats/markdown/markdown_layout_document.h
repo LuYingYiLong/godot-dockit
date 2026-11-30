@@ -104,6 +104,12 @@ public:
 	double y_to_source_line(double p_y, int32_t p_line_count) const; // 将文档纵向位置映射为源码行
 	int64_t source_offset_at(int64_t p_rendered) const; // 将选区端点定位到原始源码
 	int64_t rendered_offset_at(int64_t p_source) const; // 在新 DOM 中恢复源码端点
+	bool rendered_range_for_source_range(
+		int64_t p_source_from,
+		int64_t p_source_to,
+		int64_t& r_rendered_from,
+		int64_t& r_rendered_to
+	) const; // 返回源码范围内可见文本对应的排版范围
 	void invalidate_theme() { needs_reset = true; } // 保留布局实例并请求重建主题配置
 	void clear(); // 清除文档、布局与资源缓存
 	int32_t get_rebuilt_nodes() const { return rebuilt_nodes; } // 获取最近一次更新替换的顶层节点数

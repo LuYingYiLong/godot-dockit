@@ -45,6 +45,11 @@ namespace dockit {
 		std::optional<godot::Color> selection_foreground;
 		std::optional<godot::Color> selection_background;
 		const litehtml::element* selection_owner = nullptr;
+		bool source_replacement = false;
+		const godot::StyleBox* replacement_selection_style = nullptr;
+		godot::Color replacement_selection_color;
+		int64_t replacement_selection_from = 0;
+		int64_t replacement_selection_to = 0;
 	};
 
 	struct HTMLTextRenderEffects {
@@ -87,6 +92,12 @@ namespace dockit {
 		int64_t to = 0;
 		const godot::StyleBox* style = nullptr;
 		godot::Color color;
+	};
+
+	struct HTMLTextReplacement {
+		int64_t from = 0;
+		int64_t to = 0;
+		HTMLText text;
 	};
 
 	struct HTMLPaintFilter {

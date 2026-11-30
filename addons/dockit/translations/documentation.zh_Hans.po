@@ -3241,6 +3241,18 @@ msgstr "为 [code]true[/code] 时，流式追加的内容分批解析和排版�
 msgid "If [code]true[/code], text can be selected with the mouse."
 msgstr "为 [code]true[/code] 时，可以用鼠标选择文本。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid "If [code]true[/code], a selection beginning at the first visible character in one Markdown ATX heading temporarily replaces its rendered text with the original Markdown source line. The original selection maps to the corresponding heading text; newly revealed Markdown markers are not selected automatically. While dragging, the source selection can be adjusted in either direction across the source line. The revealed source line can also be selected in a new mouse gesture. The source view hides when the selection covers neither the heading text nor its Markdown prefix; selecting the prefix alone keeps it visible. Selecting only later heading characters does not reveal the source. Copying a qualifying selection copies only the highlighted source range. [method get_selected_text] returns the highlighted source range while the source is revealed."
+msgstr "为 [code]true[/code] 时，如果选区从单个 Markdown ATX 标题的首个可见字符开始，会暂时将渲染文字替换为原始 Markdown 源码行。原选区会映射到对应的标题文字；新显示的 Markdown 标记不会自动选中。拖动时可以沿源码行向任一方向调整选区，也可以在源码行显示后通过新的鼠标手势选择该行。当选区既不覆盖标题文字也不覆盖 Markdown 前缀时，源码显示会收起；只选择前缀也会保持显示。只选择标题后续字符时不会显示源码。符合条件的选区复制时只会复制高亮的源码范围。显示源码行时，[method get_selected_text] 返回高亮的源码范围。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Returns [code]true[/code] if selecting a Markdown ATX heading from its first visible character temporarily replaces its rendered text with the source line."
+msgstr "如果从 Markdown ATX 标题的首个可见字符开始选择时会将渲染文字暂时替换为源码行，则返回 [code]true[/code]。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Enables or disables replacing a Markdown ATX heading with its source line when the selection begins at the heading's first visible character."
+msgstr "启用或停用在选区从 Markdown ATX 标题首个可见字符开始时，将其替换为源码行的功能。"
+
 #. doc_classes/HTMLOListElement.xml
 msgid "If [code]true[/code], the [code]reversed[/code] attribute is present and numbering counts down."
 msgstr "为 [code]true[/code] 时存在 [code]reversed[/code] 属性，编号按降序排列。"
@@ -5538,8 +5550,8 @@ msgid "Returns the current text size in pixels, or [code]0.0[/code] when there i
 msgstr "返回当前字号，单位为像素。没有布局时返回 [code]0.0[/code]。"
 
 #. doc_classes/MarkdownLabel.xml
-msgid "Returns the currently selected plain text, or an empty string if nothing is selected."
-msgstr "返回当前选中的纯文本。未选中文本时返回空字符串。"
+msgid "Returns the currently selected plain text, or an empty string if nothing is selected. When source markup selection is active, returns the selected range from the revealed Markdown source line."
+msgstr "返回当前选中的纯文本；未选中文本时返回空字符串。显示 Markdown 源码行时，返回该源码行中的选中范围。"
 
 #. doc_classes/CSSRule.xml
 msgid ""
