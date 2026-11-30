@@ -812,3 +812,8 @@ The editor's HTML source preview outlines visible elements with CSS declaration 
 | `unsupported_value` | `grid-template-areas: "head head" "head ."` |
 
 Diagnostics cover declarations reached by the stylesheet parser. For a declaration using `var()`, the value is checked when Dockit resolves it on an element. Drawing diagnostics identify the winning declaration after shorthand expansion. Use `get_render_error()` for parse and layout failures.
+
+
+## Markdown source editing
+
+`MarkdownLabel.editable` provides source-based editing with whole-block source expansion for paragraphs, lists, tables, images and footnotes. It temporarily disables HTML, LaTeX and Mermaid rendering, preserving their configured property values. HTML and formulas display as literal source; Mermaid displays as a normal code block. The same rendering override applies while `source_markup_selection_enabled` is enabled. Embedded HTML controls are therefore not interactive in these source modes. See [Markdown editing](markdown_editing.md) for source selections, editing APIs and undo behavior.

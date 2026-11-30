@@ -153,7 +153,7 @@
 		<method name="get_selected_text" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the currently selected plain text, or an empty string if nothing is selected. When source markup selection is active, returns the selected range from the revealed Markdown source line.
+				Returns selected rendered text in reading mode, including selected revealed source characters. When [member editable] is enabled, returns exactly the selected Markdown source characters.
 			</description>
 		</method>
 		<method name="get_v_scroll_bar" qualifiers="const">
@@ -392,7 +392,7 @@
 			<return type="void" />
 			<param index="0" name="enabled" type="bool" />
 			<description>
-				Enables or disables replacing a Markdown ATX heading with its source line when the selection begins at the heading's first visible character.
+				Sets whether selections reveal Markdown heading source. Also overrides extension rendering as described by [member source_markup_selection_enabled].
 			</description>
 		</method>
 		<method name="set_word_selection_mode">
@@ -437,8 +437,81 @@
 				Sets whether streaming mode is enabled. When [code]true[/code], [method append_text] performs incremental re-parsing for better performance with real-time text output.
 			</description>
 		</method>
+		<method name="set_editable">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Enables or disables source-based Markdown editing. Stored parsing and selection properties are preserved; see [member editable].
+			</description>
+		</method>
+		<method name="is_editable" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether direct Markdown editing is enabled.
+			</description>
+		</method>
+		<method name="insert_text_at_caret">
+			<return type="void" />
+			<param index="0" name="text" type="String" />
+			<description>
+				When [member editable] is enabled, replaces the source selection with [param text] as one undoable edit. Normalizes line endings to LF and does not repair Markdown syntax.
+			</description>
+		</method>
+		<method name="delete_selection">
+			<return type="void" />
+			<description>
+				Deletes only the selected source characters when [member editable] is enabled. Unselected markup is preserved.
+			</description>
+		</method>
+		<method name="undo">
+			<return type="void" />
+			<description>
+				Undoes a source edit and restores its previous selection. Does nothing unless [member editable] is enabled.
+			</description>
+		</method>
+		<method name="redo">
+			<return type="void" />
+			<description>
+				Redoes an undone source edit and restores its resulting selection. Does nothing unless [member editable] is enabled.
+			</description>
+		</method>
+		<method name="has_undo" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether a source edit can be undone. History survives toggling [member editable], but external document replacement, clearing, loading, or appending resets it.
+			</description>
+		</method>
+		<method name="has_redo" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether an undone source edit can be redone. A new edit clears the redo branch.
+			</description>
+		</method>
+		<method name="select_source">
+			<return type="void" />
+			<param index="0" name="anchor" type="int" />
+			<param index="1" name="caret" type="int" />
+			<description>
+				Sets directional source selection endpoints [param anchor] and [param caret], clamped to the document. Offsets count Godot String characters, not UTF-8 bytes. In editing mode the selected blocks expand to source; in reading mode the range maps to rendered text.
+			</description>
+		</method>
+		<method name="get_source_selection" qualifiers="const">
+			<return type="Vector2i" />
+			<description>
+				Returns source selection endpoints as anchor in x and caret in y. The selected interval excludes its upper endpoint.
+			</description>
+		</method>
+		<method name="get_selected_source_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the original Markdown characters covered by the current source selection, including selected delimiters and newlines.
+			</description>
+		</method>
 	</methods>
 	<members>
+		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="false">
+			Enables direct Markdown editing. Active paragraphs and complex blocks expand to their original source and return to preview when left. Editing uses source character offsets, supports keyboard input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is always available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter inserts a newline without automatic list continuation. Tab keeps focus navigation. Deletion changes only selected source characters. Turning editing off cancels unconfirmed IME text and preserves committed edits and undo history. No files are saved automatically.
+		</member>
 		<member name="autowrap_mode" type="int" setter="set_autowrap_mode" getter="get_autowrap_mode" enum="TextServer.AutowrapMode" default="3">
 			If set to something other than [constant TextServer.AUTOWRAP_OFF], rendered Markdown text wraps inside the control bounds.
 		</member>
@@ -499,8 +572,8 @@
 		<member name="selection_enabled" type="bool" setter="set_selection_enabled" getter="is_selection_enabled" default="true">
 			If [code]true[/code], text can be selected with the mouse.
 		</member>
-		<member name="source_markup_selection_enabled" type="bool" setter="set_source_markup_selection_enabled" getter="is_source_markup_selection_enabled" default="true">
-			If [code]true[/code], a selection beginning at the first visible character in one Markdown ATX heading temporarily replaces its rendered text with the original Markdown source line. The original selection maps to the corresponding heading text; newly revealed Markdown markers are not selected automatically. While dragging, the source selection can be adjusted in either direction across the source line. The revealed source line can also be selected in a new mouse gesture. The source view hides when the selection covers neither the heading text nor its Markdown prefix; selecting the prefix alone keeps it visible. Selecting only later heading characters does not reveal the source. Copying a qualifying selection copies only the highlighted source range. [method get_selected_text] returns the highlighted source range while the source is revealed.
+		<member name="source_markup_selection_enabled" type="bool" setter="set_source_markup_selection_enabled" getter="is_source_markup_selection_enabled" default="false">
+			Reveals a Markdown ATX heading source line when its first visible grapheme or its markup is selected. Revealing does not expand an existing selection; the newly visible markers can be selected freely. Source hides immediately when neither the trigger grapheme nor the markers are selected. Cross-block selection includes markers that fall inside its source interval. This property also temporarily disables HTML, LaTeX, and Mermaid rendering while preserving their configured values. [member editable] always enables source editing independently of this stored property.
 		</member>
 		<member name="word_selection_mode" type="int" setter="set_word_selection_mode" getter="get_word_selection_mode" enum="MarkdownLabel.WordSelectionMode" default="0">
 			Controls how double-click selection finds word boundaries. Auto uses Jieba for Simplified Chinese when the optional [code]JiebaSegment[/code] class is available and TextServer for other languages. Jieba mode falls back to TextServer if the class is unavailable.
@@ -549,7 +622,12 @@
 		</signal>
 		<signal name="text_changed">
 			<description>
-				Emitted when the Markdown text changes via [method set_markdown_text], [method append_text], [method clear], or [method load_markdown_file].
+				Emitted when source text changes through editing, undo/redo, [method set_markdown_text], [method append_text], [method clear], or [method load_markdown_file]. IME preedit and selection-only changes do not emit this signal.
+			</description>
+		</signal>
+		<signal name="text_edited">
+			<description>
+				Emitted after a user edit, editing API call, undo, or redo changes the source. Also emits [signal text_changed]. External text assignment and IME preedit do not emit this signal.
 			</description>
 		</signal>
 	</signals>
@@ -566,7 +644,19 @@
 		<constant name="MENU_SELECT_ALL" value="1" enum="MenuItems">
 			Context menu item ID for the Select All action.
 		</constant>
-		<constant name="MENU_MAX" value="2" enum="MenuItems">
+		<constant name="MENU_CUT" value="2" enum="MenuItems">
+			Context menu item ID for the Cut editing action.
+		</constant>
+		<constant name="MENU_PASTE" value="3" enum="MenuItems">
+			Context menu item ID for the Paste editing action.
+		</constant>
+		<constant name="MENU_UNDO" value="4" enum="MenuItems">
+			Context menu item ID for the Undo editing action.
+		</constant>
+		<constant name="MENU_REDO" value="5" enum="MenuItems">
+			Context menu item ID for the Redo editing action.
+		</constant>
+		<constant name="MENU_MAX" value="6" enum="MenuItems">
 			Represents the total number of menu items. Used for bounds checking.
 		</constant>
 		<constant name="ACCESS_RESOURCES" value="0" enum="Access">

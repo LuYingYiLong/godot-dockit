@@ -309,6 +309,12 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\nodes\markdown_label_edit.cpp">
+      <Filter>Source Files\nodes</Filter>
+    </ClCompile>
+    <ClCompile Include="src\formats\markdown\markdown_edit_controller.cpp">
+      <Filter>Source Files\formats\markdown</Filter>
+    </ClCompile>
     <ClCompile Include="src\editor\dockit_editor_translations.cpp">
       <Filter>Source Files\editor</Filter>
     </ClCompile>
@@ -1016,6 +1022,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\formats\markdown\markdown_edit_controller.h">
+      <Filter>Header Files\formats\markdown</Filter>
+    </ClInclude>
     <ClInclude Include="src\editor\dockit_editor_translations.h">
       <Filter>Header Files\editor</Filter>
     </ClInclude>

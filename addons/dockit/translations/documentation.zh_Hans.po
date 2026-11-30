@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 16:22+0800\n"
+"POT-Creation-Date: 2026-11-30 20:20+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -132,6 +132,10 @@ msgstr "[code]focus[/code]、[code]blur[/code]、[code]focusin[/code] 和 [code]
 #. doc_classes/HTMLSubmitEvent.xml
 msgid "A form event for [code]submit[/code] and [code]reset[/code]."
 msgstr "[code]submit[/code] 与 [code]reset[/code] 的表单事件。"
+
+#. doc_classes/HTMLFormDataEvent.xml
+msgid "A form event that exposes the entries collected for submission."
+msgstr "提供本次表单提交数据项的表单事件。"
 
 #. doc_classes/RSTReferenceIndex.xml
 msgid "A generated index for navigation between reStructuredText documents."
@@ -1855,10 +1859,30 @@ msgstr "按文档顺序连接解析后的文本节点，包含隐藏内容，跳
 msgid "Context menu item ID for the Copy action."
 msgstr "上下文菜单中“复制”操作的项目 ID。"
 
+# | msgid "Context menu item ID for the Copy action."
+#. doc_classes/MarkdownLabel.xml
+msgid "Context menu item ID for the Cut editing action."
+msgstr "剪切编辑操作的上下文菜单条目 ID"
+
+# | msgid "Context menu item ID for the Select All action."
+#. doc_classes/MarkdownLabel.xml
+msgid "Context menu item ID for the Paste editing action."
+msgstr "粘贴编辑操作的上下文菜单条目 ID"
+
+# | msgid "Context menu item ID for the Copy action."
+#. doc_classes/MarkdownLabel.xml
+msgid "Context menu item ID for the Redo editing action."
+msgstr "重做编辑操作的上下文菜单条目 ID"
+
 #. doc_classes/MarkdownLabel.xml
 #. doc_classes/RestructuredtextLabel.xml
 msgid "Context menu item ID for the Select All action."
 msgstr "上下文菜单中“全选”操作的项目 ID。"
+
+# | msgid "Context menu item ID for the Copy action."
+#. doc_classes/MarkdownLabel.xml
+msgid "Context menu item ID for the Undo editing action."
+msgstr "撤销编辑操作的上下文菜单条目 ID"
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
@@ -2252,6 +2276,12 @@ msgstr "公式的默认背景和内容边距。"
 #. doc_classes/MarkdownLabel.xml
 msgid "Deferred streaming layout flush interval in milliseconds. Clamped to [code][1, 1000][/code]."
 msgstr "延迟流式排版的刷新间隔，单位为毫秒。取值限制在 [code][1, 1000][/code]。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Deletes only the selected source characters when [member editable] is enabled. Unselected markup "
+"is preserved."
+msgstr "当 [member editable] 启用时，仅删除选中的源码字符，保留未选中的标记"
 
 # | msgid "" "Deletes the top-level rule at the given zero-based [param index]. Returns [constant "
 # | "ERR_INVALID_PARAMETER] for a stale handle or invalid index."
@@ -2688,6 +2718,12 @@ msgstr "导航或历史记录跳转更改当前 URL 后发出。"
 msgid "Emitted after a reset button restores the form's default values."
 msgstr "重置按钮恢复表单默认值后发出。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Emitted after a user edit, editing API call, undo, or redo changes the source. Also emits [signal"
+" text_changed]. External text assignment and IME preedit do not emit this signal."
+msgstr "用户编辑、编辑 API 调用、撤销或重做修改源码后发出，同时发出 [signal text_changed]，外部文本赋值和 IME 预编辑不发出此信号"
+
 #. doc_classes/HTMLPrintLayout.xml
 msgid ""
 "Emitted after layout and remote resource requests have finished. Check [method get_error] and "
@@ -2777,19 +2813,22 @@ msgstr ""
 "已启用的 [code]<button type=\"button\">[/code] 通过鼠标点击、Enter、空格键或 [method activate_element] "
 "激活时发出。在同一个按钮的不同后代上按下和松开也可以激活按钮。信号传入 [HTMLButtonElement] 句柄。"
 
+# | msgid "" "Emitted when the Markdown text changes via [method set_markdown_text], [method
+# | append_text], " "[method clear], or [method load_markdown_file]."
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Emitted when source text changes through editing, undo/redo, [method set_markdown_text], [method "
+"append_text], [method clear], or [method load_markdown_file]. IME preedit and selection-only "
+"changes do not emit this signal."
+msgstr ""
+"通过编辑、撤销重做、[method set_markdown_text]、[method append_text]、[method clear] 或 [method "
+"load_markdown_file] 修改源码时发出，IME 预编辑和仅改变选区不发出此信号"
+
 #. doc_classes/MarkdownLabel.xml
 msgid ""
 "Emitted when the Markdown parser encounters a warning, such as a broken image or an unrecognized "
 "block type."
 msgstr "Markdown 解析器遇到警告时发出，例如图片无法加载或遇到无法识别的块类型。"
-
-#. doc_classes/MarkdownLabel.xml
-msgid ""
-"Emitted when the Markdown text changes via [method set_markdown_text], [method append_text], "
-"[method clear], or [method load_markdown_file]."
-msgstr ""
-"通过 [method set_markdown_text]、[method append_text]、[method clear] 或 [method load_markdown_file] "
-"修改 Markdown 文本时发出。"
 
 #. doc_classes/MermaidLabel.xml
 msgid ""
@@ -2868,12 +2907,33 @@ msgid ""
 "not reset counters or invalidate cached layout. Disabled statistics do not read phase timers."
 msgstr "启用累计布局统计，默认关闭。切换统计开关不会清空计数或使布局缓存失效。关闭统计时不读取阶段计时器"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Enables direct Markdown editing. Active paragraphs and complex blocks expand to their original "
+"source and return to preview when left. Editing uses source character offsets, supports keyboard "
+"input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is always "
+"available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their "
+"stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter "
+"inserts a newline without automatic list continuation. Tab keeps focus navigation. Deletion "
+"changes only selected source characters. Turning editing off cancels unconfirmed IME text and "
+"preserves committed edits and undo history. No files are saved automatically."
+msgstr ""
+"启用 Markdown 直接编辑，活动段落和复杂块展开为原始源码，离开后恢复预览；编辑按源码字符偏移进行，支持键盘输入、IME、剪贴板、文本拖放和撤销重做，始终允许选择文本；临时禁用 "
+"LaTeX、Mermaid 和 HTML 渲染而不修改原属性值，HTML 与公式按原文显示，Mermaid 作为代码块显示；Enter 插入换行且不自动续写列表，Tab "
+"保留焦点导航；删除仅修改选中的源码字符；关闭编辑会取消未确认的 IME 内容，保留已提交修改及撤销历史；不会自动保存文件"
+
 #. doc_classes/HTMLLabel.xml
 msgid ""
 "Enables local and registered [HTMLBehavior] scripts at runtime. Network script URLs are rejected."
 " Replacing the document, disabling behaviors, or leaving the scene tree detaches current "
 "instances and cancels their asynchronous work."
 msgstr "启用本地和已登记的 [HTMLBehavior] 脚本。网络脚本 URL 会被拒绝。替换文档、禁用行为或离开场景树会分离当前实例并取消其异步任务。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Enables or disables source-based Markdown editing. Stored parsing and selection properties are "
+"preserved; see [member editable]."
+msgstr "启用或禁用基于源码的 Markdown 编辑，保留原有解析和选区属性值，详见 [member editable]"
 
 #. doc_classes/LatexLabel3D.xml
 msgid "Enables or disables the specified draw flag."
@@ -3240,18 +3300,6 @@ msgstr "为 [code]true[/code] 时，流式追加的内容分批解析和排版�
 #. doc_classes/MarkdownLabel.xml
 msgid "If [code]true[/code], text can be selected with the mouse."
 msgstr "为 [code]true[/code] 时，可以用鼠标选择文本。"
-
-#. doc_classes/MarkdownLabel.xml
-msgid "If [code]true[/code], a selection beginning at the first visible character in one Markdown ATX heading temporarily replaces its rendered text with the original Markdown source line. The original selection maps to the corresponding heading text; newly revealed Markdown markers are not selected automatically. While dragging, the source selection can be adjusted in either direction across the source line. The revealed source line can also be selected in a new mouse gesture. The source view hides when the selection covers neither the heading text nor its Markdown prefix; selecting the prefix alone keeps it visible. Selecting only later heading characters does not reveal the source. Copying a qualifying selection copies only the highlighted source range. [method get_selected_text] returns the highlighted source range while the source is revealed."
-msgstr "为 [code]true[/code] 时，如果选区从单个 Markdown ATX 标题的首个可见字符开始，会暂时将渲染文字替换为原始 Markdown 源码行。原选区会映射到对应的标题文字；新显示的 Markdown 标记不会自动选中。拖动时可以沿源码行向任一方向调整选区，也可以在源码行显示后通过新的鼠标手势选择该行。当选区既不覆盖标题文字也不覆盖 Markdown 前缀时，源码显示会收起；只选择前缀也会保持显示。只选择标题后续字符时不会显示源码。符合条件的选区复制时只会复制高亮的源码范围。显示源码行时，[method get_selected_text] 返回高亮的源码范围。"
-
-#. doc_classes/MarkdownLabel.xml
-msgid "Returns [code]true[/code] if selecting a Markdown ATX heading from its first visible character temporarily replaces its rendered text with the source line."
-msgstr "如果从 Markdown ATX 标题的首个可见字符开始选择时会将渲染文字暂时替换为源码行，则返回 [code]true[/code]。"
-
-#. doc_classes/MarkdownLabel.xml
-msgid "Enables or disables replacing a Markdown ATX heading with its source line when the selection begins at the heading's first visible character."
-msgstr "启用或停用在选区从 Markdown ATX 标题首个可见字符开始时，将其替换为源码行的功能。"
 
 #. doc_classes/HTMLOListElement.xml
 msgid "If [code]true[/code], the [code]reversed[/code] attribute is present and numbering counts down."
@@ -3971,6 +4019,12 @@ msgstr "从零基 [param offset] 开始读取至多 [param count] 个字节。�
 #. doc_classes/RestructuredtextLabel.xml
 msgid "Rebuilds the layout for the current document text."
 msgstr "重新构建当前文档文本的布局。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Redoes an undone source edit and restores its resulting selection. Does nothing unless [member "
+"editable] is enabled."
+msgstr "重做已撤销的源码编辑并恢复编辑后的选区，仅在 [member editable] 启用时执行"
 
 #. doc_classes/RSTReferenceIndex.xml
 msgid ""
@@ -4838,6 +4892,12 @@ msgstr "选中的文本可以拖放到支持文本拖放数据的 Godot 控件�
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
+"Returns [code]true[/code] if selecting a Markdown ATX heading from its first visible character "
+"temporarily replaces its rendered text with the source line."
+msgstr "如果从 Markdown ATX 标题的首个可见字符开始选择时会将渲染文字暂时替换为源码行，则返回 [code]true[/code]。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
 "Returns [code]true[/code] if streaming layout updates are coalesced instead of being applied on "
 "every [method append_text] call."
 msgstr "流式排版更新会合并处理时，返回 [code]true[/code]。启用后每次调用 [method append_text] 时无需立即更新布局。"
@@ -5288,6 +5348,18 @@ msgstr "返回此文档命名空间对应的持久化存储。同一命名空间
 msgid "Returns print layout, resource, and PDF export limitations collected so far."
 msgstr "返回目前收集到的打印布局、资源和 PDF 导出限制。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns selected rendered text in reading mode, including selected revealed source characters. "
+"When [member editable] is enabled, returns exactly the selected Markdown source characters."
+msgstr "阅读模式返回选中的渲染文本，包括已展开且选中的源码字符；当 [member editable] 启用时，精确返回选中的 Markdown 源码字符"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns source selection endpoints as anchor in x and caret in y. The selected interval excludes "
+"its upper endpoint."
+msgstr "返回源码选区端点，x 为锚点，y 为光标，选中区间不包含较大的端点"
+
 #. doc_classes/HTMLBehavior.xml
 msgid ""
 "Returns storage shared by behavior instances on this [HTMLLabel] and retained across its "
@@ -5548,10 +5620,6 @@ msgstr "返回该内层滚动容器的当前偏移，单位为 CSS 像素。"
 #. doc_classes/TeXRender.xml
 msgid "Returns the current text size in pixels, or [code]0.0[/code] when there is no layout."
 msgstr "返回当前字号，单位为像素。没有布局时返回 [code]0.0[/code]。"
-
-#. doc_classes/MarkdownLabel.xml
-msgid "Returns the currently selected plain text, or an empty string if nothing is selected. When source markup selection is active, returns the selected range from the revealed Markdown source line."
-msgstr "返回当前选中的纯文本；未选中文本时返回空字符串。显示 Markdown 源码行时，返回该源码行中的选中范围。"
 
 #. doc_classes/CSSRule.xml
 msgid ""
@@ -6064,6 +6132,12 @@ msgstr "按树顺序返回 [HTMLOptionElement] 选项句柄的快照。"
 msgid "Returns the ordered selection endpoints as offsets into [method get_plain_text]."
 msgstr "返回按从小到大排列的选区端点，以 [method get_plain_text] 的字符偏移表示。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns the original Markdown characters covered by the current source selection, including "
+"selected delimiters and newlines."
+msgstr "返回源码选区覆盖的原始 Markdown 字符，包括已选中的标记和换行"
+
 # | msgid "Represents the [code]<hr>[/code] element."
 #. doc_classes/RSTDocument.xml
 msgid "Returns the original [code].rst[/code] source path."
@@ -6368,10 +6442,25 @@ msgstr "返回是否已打开文档。"
 msgid "Returns whether a listener canceled this request."
 msgstr "返回监听器是否已取消此请求。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns whether a source edit can be undone. History survives toggling [member editable], but "
+"external document replacement, clearing, loading, or appending resets it."
+msgstr "返回是否存在可撤销的源码编辑，切换 [member editable] 保留历史，外部替换、清空、加载或追加文档会清除历史"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Returns whether an undone source edit can be redone. A new edit clears the redo branch."
+msgstr "返回是否存在可重做的源码编辑，新编辑会清除重做分支"
+
 #. doc_classes/HTMLLabel.xml
 #. doc_classes/HTMLLayout.xml
 msgid "Returns whether cumulative layout statistics are enabled."
 msgstr "返回是否启用了累计布局统计"
+
+# | msgid "Returns whether a document is open."
+#. doc_classes/MarkdownLabel.xml
+msgid "Returns whether direct Markdown editing is enabled."
+msgstr "返回是否启用 Markdown 直接编辑"
 
 #. doc_classes/MermaidRender.xml
 msgid "Returns whether the Merman backend is available in this build."
@@ -6481,6 +6570,20 @@ msgstr "返回此目标是否为 [param type] 注册了至少一个监听器。"
 #. doc_classes/HTMLSelection.xml
 msgid "Returns zero for an empty selection or one when a live range is attached."
 msgstr "选区为空时返回零，关联实时范围时返回一。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Reveals a Markdown ATX heading source line when its first visible grapheme or its markup is "
+"selected. Revealing does not expand an existing selection; the newly visible markers can be "
+"selected freely. Source hides immediately when neither the trigger grapheme nor the markers are "
+"selected. Cross-block selection includes markers that fall inside its source interval. This "
+"property also temporarily disables HTML, LaTeX, and Mermaid rendering while preserving their "
+"configured values. [member editable] always enables source editing independently of this stored "
+"property."
+msgstr ""
+"当 Markdown ATX "
+"标题的首个可见字素或标记被选中时显示其源码行，显示源码不会扩大已有选区，新增标记可自由选择；触发字素和标记均未被选中时立即恢复预览；跨块选区包含其源码区间内的标记；此属性还会临时禁用 "
+"HTML、LaTeX 和 Mermaid 渲染并保留原配置值；[member editable] 始终独立启用源码编辑，不受此属性保存值影响"
 
 #. doc_classes/HTMLAnimation.xml
 msgid "Reverses the playback direction on the same layout clock."
@@ -6763,6 +6866,15 @@ msgstr "设置选区的两个端点，并保留选择方向。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
+"Sets directional source selection endpoints [param anchor] and [param caret], clamped to the "
+"document. Offsets count Godot String characters, not UTF-8 bytes. In editing mode the selected "
+"blocks expand to source; in reading mode the range maps to rendered text."
+msgstr ""
+"设置带方向的源码选区端点 [param anchor] 和 [param caret]，并限制在文档范围内，偏移按 Godot String 字符计数，不是 UTF-8 "
+"字节；编辑模式展开选中块的源码，阅读模式映射为渲染文本选区"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
 "Sets how often deferred streaming layout updates are flushed. Clamped to the range [code][1, "
 "1000][/code]. The default value is [code]33[/code]."
 msgstr "设置执行延迟流式排版更新的间隔。取值限制在 [code][1, 1000][/code]。默认值为 [code]33[/code]。"
@@ -6950,6 +7062,12 @@ msgstr "设置是否启用逐字显示时的滚动跟随。MarkdownLabel 提供�
 #. doc_classes/RestructuredtextLabel.xml
 msgid "Sets whether selected text can be dragged to Godot controls that accept text drag-and-drop data."
 msgstr "设置是否允许将选中的文本拖放到支持文本拖放数据的 Godot 控件中。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Sets whether selections reveal Markdown heading source. Also overrides extension rendering as "
+"described by [member source_markup_selection_enabled]."
+msgstr "设置选区是否显示 Markdown 标题源码，并按 [member source_markup_selection_enabled] 的说明临时覆盖扩展语法渲染"
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
@@ -7250,6 +7368,15 @@ msgstr "烘焙此页面时使用的 [PDFReader] 渲染标志。默认值包含 [
 msgid "The [RSTDocument] resource to display. Its source path is used to resolve relative resource paths."
 msgstr "用于显示的 [RSTDocument] 资源。该资源的源文件路径用于解析相对资源路径。"
 
+#. doc_classes/HTMLFormDataEvent.xml
+msgid ""
+"The [code]formdata[/code] event is dispatched after a form passes validation and its successful "
+"controls are collected. Its [member form_data] can be edited by listeners; the resulting entries "
+"are reported through [signal HTMLLabel.form_submitted]."
+msgstr ""
+"表单通过验证并收集成功控件的数据后会派发 [code]formdata[/code] 事件。监听器可以修改其 [member form_data]，修改后的数据会通过 [signal "
+"HTMLLabel.form_submitted] 报告。"
+
 #. doc_classes/HTMLClipboardEvent.xml
 msgid ""
 "The [member clipboard_data] payload is limited to [code]text/plain[/code]. Cancelling "
@@ -7302,18 +7429,6 @@ msgid ""
 "The button that initiated the submission, or [code]null[/code] for a programmatic submit or a "
 "reset."
 msgstr "触发提交的按钮；脚本提交或重置时为 [code]null[/code]。"
-
-#. doc_classes/HTMLFormDataEvent.xml
-msgid "A form event that exposes the entries collected for submission."
-msgstr "提供本次表单提交数据项的表单事件。"
-
-#. doc_classes/HTMLFormDataEvent.xml
-msgid "The [code]formdata[/code] event is dispatched after a form passes validation and its successful controls are collected. Its [member form_data] can be edited by listeners; the resulting entries are reported through [signal HTMLLabel.form_submitted]."
-msgstr "表单通过验证并收集成功控件的数据后会派发 [code]formdata[/code] 事件。监听器可以修改其 [member form_data]，修改后的数据会通过 [signal HTMLLabel.form_submitted] 报告。"
-
-#. doc_classes/HTMLFormDataEvent.xml
-msgid "The ordered submission entries. Each dictionary contains [code]name[/code] and [code]value[/code]."
-msgstr "按顺序排列的提交数据项。每个字典包含 [code]name[/code] 和 [code]value[/code]。"
 
 #. doc_classes/HTMLButtonElement.xml
 msgid "The button's source [code]name[/code] attribute."
@@ -7867,6 +7982,10 @@ msgid ""
 "targets."
 msgstr "用于解析跨文档 [code]:ref:[/code] 目标的可选生成 [RSTReferenceIndex]。"
 
+#. doc_classes/HTMLFormDataEvent.xml
+msgid "The ordered submission entries. Each dictionary contains [code]name[/code] and [code]value[/code]."
+msgstr "按顺序排列的提交数据项。每个字典包含 [code]name[/code] 和 [code]value[/code]。"
+
 #. doc_classes/HTMLStyleElement.xml
 msgid ""
 "The original CSS text of the element. Read edited CSSOM rules using [method get_stylesheet_id] "
@@ -8287,6 +8406,12 @@ msgstr "将独立片段和现有句柄迁移到当前布局。模板拥有的片
 msgid "Translates the current transform."
 msgstr "平移当前变换。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Undoes a source edit and restores its previous selection. Does nothing unless [member editable] "
+"is enabled."
+msgstr "撤销源码编辑并恢复之前的选区，仅在 [member editable] 启用时执行"
+
 #. doc_classes/HTMLLabel.xml
 msgid "Unmounts component instances and schedules registration and mounting again."
 msgstr "卸载组件实例并安排重新注册和挂载"
@@ -8448,6 +8573,12 @@ msgid ""
 "Uses the resource's font size and font color in preference to the theme. Changes to a shared "
 "resource update the formula. The glyphs use the embedded math fonts."
 msgstr "优先使用该资源的字号和字体颜色。共享资源发生变化时会更新公式。公式字形来自内置数学字体。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"When [member editable] is enabled, replaces the source selection with [param text] as one "
+"undoable edit. Normalizes line endings to LF and does not repair Markdown syntax."
+msgstr "当 [member editable] 启用时，以 [param text] 替换源码选区并记录为一个可撤销操作，将换行统一为 LF，不自动修复 Markdown 语法"
 
 #. doc_classes/HTMLFieldSetElement.xml
 msgid ""

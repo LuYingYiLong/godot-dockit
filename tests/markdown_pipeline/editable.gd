@@ -1,0 +1,148 @@
+extends SceneTree
+
+
+var _failures: Array[String]
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(p_passed: bool, p_message: String) -> void:
+	if not p_passed:
+		_failures.append(p_message)
+		push_error(p_message)
+
+
+func _canvas(p_node: Node) -> Control:
+	if p_node.get_class() == "MarkdownLabelCanvas":
+		return p_node as Control
+	for child: Node in p_node.get_children(true):
+		var found: Control = _canvas(child)
+		if found != null:
+			return found
+	return null
+
+
+func _key(p_code: Key, p_unicode: int = 0, p_shift: bool = false) -> void:
+	var event: InputEventKey = InputEventKey.new()
+	event.pressed = true
+	event.keycode = p_code
+	event.unicode = p_unicode
+	event.shift_pressed = p_shift
+	root.push_input(event, true)
+
+
+func _run() -> void:
+	var label: MarkdownLabel = MarkdownLabel.new()
+	label.size = Vector2(760.0, 560.0)
+	root.add_child(label)
+	_check(not label.editable, "Editing unexpectedly enabled by default")
+	label.text = "# Title\n\nParagraph **bold**\n\n| A | B |\n|--|--|\n| X | Y |"
+	label.editable = true
+	var edits: Array[int] = []
+	label.text_edited.connect(func() -> void: edits.append(1))
+	label.select_source(2, 7)
+	label.insert_text_at_caret("Changed")
+	_check(label.text.begins_with("# Changed"), "Source replacement lost the heading marker")
+	_check(label.get_rendered_html().contains("Changed"), "Edited source did not update the actual layout DOM")
+	_check(label.get_source_selection() == Vector2i(9, 9), "Replacement caret did not use source offsets")
+	_check(label.has_undo(), "Edit did not record undo")
+	label.undo()
+	_check(label.text.begins_with("# Title") and label.get_selected_source_text() == "Title", "Undo did not restore source and selection")
+	label.redo()
+	_check(label.text.begins_with("# Changed"), "Redo failed")
+	label.editable = false
+	var unchanged: String = label.text
+	label.insert_text_at_caret("blocked")
+	label.undo()
+	_check(label.text == unchanged and label.has_undo(), "Read mode changed text or discarded history")
+	label.editable = true
+	label.undo()
+	_check(label.text.begins_with("# Title"), "Mode switch lost undo history")
+	label.text = "# Hello\r\n\r\nWorld"
+	_check(not label.text.contains("\r") and not label.has_undo(), "External text did not normalize or reset history")
+	label.select_source(2, 7)
+	label.delete_selection()
+	_check(label.text.begins_with("# "), "Deleting selected text implicitly removed unselected markup")
+	label.text = "| Same | Same |\n|--|--|\n| Same | Same |"
+	var last: int = label.text.rfind("Same")
+	label.select_source(last, last + 4)
+	_check(label.get_selected_text() == "Same", "Table source selection was not exact")
+	_check(label.get_rendered_html().contains("dockit-source-edit"), "Table did not expand into editable source")
+	label.insert_text_at_caret("End")
+	_check(label.text.ends_with("End |"), "Repeated table content was edited at the wrong occurrence")
+	label.undo()
+	_check(label.text.ends_with("Same |"), "Table edit undo failed")
+	label.clear_selection()
+	label.text = ""
+	label.select_source(0, 0)
+	label.insert_text_at_caret("中\r\n文")
+	_check(label.text == "中\n文", "Empty document insertion or LF normalization failed")
+	label.select_source(0, label.text.length())
+	_check(label.get_selected_text() == label.text, "Source select all lost newlines")
+	label.text = "A"
+	label.select_source(1, 1)
+	await process_frame
+	await process_frame
+	_canvas(label).grab_focus()
+	_key(KEY_B, 98)
+	_key(KEY_C, 99)
+	_check(label.text == "Abc", "Keyboard input did not edit source")
+	label.undo()
+	_check(label.text == "A", "Continuous typing was not one undo transaction")
+	label.redo()
+	_key(KEY_ENTER)
+	_key(KEY_D, 100)
+	_check(label.text == "Abc\nd", "Keyboard Enter did not insert a literal newline")
+	label.text = "e" + String.chr(0x301)
+	label.select_source(label.text.length(), label.text.length())
+	_key(KEY_BACKSPACE)
+	_check(label.text.is_empty(), "Backspace split a combining grapheme")
+	label.undo()
+	_check(label.get_source_selection() == Vector2i(2, 2), "Undoing Backspace did not restore the collapsed caret")
+	label.text = "a\n\nb\n\nc"
+	for n: int in range(12):
+		label.select_source(6, 7)
+		label.insert_text_at_caret("c" if n % 2 == 0 else "d")
+		_check(label.get_rendered_html().contains("a") and label.get_rendered_html().contains("b"), "Incremental middle edit lost a stable prefix")
+	label.text = "\n\nFirst\n\nLast"
+	label.select_source(0, 0)
+	label.insert_text_at_caret("Start")
+	_check(label.text.begins_with("Start\n\nFirst"), "Leading blank source lines were not editable")
+	label.text = ""
+	label.select_source(0, 0)
+	_key(KEY_NONE, 0x4e2d)
+	_key(KEY_NONE, 0x6587)
+	_check(label.text == "中文", "Unicode input was dropped")
+	label.undo()
+	_check(label.text.is_empty(), "Continuous Unicode typing did not undo together")
+	label.text = "# Empty\n\ntext"
+	label.select_all()
+	label.delete_selection()
+	_check(label.text.is_empty(), "Deleting the entire document failed")
+	label.undo()
+	_check(label.text == "# Empty\n\ntext", "Whole-document undo failed")
+	label.append_text("\nTail")
+	_check(not label.has_undo(), "External append retained stale history")
+	label.parse_html = true
+	label.parse_latex = true
+	label.parse_mermaid = true
+	label.text = "<div>**literal**</div>\n\n$a_b*c$\n\n$$\na_b*c\n$$\n\n~~~mermaid\ngraph LR\nA-->B\n~~~"
+	await process_frame
+	var html: String = label.get_rendered_html()
+	_check(not html.contains("display-formula") and not html.contains("mermaid-"), "Editing started formula or Mermaid rendering")
+	_check(html.contains("&lt;div&gt;") and html.contains("**literal**") and html.contains("a_b*c"), "Literal extensions were parsed or dropped")
+	_check(label.parse_html and label.parse_latex and label.parse_mermaid, "Mode override overwrote user settings")
+	_check(edits.size() >= 10, "User edits did not emit text_edited")
+	label.selection_enabled = false
+	label.html_interaction_enabled = true
+	_check(not label.selection_enabled and label.html_interaction_enabled, "Effective editing behavior overwrote stored inspector properties")
+	label.select_source(0, 5)
+	_check(label.get_selected_text() == label.text.substr(0, 5), "Editing did not force effective selection")
+	label.editable = false
+	_check(not label.selection_enabled and label.html_interaction_enabled, "Mode exit did not restore stored behavior settings")
+	label.queue_free()
+	await process_frame
+	print("Markdown editable regression: %d failures" % _failures.size())
+	quit(0 if _failures.is_empty() else 1)

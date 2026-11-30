@@ -250,6 +250,7 @@ struct MarkdownParseOptions {
 	bool parse_html = false;
 	bool parse_mermaid = false;
 	bool soft_break_as_line_break = false;
+	bool literal_extensions = false;
 };
 
 // 解析 Markdown

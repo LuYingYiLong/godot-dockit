@@ -4,6 +4,7 @@
 #include "formats/html/html_interaction_controller.h"
 #include "formats/html/text/html_text_selection.h"
 #include "formats/markdown/markdown_parser.h"
+#include "formats/markdown/markdown_edit_controller.h"
 #include "formats/markdown/markdown_layout_document.h"
 #include "formats/mermaid/mermaid_render.h"
 
@@ -160,6 +161,25 @@ private:
 	float selection_pointer_x_offset = 0.0f;
 	Rect2 selection_pointer_remap_rect;
 	MarkdownLabel* label = nullptr;
+	dockit::MarkdownEditController editor;
+	String edit_parsed_text;
+	uint32_t edit_parsed_options = UINT32_MAX;
+	bool edit_active = false;
+	bool edit_dragging = false;
+	bool edit_drag_pending = false;
+	bool ime_committing = false;
+	uint64_t ime_commit_frame = 0;
+	std::optional<int32_t> edit_ime_window;
+	std::optional<float> edit_preferred_x;
+	bool process_edit_input(const Ref<InputEvent>& p_event);
+	void apply_edit(bool p_text_changed, bool p_reveal_caret = true);
+	void sync_edit_selection(bool p_reveal_caret = true);
+	Rect2 edit_caret_rect() const;
+	void update_edit_ime();
+	void close_edit_ime();
+	void edit_ime_updated();
+	void draw_edit_caret();
+	std::vector<MarkdownBlock> composition_layout_blocks() const;
 	String raw_text;
 	String plain_text;
 	std::vector<MarkdownCanvasItem> items;
@@ -277,6 +297,8 @@ public:
 
 	void _gui_input(const Ref<InputEvent>& p_event) override;									// 处理控件收到的 GUI 输入事件
 	void _draw() override;																		// 绘制文档内容
+	bool _can_drop_data(const Vector2& p_position, const Variant& p_data) const override; // 检查可编辑文本拖放
+	void _drop_data(const Vector2& p_position, const Variant& p_data) override; // 插入或移动拖放源码
 	Variant _get_drag_data(const Vector2& p_at_position) override;								// 根据当前位置构造拖动数据
 	Vector2 _get_minimum_size() const override;													// 返回控件所需的最小尺寸
 
@@ -339,6 +361,10 @@ public:
 	enum MenuItems {
 		MENU_COPY,
 		MENU_SELECT_ALL,
+		MENU_CUT,
+		MENU_PASTE,
+		MENU_UNDO,
+		MENU_REDO,
 		MENU_MAX
 	};
 
@@ -380,6 +406,7 @@ private:
 	Ref<CSSStyleSheet> stylesheet;
 	bool parse_gfm = true;
 	bool parse_mermaid = false;
+	bool editable = false;
 	bool selection_enabled = true;
 	bool source_markup_selection_enabled = false;
 	WordSelectionMode word_selection_mode = WORD_SELECTION_MODE_AUTO;
@@ -477,6 +504,17 @@ public:
 	void set_extra_font_size(int32_t p_extra);													// 设置附加字号
 	int32_t get_extra_font_size() const;														// 返回附加字号
 
+	void set_editable(bool p_enabled); // 设置 Markdown 编辑模式
+	bool is_editable() const; // 获取编辑模式状态
+	void insert_text_at_caret(const String& p_text); // 在源码光标处替换选区
+	void delete_selection(); // 删除源码选区
+	void undo(); // 撤销编辑
+	void redo(); // 重做编辑
+	bool has_undo() const; // 检查撤销记录
+	bool has_redo() const; // 检查重做记录
+	void select_source(int64_t p_anchor, int64_t p_caret); // 按源码字符偏移设置选区
+	Vector2i get_source_selection() const; // 获取有方向的源码选区
+	String get_selected_source_text() const; // 获取选中的原始 Markdown
 	void set_selection_enabled(bool p_enabled);													// 设置是否允许选择文本
 	bool is_selection_enabled() const;															// 返回是否启用文本选择功能
 	void set_source_markup_selection_enabled(bool p_enabled);										// 设置选中标题时是否显示 Markdown 源码

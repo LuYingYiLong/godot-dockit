@@ -26,6 +26,7 @@ struct MarkdownGeneratedChunk {
 struct MarkdownSourceBlock {
 	uint64_t id = 0;
 	uint64_t content_hash = 0;
+	bool source_expanded = false;
 	MarkdownBlockType type = MARKDOWN_BLOCK_PARAGRAPH;
 	int32_t line = 0;
 	int32_t end_line = 0;
@@ -76,6 +77,7 @@ class MarkdownLayoutDocument {
 	godot::Vector2i last_viewport_size;
 	bool has_last_viewport_size = false;
 	bool previous_has_raw_html = false;
+	std::optional<godot::Vector2i> edit_selection;
 	uint32_t previous_render_options = 0;
 	bool needs_reset = false;
 	godot::String mapping_source;
@@ -94,6 +96,8 @@ class MarkdownLayoutDocument {
 		int32_t p_prefix_block_count);
 
 public:
+	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; } // 设置需要展开源码的选区
+	int64_t source_at_point(const godot::Vector2& p_point) const; // 从文本或对象命中源码端点
 	godot::Error update(const std::vector<MarkdownBlock>& p_blocks, const godot::String& p_source,
 		const std::vector<int64_t>& p_line_starts,
 		const MarkdownParseOptions& p_options,

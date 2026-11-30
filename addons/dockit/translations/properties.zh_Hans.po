@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-29 16:22+0800\n"
+"POT-Creation-Date: 2026-11-30 20:20+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -146,6 +146,15 @@ msgstr "DPI"
 #. src/nodes/restructuredtext_label.cpp
 msgid "Drag and Drop Selection Enabled"
 msgstr "允许拖放选区"
+
+#. src/nodes/markdown_label.cpp
+msgid "Editable"
+msgstr "可编辑"
+
+# | msgid "Rendering"
+#. src/nodes/markdown_label.cpp
+msgid "Editing"
+msgstr "编辑"
 
 #. src/nodes/html_label.cpp
 msgid "Event Debug"
@@ -323,10 +332,6 @@ msgstr "滚动跟随可见字符"
 msgid "Selection Enabled"
 msgstr "启用文本选择"
 
-#. src/nodes/markdown_label.cpp
-msgid "Source Markup Selection Enabled"
-msgstr "选中时显示 Markdown 源码"
-
 #. src/nodes/latex_label_3d.cpp
 msgid "Shaded"
 msgstr "着色"
@@ -340,17 +345,21 @@ msgstr "启用快捷键"
 msgid "Soft Break Mode"
 msgstr "软换行模式"
 
+#. src/nodes/markdown_label.cpp
+msgid "Source Markup Selection Enabled"
+msgstr "选中时显示 Markdown 源码"
+
 #. src/nodes/html_label.cpp
 msgid "Storage Namespace"
 msgstr "存储命名空间"
 
 #. src/nodes/markdown_label.cpp
-msgid "Streaming Enabled"
-msgstr "启用流式输出"
-
-#. src/nodes/markdown_label.cpp
 msgid "Streaming"
 msgstr "流式输出"
+
+#. src/nodes/markdown_label.cpp
+msgid "Streaming Enabled"
+msgstr "启用流式输出"
 
 #. src/nodes/html_label.cpp
 #. src/nodes/markdown_label.cpp

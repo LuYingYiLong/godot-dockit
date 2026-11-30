@@ -776,7 +776,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 		};
 
 	auto skip_inline_latex = [&](size_t& r_pos) {
-		if (p_options.parse_latex && raw[r_pos] == '$') {
+		if ((p_options.parse_latex || p_options.literal_extensions) && raw[r_pos] == '$') {
 			const int64_t end = find_inline_latex_end(raw, r_pos);
 			if (end >= 0) {
 				r_pos = static_cast<size_t>(end);
@@ -787,7 +787,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 	};
 
 	auto find_format_close = [&](size_t start, const std::string& marker) -> size_t {
-		if (!p_options.parse_latex && !p_options.parse_html) {
+		if (!p_options.parse_latex && !p_options.parse_html && !p_options.literal_extensions) {
 			return raw.find(marker, start);
 		}
 		for (size_t i = start; i < len; i++) {
@@ -795,8 +795,13 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				continue;
 			}
 			dockit::MarkdownHTMLTag tag;
-			if (p_options.parse_html && raw[i] == '<' && dockit::scan_markdown_html_tag(raw, i, tag)) {
-				i = tag.end - 1;
+			if ((p_options.parse_html || p_options.literal_extensions) && raw[i] == '<' && dockit::scan_markdown_html_tag(raw, i, tag)) {
+				size_t end = tag.end;
+				if (p_options.literal_extensions && !tag.closing && !tag.self_closing) {
+					size_t closing_end = end;
+					if (dockit::find_markdown_html_close(raw, tag, closing_end) != std::string::npos) end = closing_end;
+				}
+				i = end - 1;
 				continue;
 			}
 			if (raw.compare(i, marker.length(), marker) == 0) {
@@ -821,8 +826,13 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				continue;
 			}
 			dockit::MarkdownHTMLTag tag;
-			if (p_options.parse_html && raw[i] == '<' && dockit::scan_markdown_html_tag(raw, i, tag)) {
-				i = tag.end - 1;
+			if ((p_options.parse_html || p_options.literal_extensions) && raw[i] == '<' && dockit::scan_markdown_html_tag(raw, i, tag)) {
+				size_t end = tag.end;
+				if (p_options.literal_extensions && !tag.closing && !tag.self_closing) {
+					size_t closing_end = end;
+					if (dockit::find_markdown_html_close(raw, tag, closing_end) != std::string::npos) end = closing_end;
+				}
+				i = end - 1;
 				continue;
 			}
 			unsigned char byte = static_cast<unsigned char>(raw[i]);
@@ -880,6 +890,23 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			continue;
 		}
 
+		if (p_options.literal_extensions) {
+			if (raw[pos] == '$') {
+				const int64_t close = find_inline_latex_end(raw, pos);
+				if (close >= 0) { emit_plain(pos, size_t(close + 1)); pos = size_t(close + 1); continue; }
+			}
+			if (raw[pos] == '<') {
+				dockit::MarkdownHTMLTag tag;
+				if (dockit::scan_markdown_html_tag(raw, pos, tag)) {
+					size_t end = tag.end;
+					if (!tag.closing && !tag.self_closing) {
+						size_t closing_end = end;
+						if (dockit::find_markdown_html_close(raw, tag, closing_end) != std::string::npos) end = closing_end;
+					}
+					emit_plain(pos, end); pos = end; continue;
+				}
+			}
+		}
 		if (raw[pos] == '\\' && pos + 1 < len) {
 			const char32_t next = raw[pos + 1];
 			if (next == '\\' || next == '`' || next == '*' || next == '_' || next == '{' || next == '}' || next == '[' || next == ']' || next == '(' || next == ')' || next == '#' || next == '+' || next == '-' || next == '.' || next == '!' || next == '|' || (p_options.parse_latex && next == '$') || (p_options.parse_html && (next == '<' || next == '&'))) {
@@ -1278,7 +1305,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				continue;
 			}
 			if (raw[i] == '\n' || raw[i] == '\\' || raw[i] == '*' || raw[i] == '[' || raw[i] == '!' || raw[i] == '`' || raw[i] == '=' || raw[i] == '<' ||
-				(p_options.parse_gfm && raw[i] == '~') || (p_options.parse_latex && raw[i] == '$')) {
+				(p_options.parse_gfm && raw[i] == '~') || ((p_options.parse_latex || p_options.literal_extensions) && raw[i] == '$')) {
 				next_special = i;
 				break;
 			}
@@ -1492,7 +1519,7 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			continue;
 		}
 
-		if (p_options.parse_html) {
+		if (p_options.parse_html || p_options.literal_extensions) {
 			if (const auto range = dockit::scan_markdown_html_block(lines, index, max_index, !paragraph_accumulator.is_empty())) {
 				flush_all();
 				state.in_list = false;
@@ -1528,7 +1555,7 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			}
 		}
 
-		if (p_options.parse_latex && get_indent(line) <= 3) {
+		if ((p_options.parse_latex || p_options.literal_extensions) && get_indent(line) <= 3) {
 			const String trimmed = trim_left_indent(line);
 			if (trimmed.begins_with("$$") && !trimmed.begins_with("$$$")) {
 				int32_t closing_line = index;

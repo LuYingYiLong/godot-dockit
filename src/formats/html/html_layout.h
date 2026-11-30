@@ -443,6 +443,7 @@ public:
 	godot::Vector2i get_content_size() const;													// 返回最近一次成功排版的内容尺寸
 	godot::String get_plain_text() const;														// 返回排版后的可复制文本
 	godot::String get_accessible_text() const;													// 返回应用 CSS 替代文本后的无障碍文本
+	godot::Rect2 get_text_caret_rect(int64_t p_offset) const; // 获取文本光标的排版矩形
 	int64_t hit_test_text(const godot::Vector2& p_position) const;								// 返回离指定文档坐标最近的文本光标偏移
 	bool hit_test_selectable_text(
 		const godot::Vector2& p_position,

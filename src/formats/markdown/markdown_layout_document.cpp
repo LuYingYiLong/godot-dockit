@@ -267,7 +267,7 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 	const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid) {
 	const auto inline_html = [&](const String& p_text) { return render_inline(p_text, p_options, p_theme, p_mermaid); };
 	switch (p_block.type) {
-		case MARKDOWN_BLOCK_HTML: return p_options.parse_html ? p_block.text : escape(p_block.text);
+		case MARKDOWN_BLOCK_HTML: return p_options.parse_html ? p_block.text : "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
 		case MARKDOWN_BLOCK_HEADING: {
 			const String tag = "h" + String::num_int64(CLAMP(p_block.level, 1, 6));
 			return "<" + tag + " id=\"" + escape(p_block.anchor) + "\">" + inline_html(p_block.text) + "</" + tag + ">";
@@ -303,6 +303,7 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 			return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" + mapped_code(p_block.text) + "</code></pre>";
 		}
 		case MARKDOWN_BLOCK_LATEX: {
+			if (p_options.literal_extensions) return "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
 			const String key = "res://__dockit_runtime/display-formula-" + String::num_uint64(p_block.argument.hash()) + ".png";
 			Ref<MarkdownFormulaTexture> texture;
 			texture.instantiate();
@@ -390,7 +391,7 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	rebuilt_nodes = 0;
 	retained_nodes = 0;
 	const uint32_t render_options = uint32_t(p_options.parse_latex) | (uint32_t(p_options.parse_gfm) << 1) |
-		(uint32_t(p_options.parse_html) << 2) | (uint32_t(p_options.parse_mermaid) << 3) | (uint32_t(p_options.soft_break_as_line_break) << 4);
+		(uint32_t(p_options.parse_html) << 2) | (uint32_t(p_options.parse_mermaid) << 3) | (uint32_t(p_options.soft_break_as_line_break) << 4) | (uint32_t(p_options.literal_extensions) << 5);
 	std::vector<std::vector<String>> block_references(p_blocks.size());
 	HashMap<String, int32_t> current_footnotes;
 	if (p_source.contains("[^")) {
@@ -436,12 +437,20 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 			: static_cast<int32_t>(line_starts.size()) - 1;
 		block.end_line = std::max(block.line, source_end_line - 1);
 		const int32_t bounded_start_line = CLAMP(block.line, 0, static_cast<int32_t>(line_starts.size()) - 1);
-		block.source_start = line_starts[bounded_start_line];
+		block.source_start = i == 0 ? 0 : line_starts[bounded_start_line];
 		block.source_end = i + 1 < p_blocks.size()
 			? line_starts[std::max(bounded_start_line, source_end_line)]
 			: p_source.length();
 		block.content_hash = compute_block_hash(p_blocks[i]);
-		const bool reusable = !footnotes_changed && i < source_blocks.size() && source_blocks[i].content_hash == block.content_hash &&
+		if (edit_selection) {
+			const int64_t from = std::min(edit_selection->x, edit_selection->y);
+			const int64_t to = std::max(edit_selection->x, edit_selection->y);
+			block.source_expanded = from == to
+				? from >= block.source_start && (from < block.source_end || (i + 1 == p_blocks.size() && from == block.source_end))
+				: from < block.source_end && to > block.source_start;
+		}
+		if (block.source_expanded) block.content_hash ^= p_source.substr(block.source_start, block.source_end - block.source_start).hash() ^ UINT64_C(0x9f6533a714ba2291);
+		const bool reusable = !footnotes_changed && i < source_blocks.size() && source_blocks[i].content_hash == block.content_hash && source_blocks[i].source_expanded == block.source_expanded &&
 			previous_render_options == render_options &&
 			p_blocks[i].type != MARKDOWN_BLOCK_FOOTNOTES && !(p_options.parse_mermaid && p_blocks[i].type == MARKDOWN_BLOCK_CODE);
 		if (reusable) {
@@ -454,9 +463,25 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 			mapping_source = p_source;
 			mapping_cursor = block.source_start;
 			generated_chunks.clear();
-			block.html = render_block(p_blocks[i], p_options, p_theme, p_mermaid);
+			if (block.source_expanded) {
+				const String tag = p_blocks[i].type == MARKDOWN_BLOCK_HEADING ? "h" + String::num_int64(p_blocks[i].level) : "div";
+				const String original = p_source.substr(block.source_start, block.source_end - block.source_start);
+				String escaped;
+				MarkdownGeneratedChunk chunk;
+				for (int64_t n = 0; n < original.length(); ++n) {
+					const String character = escape(String::chr(original[n]));
+					escaped += character;
+					chunk.offsets.insert(chunk.offsets.end(), character.length(), block.source_start + n);
+				}
+				escaped += String::chr(0x200b);
+				chunk.offsets.push_back(block.source_end);
+				chunk.html = escaped;
+				generated_chunks.push_back(chunk);
+				block.html = "<" + tag + " class=\"dockit-source-edit\" style=\"white-space:pre-wrap;overflow-wrap:anywhere;min-height:1em;user-select:text;\">" + escaped + "</" + tag + ">";
+			}
+			else block.html = render_block(p_blocks[i], p_options, p_theme, p_mermaid);
 			block.html_sources.assign(block.html.length(), block.source_start);
-			if (p_blocks[i].type == MARKDOWN_BLOCK_HTML && p_options.parse_html) {
+			if (p_blocks[i].type == MARKDOWN_BLOCK_HTML && p_options.parse_html && !block.source_expanded) {
 				const auto origins = resolve_sources(p_blocks[i].text);
 				block.html_sources = origins;
 			}
@@ -702,7 +727,7 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			for (const auto& range : ranges->second) {
 				for (int64_t offset = range.node_offset; offset < std::min<int64_t>(text.offsets.size(), range.node_offset + range.to - range.from); ++offset) {
 					const int64_t source = text.offsets[offset];
-					if (source < 0 || source >= p_source.length()) continue;
+					if (source < 0 || source > p_source.length()) continue;
 					const int32_t line_index = source_line_at(p_line_starts, source);
 					const int64_t rendered = range.from + offset - range.node_offset;
 					if (rendered < 0 || rendered >= rendered_text.length()) continue;
@@ -876,6 +901,16 @@ double MarkdownLayoutDocument::y_to_source_line(double p_y, int32_t p_line_count
 	const double y_after = next->first.first;
 	if (y_after <= y_before) return clamp_source_line(before);
 	return clamp_source_line(before + (after - before) * CLAMP((p_y - y_before) / (y_after - y_before), 0.0, 1.0));
+}
+
+int64_t MarkdownLayoutDocument::source_at_point(const Vector2& p_point) const {
+	if (layout.is_null()) return 0;
+	if (!layout->hit_test_selectable_text(p_point)) {
+		for (const auto& block : source_blocks) {
+			if (!block.source_expanded && block.type == MARKDOWN_BLOCK_IMAGE && block.bounds.has_point(p_point)) return block.source_start;
+		}
+	}
+	return source_offset_at(layout->hit_test_text(p_point));
 }
 
 int64_t MarkdownLayoutDocument::source_offset_at(int64_t p_rendered) const {
