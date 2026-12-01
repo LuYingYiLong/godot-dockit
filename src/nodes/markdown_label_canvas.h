@@ -116,6 +116,7 @@ private:
 	dockit::MarkdownLayoutDocument layout_document;
 	std::vector<MarkdownBlock> cached_blocks;
 	std::vector<int64_t> source_line_starts{ 0 };
+	bool source_line_starts_match_editor_text = true;
 	int32_t parsed_source_line_count = 0;
 	bool streaming_enabled = false;
 	bool deferred_layout_enabled = true;
@@ -129,6 +130,7 @@ private:
 	void update_source_reveal_visibility(int64_t p_active_source_line = -1);
 	String get_selected_copy_text();
 	void reset_source_line_starts();
+	void update_source_line_starts(int64_t p_offset, int64_t p_removed_length, const godot::String& p_inserted);
 	void append_source_line_starts(int64_t p_previous_length);
 	MarkdownParseOptions get_parse_options() const;
 	void parse_current_text_incremental();

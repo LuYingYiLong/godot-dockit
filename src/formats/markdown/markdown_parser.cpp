@@ -2111,6 +2111,11 @@ void rebuild_tail(const String& p_raw_text, const std::vector<int64_t>& p_line_s
 		if (block.end_line > 0) {
 			block.end_line += p_reparse_line;
 		}
+		// 列表项与所在块共用当前解析片段的行号，子块仍以各自列表项为原点
+		for (MarkdownListItem& item : block.list_items) {
+			item.line += p_reparse_line;
+			item.end_line += p_reparse_line;
+		}
 		for (MarkdownFootnoteDefinition& definition : block.footnotes) {
 			definition.line += p_reparse_line;
 			definition.end_line += p_reparse_line;

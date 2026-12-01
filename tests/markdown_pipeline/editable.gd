@@ -376,6 +376,78 @@ func _run() -> void:
 	label.undo()
 	_key(KEY_BACKSPACE)
 	_check(label.text.begins_with("# Markdwn Preview Lab"), "Backspace at o|w did not remove o")
+	var formatted_context: String = "Intro.\n\n*Italic*, **bold**, ***bold italic***, ~~strikethrough~~, and ==highlight==.\n\nFollowing paragraph stays editable."
+	label.text = formatted_context
+	var formatted_bold_start: int = formatted_context.find("**bold**")
+	await process_frame
+	await process_frame
+	var bold_click_position: Vector2 = _pointer_position(label, "bold", 0.5)
+	_push_mouse_button(bold_click_position, true)
+	_push_mouse_button(bold_click_position, false)
+	var bold_click_caret: int = label.get_source_selection().y
+	_check(bold_click_caret >= formatted_bold_start + 2 and bold_click_caret <= formatted_bold_start + 6,
+		"Clicking rendered bold text mapped outside its source content: %d" % bold_click_caret)
+	_canvas(label).grab_focus()
+	while label.get_source_selection().y > formatted_bold_start:
+		var previous_bold_caret: int = label.get_source_selection().y
+		_key(KEY_LEFT)
+		_check(label.get_source_selection().y == previous_bold_caret - 1,
+			"Keyboard navigation into a hidden opener lost its source boundary: %s" % label.get_source_selection())
+	_check(label.get_source_selection() == Vector2i(formatted_bold_start, formatted_bold_start),
+		"Could not navigate from rendered bold text to its opening source markers: %s" % label.get_source_selection())
+	for marker_index: int in range(2):
+		_key(KEY_DELETE)
+		formatted_context = formatted_context.erase(formatted_bold_start, 1)
+		_check(label.text == formatted_context and label.get_source_selection() == Vector2i(formatted_bold_start, formatted_bold_start),
+			"Deleting an opening bold marker moved the source caret or changed another character")
+		var opening_marker_reference: MarkdownLabel = MarkdownLabel.new()
+		opening_marker_reference.size = label.size
+		opening_marker_reference.text = formatted_context
+		opening_marker_reference.editable = true
+		root.add_child(opening_marker_reference)
+		opening_marker_reference.select_source(formatted_bold_start, formatted_bold_start)
+		await process_frame
+		await process_frame
+		_check(label.get_rendered_html() == opening_marker_reference.get_rendered_html(),
+			"Opening marker deletion left stale inline HTML at source: %s" % formatted_context)
+		_check(label.get_html_layout().get_plain_text() == opening_marker_reference.get_html_layout().get_plain_text(),
+			"Opening marker deletion left stale displayed text at source: %s" % formatted_context)
+		opening_marker_reference.queue_free()
+		await process_frame
+	for character_index: int in range(4):
+		_key(KEY_RIGHT)
+		formatted_bold_start += 1
+		_check(label.get_source_selection() == Vector2i(formatted_bold_start, formatted_bold_start),
+			"Caret navigation through plain bold text lost its source position: %s" % label.get_source_selection())
+	for marker_index: int in range(2):
+		_key(KEY_DELETE)
+		formatted_context = formatted_context.erase(formatted_bold_start, 1)
+		_check(label.text == formatted_context and label.get_source_selection() == Vector2i(formatted_bold_start, formatted_bold_start),
+			"Deleting a closing bold marker moved the source caret or changed another character")
+		var closing_marker_reference: MarkdownLabel = MarkdownLabel.new()
+		closing_marker_reference.size = label.size
+		closing_marker_reference.text = formatted_context
+		closing_marker_reference.editable = true
+		root.add_child(closing_marker_reference)
+		closing_marker_reference.select_source(formatted_bold_start, formatted_bold_start)
+		await process_frame
+		await process_frame
+		_check(label.get_rendered_html() == closing_marker_reference.get_rendered_html(),
+			"Closing marker deletion left stale inline HTML at source: %s" % formatted_context)
+		_check(label.get_html_layout().get_plain_text() == closing_marker_reference.get_html_layout().get_plain_text(),
+			"Closing marker deletion left stale displayed text at source: %s" % formatted_context)
+		closing_marker_reference.queue_free()
+		await process_frame
+	var following_source_start: int = formatted_context.find("Following")
+	var following_click_position: Vector2 = _pointer_position(label, "Following", 0.75)
+	_push_mouse_button(following_click_position, true)
+	_push_mouse_button(following_click_position, false)
+	var expected_following_caret: int = following_source_start + 1
+	_check(label.get_source_selection() == Vector2i(expected_following_caret, expected_following_caret),
+		"Editing inline markers shifted source hit testing in the following paragraph: %s" % label.get_source_selection())
+	_key(KEY_DELETE)
+	_check(label.text == formatted_context.erase(expected_following_caret, 1),
+		"Editing after inline marker deletion removed a character at the wrong source offset")
 	for click_source: String in ["# Heading text", "prefix **bold** tail", "prefix *italic* tail", "- First item\n- Second item"]:
 		label.text = click_source
 		label.select_source(label.text.length(), label.text.length())

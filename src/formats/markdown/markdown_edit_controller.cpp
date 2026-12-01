@@ -10,6 +10,10 @@ void MarkdownEditController::reset(const String& p_text) {
 	text = normalize(p_text);
 	anchor = caret = 0;
 	preedit = String();
+	last_change_offset = 0;
+	last_change_removed_length = 0;
+	last_change_inserted = String();
+	last_change_valid = false;
 	history.clear();
 	history_position = 0;
 	break_merge();
@@ -25,6 +29,10 @@ bool MarkdownEditController::replace(const String& p_text, int p_kind, std::opti
 	const int64_t to = end();
 	if (from == to && inserted.is_empty()) return false;
 	Edit edit{from, text.substr(from, to - from), inserted, p_before.value_or(Vector2i(anchor, caret)), Vector2i(from + inserted.length(), from + inserted.length())};
+	last_change_offset = from;
+	last_change_removed_length = to - from;
+	last_change_inserted = inserted;
+	last_change_valid = true;
 	text = text.substr(0, from) + inserted + text.substr(to);
 	anchor = caret = edit.after.y;
 	preedit = String();
@@ -57,6 +65,10 @@ bool MarkdownEditController::replace(const String& p_text, int p_kind, std::opti
 bool MarkdownEditController::undo() {
 	if (!has_undo()) return false;
 	const Edit& edit = history[--history_position];
+	last_change_offset = edit.offset;
+	last_change_removed_length = edit.inserted.length();
+	last_change_inserted = edit.removed;
+	last_change_valid = true;
 	text = text.substr(0, edit.offset) + edit.removed + text.substr(edit.offset + edit.inserted.length());
 	anchor = edit.before.x; caret = edit.before.y; preedit = String(); break_merge();
 	return true;
@@ -64,6 +76,10 @@ bool MarkdownEditController::undo() {
 bool MarkdownEditController::redo() {
 	if (!has_redo()) return false;
 	const Edit& edit = history[history_position++];
+	last_change_offset = edit.offset;
+	last_change_removed_length = edit.removed.length();
+	last_change_inserted = edit.inserted;
+	last_change_valid = true;
 	text = text.substr(0, edit.offset) + edit.inserted + text.substr(edit.offset + edit.removed.length());
 	anchor = edit.after.x; caret = edit.after.y; preedit = String(); break_merge();
 	return true;

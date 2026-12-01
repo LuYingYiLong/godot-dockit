@@ -1283,6 +1283,34 @@ void MarkdownLabelCanvas::reset_source_line_starts() {
 		if (raw_text[i] == '\r' && i + 1 < raw_text.length() && raw_text[i + 1] == '\n') ++i;
 		source_line_starts.push_back(i + 1);
 	}
+	source_line_starts_match_editor_text = editor.preedit.is_empty() && editor.text == raw_text;
+}
+
+void MarkdownLabelCanvas::update_source_line_starts(int64_t p_offset, int64_t p_removed_length, const String& p_inserted) {
+	if (!source_line_starts_match_editor_text) {
+		reset_source_line_starts();
+		return;
+	}
+	const int64_t change_end = p_offset + p_removed_length;
+	const int64_t delta = p_inserted.length() - p_removed_length;
+	std::vector<int64_t> updated;
+	updated.reserve(source_line_starts.size() + p_inserted.count("\n"));
+	for (const int64_t line_start : source_line_starts) {
+		if (line_start <= p_offset) {
+			updated.push_back(line_start);
+		}
+		else if (line_start > change_end) {
+			updated.push_back(line_start + delta);
+		}
+	}
+	for (int64_t i = 0; i < p_inserted.length(); ++i) {
+		if (p_inserted[i] == '\n') updated.push_back(p_offset + i + 1);
+	}
+	std::sort(updated.begin(), updated.end());
+	updated.erase(std::unique(updated.begin(), updated.end()), updated.end());
+	if (updated.empty() || updated.front() != 0) updated.insert(updated.begin(), 0);
+	source_line_starts = std::move(updated);
+	source_line_starts_match_editor_text = true;
 }
 
 void MarkdownLabelCanvas::append_source_line_starts(int64_t p_previous_length) {
@@ -1358,9 +1386,11 @@ void MarkdownLabelCanvas::append_text_incremental(const String& p_delta) {
 	editor.reset(raw_text + p_delta);
 	close_edit_ime();
 	const int64_t previous_length = raw_text.length();
+	const bool line_starts_valid = source_line_starts_match_editor_text;
 	source_reveal_selections.clear();
 	raw_text += p_delta;
-	append_source_line_starts(previous_length);
+	if (line_starts_valid) append_source_line_starts(previous_length);
+	else reset_source_line_starts();
 
 	if (deferred_layout_enabled && streaming_enabled) {
 		pending_stream_parse = true;
@@ -1392,6 +1422,7 @@ void MarkdownLabelCanvas::clear_document() {
 	layout_document.clear();
 	raw_text = String();
 	source_line_starts.assign(1, 0);
+	source_line_starts_match_editor_text = true;
 	plain_text = String();
 	items.clear();
 	lines.clear();

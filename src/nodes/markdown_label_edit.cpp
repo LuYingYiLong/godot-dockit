@@ -146,6 +146,9 @@ void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 	edit_caret_source_prefer_following = true;
 	raw_text = editor.text;
 	label->raw_text = editor.text;
+	if (editor.last_change_valid) {
+		update_source_line_starts(editor.last_change_offset, editor.last_change_removed_length, editor.last_change_inserted);
+	}
 	pending_stream_parse = false;
 	search_match_start = search_match_end = -1;
 	edit_active = true;

@@ -26,6 +26,10 @@ namespace dockit {
 		godot::Vector2i preedit_selection;
 		int64_t anchor = 0;
 		int64_t caret = 0;
+		int64_t last_change_offset = 0;
+		int64_t last_change_removed_length = 0;
+		godot::String last_change_inserted;
+		bool last_change_valid = false;
 
 		static godot::String normalize(const godot::String& p_text); // 将换行统一为 LF
 		void reset(const godot::String& p_text); // 设置外部文本并清除历史

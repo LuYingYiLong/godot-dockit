@@ -28,6 +28,10 @@ output against fresh full construction. `DOCKIT_MARKDOWN_FULL_BUILD=1` selects t
 full-construction reference path. The suite toggles this variable for reference
 snapshots, so its normal entry point should run with the variable unset.
 
+Run `--script edit_reparse.gd` to delete the bold markers in the full Markdown
+example, then compare source reveal, rendered text and selection geometry at
+every source line against a freshly parsed document, including nested lists.
+
 With HTMLLayout statistics enabled, `markdown_parse_count` counts parsed candidate
 groups, and `markdown_retained_node_count` / `markdown_rebuilt_node_count` count
 reused or changed reconciliation nodes. Raw HTML uses a complete candidate parse;
