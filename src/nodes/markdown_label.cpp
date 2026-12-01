@@ -172,17 +172,14 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("execute_edit_command", "command"), &MarkdownLabel::execute_edit_command);
 	ClassDB::bind_method(D_METHOD("can_execute_edit_command", "command"), &MarkdownLabel::can_execute_edit_command);
 	ClassDB::bind_method(D_METHOD("set_active_block_source_editing", "enabled"), &MarkdownLabel::set_active_block_source_editing);
+	
 	ADD_GROUP("Editing", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "editable"), "set_editable", "is_editable");
 	ADD_GROUP("", "");
+	
 	ClassDB::bind_method(D_METHOD("set_selection_enabled", "enabled"), &MarkdownLabel::set_selection_enabled);
 	ClassDB::bind_method(D_METHOD("is_selection_enabled"), &MarkdownLabel::is_selection_enabled);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "selection_enabled"), "set_selection_enabled", "is_selection_enabled");
-
-	ClassDB::bind_method(D_METHOD("set_source_markup_selection_enabled", "enabled"), &MarkdownLabel::set_source_markup_selection_enabled);
-	ClassDB::bind_method(D_METHOD("is_source_markup_selection_enabled"), &MarkdownLabel::is_source_markup_selection_enabled);
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "source_markup_selection_enabled"),
-		"set_source_markup_selection_enabled", "is_source_markup_selection_enabled");
 
 	ClassDB::bind_method(D_METHOD("set_deselect_on_focus_loss_enabled", "enabled"), &MarkdownLabel::set_deselect_on_focus_loss_enabled);
 	ClassDB::bind_method(D_METHOD("is_deselect_on_focus_loss_enabled"), &MarkdownLabel::is_deselect_on_focus_loss_enabled);
@@ -232,6 +229,12 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_autowrap_trim_flags", "autowrap_trim_flags"), &MarkdownLabel::set_autowrap_trim_flags);
 	ClassDB::bind_method(D_METHOD("get_autowrap_trim_flags"), &MarkdownLabel::get_autowrap_trim_flags);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "autowrap_trim_flags", PROPERTY_HINT_FLAGS, "Trim Spaces After Break:64,Trim Spaces Before Break:128"), "set_autowrap_trim_flags", "get_autowrap_trim_flags");
+
+	ADD_GROUP("Markup", "");
+	ClassDB::bind_method(D_METHOD("set_source_markup_selection_enabled", "enabled"), &MarkdownLabel::set_source_markup_selection_enabled);
+	ClassDB::bind_method(D_METHOD("is_source_markup_selection_enabled"), &MarkdownLabel::is_source_markup_selection_enabled);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "source_markup_selection_enabled"),
+		"set_source_markup_selection_enabled", "is_source_markup_selection_enabled");
 
 	ADD_GROUP("Streaming", "");
 	ClassDB::bind_method(D_METHOD("set_streaming_enabled", "enabled"), &MarkdownLabel::set_streaming_enabled);

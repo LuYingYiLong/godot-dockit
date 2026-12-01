@@ -80,6 +80,14 @@ namespace {
 		return p_line.substr(get_indent(p_line));
 	}
 
+	static void mark_nested_code_source_offsets_relative(std::vector<MarkdownBlock>& p_blocks) {
+		for (MarkdownBlock& block : p_blocks) {
+			if (block.type == MARKDOWN_BLOCK_CODE) block.code_source_offsets_absolute = false;
+			mark_nested_code_source_offsets_relative(block.children);
+			for (MarkdownListItem& item : block.list_items) mark_nested_code_source_offsets_relative(item.children);
+		}
+	}
+
 	static bool is_footnote_id_valid(const String& p_id) {
 		if (p_id.is_empty()) {
 			return false;
@@ -557,6 +565,7 @@ namespace {
 			}
 			item.end_line = index;
 			item.children = parse_markdown_blocks(source, nullptr, INT_MAX, p_options);
+			mark_nested_code_source_offsets_relative(item.children);
 			contains_html = contains_html || has_html_block(item.children);
 			list.list_items.push_back(std::move(item));
 			list.end_line = index;
@@ -566,39 +575,6 @@ namespace {
 		}
 		r_scan_end = index;
 		return list;
-	}
-
-	static String strip_code_fence_indent(const String& p_text, int32_t p_indent) {
-		if (p_indent <= 0 || p_text.is_empty()) {
-			return p_text;
-		}
-
-		const int32_t indent = std::min<int32_t>(p_indent, 3);
-
-		PackedStringArray lines = p_text.split("\n");
-		String result;
-
-		for (int32_t i = 0; i < lines.size(); i++) {
-			String line = lines[i];
-			if (line.is_empty()) {
-				result += "\n";
-				continue;
-			}
-
-			int32_t line_indent = 0;
-			while (line_indent < indent && line_indent < line.length() && line[line_indent] == ' ') {
-				line_indent++;
-			}
-
-			line = line.substr(line_indent);
-
-			if (!result.is_empty()) {
-				result += "\n";
-			}
-			result += line;
-		}
-
-		return result;
 	}
 
 	static String slugify_once(const String& p_text) {
@@ -672,6 +648,19 @@ uint64_t compute_block_hash(const MarkdownBlock& p_block) {
 	to_hash += String::num_int64(p_block.list_start);
 	if (p_block.type == MARKDOWN_BLOCK_CODE) {
 		to_hash += p_block.end_line > 0 ? "|closed" : "|open";
+		to_hash += p_block.code_source_offsets_absolute ? "|absolute-code-map" : "|relative-code-map";
+		if (p_block.code_source_start >= 0) {
+			to_hash += "|body" + String::num_int64(p_block.code_content_start - p_block.code_source_start) + ":" +
+				String::num_int64(p_block.code_content_end - p_block.code_source_start);
+			for (const int64_t offset : p_block.code_text_source_offsets)
+				to_hash += "|source" + String::num_int64(offset - p_block.code_source_start);
+			for (const MarkdownCodeLineSource& line : p_block.code_lines) {
+				to_hash += "|line" + String::num_int64(line.source_start - p_block.code_source_start) + ":" +
+					String::num_int64(line.source_end - p_block.code_source_start) + ":" +
+					String::num_int64(line.indent_end - p_block.code_source_start) + ":" +
+					String::num_int64(line.source_indent_end - p_block.code_source_start);
+			}
+		}
 	}
 	to_hash += "|anchor" + p_block.anchor;
 	to_hash += "|columns" + String::num_int64(p_block.columns) + ":" + String::num_int64(p_block.header_rows);
@@ -1432,8 +1421,20 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 
 	String paragraph_accumulator;
 	int32_t paragraph_line = 0;
-	String code_accumulator;
+	std::vector<String> code_lines;
+	std::vector<int64_t> code_line_source_starts;
 	int32_t code_line = 0;
+	int64_t code_source_start = -1;
+	int64_t code_source_end = -1;
+	int64_t code_content_start = -1;
+	int64_t code_content_end = -1;
+	int64_t code_fence_open_start = -1;
+	int64_t code_fence_open_end = -1;
+	int64_t code_language_start = -1;
+	int64_t code_language_end = -1;
+	int64_t code_fence_close_start = -1;
+	int64_t code_fence_close_end = -1;
+	bool code_fence_closed = false;
 	std::vector<String> blockquote_lines;
 	std::vector<int32_t> blockquote_depths;
 	int32_t blockquote_line = 0;
@@ -1485,6 +1486,7 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 				block.item_levels.push_back(blockquote_depths[di]);
 			}
 			block.children = parse_markdown_blocks(text, nullptr, INT_MAX, p_options);
+			mark_nested_code_source_offsets_relative(block.children);
 			blocks.push_back(block);
 			blockquote_lines.clear();
 			blockquote_depths.clear();
@@ -1526,17 +1528,62 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 		};
 
 	auto flush_code = [&](int32_t p_end_line = 0) {
-		if (!code_accumulator.is_empty() || state.in_fenced_code) {
+		if (!code_lines.empty() || state.in_fenced_code) {
 			MarkdownBlock block;
 			block.type = MARKDOWN_BLOCK_CODE;
 			block.line = code_line;
 			block.end_line = p_end_line;
-			block.text = strip_code_fence_indent(code_accumulator, state.fence_indent);
 			block.argument = state.fence_language;
 			block.indent = state.fence_indent;
+			block.is_fenced_code = code_source_start >= 0;
+			block.is_fenced_code_closed = code_fence_closed;
+			block.code_source_offsets_absolute = code_source_start >= 0;
+			block.code_source_start = code_source_start;
+			block.code_source_end = code_source_end >= 0 ? code_source_end : p_text.length();
+			block.code_content_start = code_content_start;
+			block.code_content_end = code_content_end >= 0 ? code_content_end : p_text.length();
+			block.code_fence_open_start = code_fence_open_start;
+			block.code_fence_open_end = code_fence_open_end;
+			block.code_language_start = code_language_start;
+			block.code_language_end = code_language_end;
+			block.code_fence_close_start = code_fence_close_start;
+			block.code_fence_close_end = code_fence_close_end;
+			const int32_t fence_indent = std::min<int32_t>(state.fence_indent, 3);
+			for (size_t line_index = 0; line_index < code_lines.size(); ++line_index) {
+				if (line_index > 0) {
+					block.text += "\n";
+					block.code_text_source_offsets.push_back(code_line_source_starts[line_index] - 1);
+				}
+				const String& line = code_lines[line_index];
+				int32_t stripped_indent = 0;
+				while (stripped_indent < fence_indent && stripped_indent < line.length() && line[stripped_indent] == ' ') ++stripped_indent;
+				MarkdownCodeLineSource line_source;
+				line_source.source_start = code_line_source_starts[line_index];
+				line_source.source_end = line_source.source_start + line.length();
+				line_source.indent_start = line_source.source_start;
+				line_source.indent_end = line_source.source_start + stripped_indent;
+				line_source.source_indent_end = line_source.source_start + get_indent(line);
+				block.code_lines.push_back(line_source);
+				for (int32_t character = stripped_indent; character < line.length(); ++character) {
+					block.text += String::chr(line[character]);
+					block.code_text_source_offsets.push_back(line_source.source_start + character);
+				}
+			}
 			blocks.push_back(block);
-			code_accumulator = String();
+			code_lines.clear();
+			code_line_source_starts.clear();
 			code_line = 0;
+			code_source_start = -1;
+			code_source_end = -1;
+			code_content_start = -1;
+			code_content_end = -1;
+			code_fence_open_start = -1;
+			code_fence_open_end = -1;
+			code_language_start = -1;
+			code_language_end = -1;
+			code_fence_close_start = -1;
+			code_fence_close_end = -1;
+			code_fence_closed = false;
 		}
 		};
 
@@ -1561,42 +1608,42 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 
 	while (index < max_index) {
 		const String line = lines[index];
+		if (state.in_fenced_code) {
+			if (is_fenced_code_close(line, state.fence_marker, state.fence_count)) {
+				const String closing_line = html_source_lines[index];
+				const String closing_without_indent = trim_left_indent(line);
+				int32_t closing_fence_count = 0;
+				while (closing_fence_count < closing_without_indent.length() &&
+					closing_without_indent[closing_fence_count] == state.fence_marker[0]) ++closing_fence_count;
+				const int32_t closing_indent = get_indent(line);
+				code_content_end = source_line_starts[index];
+				code_source_end = source_line_starts[index] + closing_line.length();
+				code_fence_close_start = source_line_starts[index] + closing_indent;
+				code_fence_close_end = code_fence_close_start + closing_fence_count;
+				code_fence_closed = code_source_start >= 0;
+				flush_code(index + 1);
+				state.in_fenced_code = false;
+				state.fence_marker = String();
+				state.fence_count = 0;
+				state.fence_indent = 0;
+				state.fence_language = String();
+				index++;
+				continue;
+			}
+			code_lines.push_back(html_source_lines[index]);
+			code_line_source_starts.push_back(source_line_starts[index]);
+			index++;
+			continue;
+		}
 
 		// Blank line
 		if (is_blank_line(line)) {
-			if (state.in_fenced_code) {
-				code_accumulator += "\n";
+			flush_paragraph();
+			flush_blockquote();
+			if (state.in_list && !list_items.empty()) {
+				flush_list();
+				state.in_list = false;
 			}
-			else {
-				flush_paragraph();
-				flush_blockquote();
-				if (state.in_list && !list_items.empty()) {
-					flush_list();
-					state.in_list = false;
-				}
-			}
-			index++;
-			continue;
-		}
-
-		// Fenced code - close
-		if (state.in_fenced_code && is_fenced_code_close(line, state.fence_marker, state.fence_count)) {
-			flush_code(index + 1);
-			state.in_fenced_code = false;
-			state.fence_marker = String();
-			state.fence_count = 0;
-			state.fence_indent = 0;
-			state.fence_language = String();
-			index++;
-			continue;
-		}
-
-		// Fenced code - body
-		if (state.in_fenced_code) {
-			if (!code_accumulator.is_empty()) {
-				code_accumulator += "\n";
-			}
-			code_accumulator += html_source_lines[index];
 			index++;
 			continue;
 		}
@@ -1613,8 +1660,29 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			state.fence_count = fence_count;
 			state.fence_indent = fence_indent;
 			state.fence_language = fence_language;
-			code_accumulator = String();
+			code_lines.clear();
+			code_line_source_starts.clear();
 			code_line = index + 1;
+			code_source_start = source_line_starts[index];
+			code_content_start = index + 1 < static_cast<int32_t>(source_line_starts.size())
+				? source_line_starts[index + 1]
+				: source_line_starts[index] + html_source_lines[index].length();
+			code_content_end = -1;
+			code_source_end = -1;
+			code_fence_open_start = source_line_starts[index] + fence_indent;
+			code_fence_open_end = code_fence_open_start + fence_count;
+			code_language_start = -1;
+			code_language_end = -1;
+			if (!fence_language.is_empty()) {
+				const int64_t language_at = html_source_lines[index].find(fence_language, fence_indent + fence_count);
+				if (language_at >= 0) {
+					code_language_start = source_line_starts[index] + language_at;
+					code_language_end = code_language_start + fence_language.length();
+				}
+			}
+			code_fence_close_start = -1;
+			code_fence_close_end = -1;
+			code_fence_closed = false;
 			index++;
 			continue;
 		}

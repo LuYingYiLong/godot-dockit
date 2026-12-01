@@ -57,6 +57,8 @@ struct MarkdownSourceBlock {
 	uint64_t content_hash = 0;
 	uint64_t edit_projection_hash = 0;
 	bool source_expanded = false;
+	bool direct_code_editing = false;
+	int64_t empty_code_caret = -1;
 	MarkdownBlockType type = MARKDOWN_BLOCK_PARAGRAPH;
 	int32_t line = 0;
 	int32_t end_line = 0;
@@ -117,6 +119,7 @@ class MarkdownLayoutDocument {
 	godot::Vector2i last_viewport_size;
 	bool has_last_viewport_size = false;
 	bool previous_has_raw_html = false;
+	bool editable_mode = false;
 	std::optional<godot::Vector2i> edit_selection;
 	std::optional<std::pair<int64_t, int64_t>> source_editing_range;
 	uint64_t current_edit_projection_hash = 0;
@@ -133,7 +136,8 @@ class MarkdownLayoutDocument {
 	std::vector<MarkdownSourceInlineImage> generated_inline_images;
 	std::unordered_map<const HTMLNode*, bool> source_open_attributes;
 	std::vector<int64_t> resolve_sources(const godot::String& p_text);
-	godot::String mapped_code(const godot::String& p_text);
+	godot::String mapped_code(const godot::String& p_text,
+		const std::vector<int64_t>* p_source_offsets = nullptr, int64_t p_empty_source_offset = -1);
 	bool edit_reveal_rule_active(const MarkdownEditRevealRule& p_rule,
 		const std::optional<godot::Vector2i>& p_selection, bool p_update_latch);
 	bool block_source_expanded(const MarkdownSourceBlock& p_block, size_t p_index,
@@ -169,6 +173,7 @@ public:
 	double y_to_source_line(double p_y, int32_t p_line_count) const; // 将文档纵向位置映射为源码行
 	int64_t source_offset_at(int64_t p_rendered) const; // 将选区端点定位到原始源码
 	int64_t rendered_offset_at(int64_t p_source, bool p_prefer_following = true) const; // 在新 DOM 中恢复源码端点
+	std::optional<godot::Rect2> empty_code_caret_rect(int64_t p_source) const; // 获取空代码块正文占位符的光标位置
 	int64_t source_caret_at_boundary(const HTMLBoundary& p_boundary, bool p_prefer_following) const; // 将 DOM 边界定位到源码光标
 	int64_t source_caret_at_rendered(int64_t p_rendered, bool p_prefer_following) const; // 将排版光标边界映射到源码边界
 	int64_t rendered_caret_at_source(int64_t p_source, bool p_prefer_following) const; // 将源码光标边界映射到排版边界

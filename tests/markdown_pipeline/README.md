@@ -36,6 +36,10 @@ Run `--script structural_edit.gd` to check precise table-cell source mapping,
 rendered cell editing, table row/column commands and undo, source-mode toggling,
 and Tab/Enter cell navigation.
 
+Run `--script code_block_edit.gd` to check direct editing of top-level fenced
+code, character-to-source hit testing, multi-line indentation, undo/redo, Enter
+inside code, empty blocks, and protection of the hidden fence boundaries.
+
 With HTMLLayout statistics enabled, `markdown_parse_count` counts parsed candidate
 groups, and `markdown_retained_node_count` / `markdown_rebuilt_node_count` count
 reused or changed reconciliation nodes. Raw HTML uses a complete candidate parse;

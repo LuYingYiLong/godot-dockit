@@ -133,6 +133,59 @@ func _run() -> void:
 	label.select_source(pass_end, pass_end)
 	_key(KEY_ENTER)
 	_check(label.text.contains("    pass\n    "), "Enter did not preserve indentation inside a fenced code block")
+	var empty_code_source: String = "Before\n\n```gdscript\n```\n\nAfter"
+	label.text = empty_code_source
+	await process_frame
+	var empty_code_open: int = empty_code_source.find("```gdscript")
+	var empty_code_caret: int = empty_code_source.find("\n", empty_code_open) + 1
+	label.select_source(empty_code_caret, empty_code_caret)
+	_key(KEY_BACKSPACE)
+	await process_frame
+	var empty_code_result: String = "Before\n\nAfter"
+	_check(label.text == empty_code_result, "Backspace did not remove an empty fenced code block")
+	_check(label.get_source_selection() == Vector2i("Before".length(), "Before".length()), "Removing an empty code block did not place the caret at the preceding block end")
+	label.undo()
+	await process_frame
+	_check(label.text == empty_code_source, "Undo did not restore the empty code block exactly")
+	_check(label.get_source_selection() == Vector2i(empty_code_caret, empty_code_caret), "Undo did not restore the empty code block caret")
+	label.redo()
+	await process_frame
+	_check(label.text == empty_code_result, "Redo did not remove the empty code block")
+	_check(label.get_source_selection() == Vector2i("Before".length(), "Before".length()), "Redo did not restore the post-deletion caret")
+	label.text = "```\n```\n\nAfter"
+	await process_frame
+	label.select_source(4, 4)
+	_key(KEY_BACKSPACE)
+	await process_frame
+	_check(label.text == "After", "Removing a leading empty code block left separator lines behind")
+	_check(label.get_source_selection() == Vector2i(0, 0), "Removing a leading code block did not place the caret before the next block")
+	label.text = "Before\n\n```\n```"
+	await process_frame
+	var trailing_code_caret: int = label.text.find("\n", label.text.find("```")) + 1
+	label.select_source(trailing_code_caret, trailing_code_caret)
+	_key(KEY_BACKSPACE)
+	await process_frame
+	_check(label.text == "Before\n", "Removing a trailing empty code block did not preserve the preceding paragraph")
+	_check(label.get_source_selection() == Vector2i("Before".length(), "Before".length()), "Removing a trailing code block placed the caret incorrectly")
+	label.text = "```\n```"
+	await process_frame
+	label.select_source(4, 4)
+	_key(KEY_BACKSPACE)
+	await process_frame
+	_check(label.text.is_empty(), "Removing the document's only empty code block did not leave an empty document")
+	_check(label.get_source_selection() == Vector2i(0, 0), "Removing the only code block did not reset the caret")
+	label.text = "```\n \n```"
+	await process_frame
+	label.select_source(4, 4)
+	_key(KEY_BACKSPACE)
+	await process_frame
+	_check(label.text.contains("```"), "Backspace treated a whitespace-only code body as an empty block")
+	label.text = "```\n\n```"
+	await process_frame
+	label.select_source(4, 4)
+	_key(KEY_BACKSPACE)
+	await process_frame
+	_check(label.text.is_empty(), "Backspace did not remove a visually empty fenced code block")
 	label.text = "[^note]: Footnote body"
 	await process_frame
 	var footnote_end: int = label.text.length()

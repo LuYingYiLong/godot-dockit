@@ -34,6 +34,7 @@ namespace dockit {
 		static godot::String normalize(const godot::String& p_text); // 将换行统一为 LF
 		void reset(const godot::String& p_text); // 设置外部文本并清除历史
 		void select(int64_t p_anchor, int64_t p_caret); // 按源码字符偏移设置选区
+		void update_last_edit_after_selection(int64_t p_anchor, int64_t p_caret); // 更新最后一次编辑的重做选区
 		void break_merge() { merge_kind = 0; } // 终止连续编辑合并
 		bool replace(const godot::String& p_text, int p_kind = 0, std::optional<godot::Vector2i> p_before = {}); // 替换选区并保存撤销事务
 		bool move_range(int64_t p_target); // 将当前选区移动到目标位置并记录单个事务

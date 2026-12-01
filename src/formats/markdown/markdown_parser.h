@@ -52,6 +52,14 @@ struct MarkdownTableCellSource {
 	int64_t end = -1;
 };
 
+struct MarkdownCodeLineSource {
+	int64_t source_start = -1;
+	int64_t source_end = -1;
+	int64_t indent_start = -1;
+	int64_t indent_end = -1;
+	int64_t source_indent_end = -1;
+};
+
 struct MarkdownBlock {
 	MarkdownBlockType type = MARKDOWN_BLOCK_PARAGRAPH;
 	String text;
@@ -68,6 +76,21 @@ struct MarkdownBlock {
 	int32_t end_line = 0;
 	int64_t source_start = -1;
 	int64_t source_end = -1;
+	int64_t code_source_start = -1;
+	int64_t code_source_end = -1;
+	int64_t code_content_start = -1;
+	int64_t code_content_end = -1;
+	int64_t code_fence_open_start = -1;
+	int64_t code_fence_open_end = -1;
+	int64_t code_language_start = -1;
+	int64_t code_language_end = -1;
+	int64_t code_fence_close_start = -1;
+	int64_t code_fence_close_end = -1;
+	bool is_fenced_code = false;
+	bool is_fenced_code_closed = false;
+	bool code_source_offsets_absolute = false;
+	std::vector<MarkdownCodeLineSource> code_lines;
+	std::vector<int64_t> code_text_source_offsets;
 	String anchor;
 	int32_t indent = 0;
 	int32_t list_start = 1;

@@ -203,6 +203,7 @@ bool MarkdownLayoutDocument::block_source_expanded(const MarkdownSourceBlock& p_
 	const bool touches = from == to
 		? from >= p_block.source_start && (from < p_block.source_end || (p_index + 1 == p_block_count && from == p_block.source_end))
 		: overlaps_selection(from, to, p_block.source_start, p_block.source_end);
+	if (editable_mode && p_block.direct_code_editing) return false;
 	return touches && p_block.type != MARKDOWN_BLOCK_PARAGRAPH && p_block.type != MARKDOWN_BLOCK_HEADING &&
 		p_block.type != MARKDOWN_BLOCK_ORDERED_LIST && p_block.type != MARKDOWN_BLOCK_UNORDERED_LIST &&
 		p_block.type != MARKDOWN_BLOCK_TASK_LIST && p_block.type != MARKDOWN_BLOCK_TABLE &&
@@ -266,11 +267,19 @@ std::vector<int64_t> MarkdownLayoutDocument::resolve_sources(const String& p_tex
 	return offsets;
 }
 
-String MarkdownLayoutDocument::mapped_code(const String& p_text) {
-	const auto origins = resolve_sources(p_text);
+String MarkdownLayoutDocument::mapped_code(const String& p_text, const std::vector<int64_t>* p_source_offsets,
+	int64_t p_empty_source_offset) {
+	const std::vector<int64_t> resolved_origins = p_source_offsets == nullptr || p_source_offsets->size() != size_t(p_text.length())
+		? resolve_sources(p_text) : std::vector<int64_t>();
+	const std::vector<int64_t>& origins = p_source_offsets != nullptr && p_source_offsets->size() == size_t(p_text.length())
+		? *p_source_offsets : resolved_origins;
 	MarkdownGeneratedChunk chunk;
-	chunk.html = escape(p_text);
+	// 实体避免源码片段匹配到 code 标签属性前的空格，解码后仍保留空行光标几何
+	chunk.html = p_text.is_empty() && p_empty_source_offset >= 0 ? String("&#32;") : escape(p_text);
 	chunk.offsets.reserve(chunk.html.length());
+	if (p_text.is_empty() && p_empty_source_offset >= 0) {
+		chunk.offsets.assign(chunk.html.length(), p_empty_source_offset);
+	}
 	for (int64_t i = 0; i < p_text.length(); ++i) {
 		const char32_t c = p_text[i];
 		const int64_t length = c == '&' ? 5 : c == '"' ? 6 : (c == '<' || c == '>') ? 4 : 1;
@@ -579,7 +588,10 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 					return "<figure><img src=\"" + key + "\" alt=\"" + escape(p_block.text) + "\"></figure>";
 				}
 			}
-			return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" + mapped_code(p_block.text) + "</code></pre>";
+			const std::vector<int64_t>* code_offsets = p_block.code_source_offsets_absolute ? &p_block.code_text_source_offsets : nullptr;
+			const int64_t empty_source_offset = p_block.code_source_offsets_absolute ? p_block.code_content_start : -1;
+			return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" +
+				mapped_code(p_block.text, code_offsets, empty_source_offset) + "</code></pre>";
 		}
 		case MARKDOWN_BLOCK_LATEX: {
 			if (p_options.literal_extensions) return "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
@@ -785,6 +797,8 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	const MarkdownThemeCache& p_theme, Control* p_owner, MermaidRenderCache& p_mermaid,
 	const Vector2i& p_viewport, const String& p_base, const Ref<CSSStyleSheet>& p_stylesheet) {
 	mapping_line_starts = &p_line_starts;
+	const MarkdownLabel* markdown_label = Object::cast_to<MarkdownLabel>(p_owner);
+	editable_mode = markdown_label != nullptr && markdown_label->is_editable();
 	Dictionary theme_textures;
 	String css = theme_stylesheet(p_theme, theme_textures);
 	if (const auto* label = Object::cast_to<MarkdownLabel>(p_owner)) {
@@ -844,6 +858,11 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	for (size_t i = 0; i < p_blocks.size(); ++i) {
 		MarkdownSourceBlock block;
 		block.type = p_blocks[i].type;
+		block.direct_code_editing = p_blocks[i].type == MARKDOWN_BLOCK_CODE && p_blocks[i].is_fenced_code &&
+			p_blocks[i].code_source_offsets_absolute;
+		if (block.direct_code_editing && p_blocks[i].text.is_empty()) {
+			block.empty_code_caret = p_blocks[i].code_content_start;
+		}
 		block.line = MAX(0, p_blocks[i].line - (p_blocks[i].type == MARKDOWN_BLOCK_FOOTNOTES ? 0 : 1));
 		block.footnotes = p_blocks[i].footnotes;
 		block.footnote_references = std::move(block_references[i]);
@@ -1423,6 +1442,10 @@ double MarkdownLayoutDocument::y_to_source_line(double p_y, int32_t p_line_count
 			if (r_prefer_following) *r_prefer_following = left_distance <= right_distance;
 			return left_distance <= right_distance ? image->source_start : image->source_end;
 		}
+		if (editable_mode && block->direct_code_editing && block->empty_code_caret >= 0 && block->bounds.has_point(p_point)) {
+			if (r_prefer_following) *r_prefer_following = true;
+			return block->empty_code_caret;
+		}
 	}
 	if (!layout->hit_test_selectable_text(p_point)) {
 		for (const auto& block : source_blocks) {
@@ -1474,6 +1497,18 @@ int64_t MarkdownLayoutDocument::source_offset_at(int64_t p_rendered) const {
 
 int64_t MarkdownLayoutDocument::rendered_offset_at(int64_t p_source, bool p_prefer_following) const {
 	return rendered_caret_at_source(p_source, p_prefer_following);
+}
+
+std::optional<Rect2> MarkdownLayoutDocument::empty_code_caret_rect(int64_t p_source) const {
+	if (!editable_mode || layout.is_null()) return std::nullopt;
+	for (const MarkdownSourceBlock& block : source_blocks) {
+		if (!block.direct_code_editing || block.empty_code_caret != p_source) continue;
+		const int64_t rendered = rendered_caret_at_source(p_source, true);
+		const std::optional<Rect2> character = text_character_rect(layout, rendered);
+		if (!character || character->size.y <= 0.0f) return std::nullopt;
+		return Rect2(character->position, Vector2(1.0f, character->size.y));
+	}
+	return std::nullopt;
 }
 
 int64_t MarkdownLayoutDocument::source_caret_at_rendered(int64_t p_rendered, bool p_prefer_following) const {

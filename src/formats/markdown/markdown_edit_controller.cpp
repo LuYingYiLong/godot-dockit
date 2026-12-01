@@ -23,6 +23,13 @@ void MarkdownEditController::select(int64_t p_anchor, int64_t p_caret) {
 	caret = std::clamp<int64_t>(p_caret, 0, text.length());
 	break_merge();
 }
+void MarkdownEditController::update_last_edit_after_selection(int64_t p_anchor, int64_t p_caret) {
+	if (history_position == 0) return;
+	Edit& edit = history[history_position - 1];
+	edit.after = Vector2i(
+		std::clamp<int64_t>(p_anchor, 0, text.length()),
+		std::clamp<int64_t>(p_caret, 0, text.length()));
+}
 bool MarkdownEditController::replace(const String& p_text, int p_kind, std::optional<Vector2i> p_before) {
 	const String inserted = normalize(p_text);
 	const int64_t from = start();
