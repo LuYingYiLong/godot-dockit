@@ -369,6 +369,10 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 		}
 		else {
 			const bool was_edit_dragging = edit_dragging;
+			// 源码展开会移动文字，松开鼠标不能对已经处理过的坐标再次命中
+			if (was_edit_dragging && (edit_drag_update_pending || button->get_position() != edit_drag_position)) {
+				flush_edit_drag_selection(button->get_position());
+			}
 			if (edit_drag_pending && !get_viewport()->gui_is_dragging()) {
 				bool prefer_following = true;
 				const int64_t hit = editor.display_to_source(layout_document.source_at_point(button->get_position(), -1, &prefer_following));
@@ -379,10 +383,6 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			edit_drag_pending = false; edit_dragging = false;
 			if (was_edit_dragging) {
 				edit_drag_update_pending = false;
-				bool prefer_following = true;
-				const int64_t hit = edit_selection_source_at(button->get_position(), editor.anchor, &prefer_following);
-				editor.select(editor.anchor, hit);
-				edit_caret_source_prefer_following = prefer_following;
 				layout_document.end_edit_marker_latch();
 				sync_edit_selection(false);
 			}
@@ -393,7 +393,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 	const Ref<InputEventMouseMotion> motion = p_event;
 	if (motion.is_valid()) {
 		if (html_scrollbar_drag) return false;
-		if (edit_dragging) {
+		if (edit_dragging && motion->get_position() != edit_drag_position) {
 			edit_drag_position = motion->get_position();
 			edit_drag_update_pending = true;
 		}
@@ -450,42 +450,11 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 	int64_t next = editor.caret;
 	if (code == KEY_LEFT || code == KEY_RIGHT || code == KEY_BACKSPACE || code == KEY_DELETE) {
 		const int direction = code == KEY_LEFT || code == KEY_BACKSPACE ? -1 : 1;
+		// Markdown 左右导航按源码 grapheme 移动，避免隐藏源码边界映射到同一 DOM 边界后回跳
 		next = adjacent_grapheme(editor.text, editor.caret, direction);
-		if ((code == KEY_LEFT || code == KEY_RIGHT) && !shortcut &&
-			(extend || editor.anchor == editor.caret)) {
-			const auto& layout = layout_document.get_layout();
-			const int64_t rendered_caret = layout_document.rendered_offset_at(editor.caret,
-				edit_caret_source_prefer_following);
-			const dockit::HTMLCaretPosition current = layout.is_valid()
-				? layout->resolve_caret(rendered_caret, edit_caret_trailing_affinity, edit_caret_visual_line)
-				: dockit::HTMLCaretPosition();
-			const dockit::HTMLCaretPosition moved = layout.is_valid()
-				? layout->move_caret_horizontal(rendered_caret, edit_caret_trailing_affinity,
-					direction, edit_caret_visual_line)
-				: dockit::HTMLCaretPosition();
-			if (moved.valid) {
-				next = layout_document.source_caret_at_boundary(moved.boundary, direction > 0);
-				if (next < 0) next = layout_document.source_caret_at_rendered(moved.text_offset, direction > 0);
-				const bool visual_advanced = current.valid && (moved.text_offset != current.text_offset ||
-					moved.trailing_affinity != current.trailing_affinity || moved.visual_line != current.visual_line ||
-					moved.rect.position != current.rect.position);
-				if (next == editor.caret && visual_advanced) next = adjacent_grapheme(editor.text, editor.caret, direction);
-				const int64_t adjacent = adjacent_grapheme(editor.text, editor.caret, direction);
-				const int64_t hidden_character = direction > 0 ? editor.caret : adjacent;
-				const bool crossed_source_gap = direction > 0 ? next > adjacent : next < adjacent;
-				if (crossed_source_gap && hidden_character >= 0 && hidden_character < editor.text.length() &&
-					!layout_document.is_source_character_visible(hidden_character)) {
-					next = adjacent;
-				}
-				edit_caret_trailing_affinity = moved.trailing_affinity;
-				edit_caret_visual_line = moved.visual_line;
-				edit_caret_source_prefer_following = direction > 0;
-			}
-		}
 		if (shortcut) {
 			const int64_t at = direction < 0 ? std::max<int64_t>(0, editor.caret - 1) : editor.caret;
 			if (const auto word = dockit::word_boundary_at(editor.text, at, dockit::get_project_word_language(), 0, -1, label->get_word_selection_mode())) next = direction < 0 ? word->start : word->end;
-			edit_caret_source_prefer_following = direction > 0;
 		}
 		if (code == KEY_BACKSPACE || code == KEY_DELETE) {
 			const Vector2i before(editor.anchor, editor.caret);
@@ -495,13 +464,11 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 		}
 		if (!extend && editor.anchor != editor.caret) {
 			next = direction < 0 ? editor.start() : editor.end();
-			edit_caret_source_prefer_following = true;
 		}
+		edit_caret_source_prefer_following = direction > 0;
 		edit_preferred_x.reset();
-		if (!((code == KEY_LEFT || code == KEY_RIGHT) && !shortcut && (extend || editor.anchor == editor.caret))) {
-			edit_caret_trailing_affinity = false;
-			edit_caret_visual_line = -1;
-		}
+		edit_caret_trailing_affinity = false;
+		edit_caret_visual_line = -1;
 	}
 	else if (code == KEY_HOME || code == KEY_END) {
 		if (shortcut) {

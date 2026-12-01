@@ -1561,6 +1561,8 @@ void fragment() {
 					const HTMLTextCaret shaped = text->layout.caret_at(p_offset - text->offset, p_trailing_affinity);
 					if (!shaped.valid) return;
 					Rect2 rect = shaped.rect;
+					// TextServer 的有向宽度描述相邻字符，先收为插入线再变换，避免负宽度把落点左移
+					rect.size.x = 0.0f;
 					rect.position += text->position + Vector2(0, text->layout.line_ascent());
 					rect = run.matrix.xform(rect);
 					rect.size.x = 1.0f;

@@ -362,6 +362,59 @@ func _run() -> void:
 	label.undo()
 	_check(label.text == "A", "Continuous typing was not one undo transaction")
 	label.redo()
+	var heading_click_source: String = "# Markdown Preview Lab\n\nEdit the source and watch the preview update. Scroll either pane to follow the matching source block.\n\n## Markdown basics\n\n### Emphasis\n*Italic*, **bold**, ***bold italic***, ~~strikethrough~~, and ==highlight==."
+	label.text = heading_click_source
+	label.select_source(label.text.length(), label.text.length())
+	await process_frame
+	var heading_click_position: Vector2 = _pointer_position(label, "own", 0.9)
+	_push_mouse_button(heading_click_position, true)
+	_push_mouse_button(heading_click_position, false)
+	_check(label.get_source_selection() == Vector2i(8, 8),
+		"Clicking Markdown o|w did not preserve source boundary 8")
+	_key(KEY_DELETE)
+	_check(label.text.begins_with("# Markdon Preview Lab"), "Delete at o|w did not remove w")
+	label.undo()
+	_key(KEY_BACKSPACE)
+	_check(label.text.begins_with("# Markdwn Preview Lab"), "Backspace at o|w did not remove o")
+	for click_source: String in ["# Heading text", "prefix **bold** tail", "prefix *italic* tail", "- First item\n- Second item"]:
+		label.text = click_source
+		label.select_source(label.text.length(), label.text.length())
+		await process_frame
+		var click_word: String = "Heading" if click_source.begins_with("#") else "bold" if click_source.contains("bold") else "italic" if click_source.contains("italic") else "First"
+		var click_position: Vector2 = _pointer_position(label, click_word, 0.75)
+		_push_mouse_button(click_position, true)
+		var pressed_selection: Vector2i = label.get_source_selection()
+		var expected_click: int = click_source.find(click_word) + 1
+		_check(pressed_selection == Vector2i(expected_click, expected_click),
+			"Mouse press hit the wrong source character: %s (%s)" % [pressed_selection, click_source])
+		_push_mouse_motion(click_position)
+		await process_frame
+		_push_mouse_button(click_position, false)
+		_check(label.get_source_selection() == pressed_selection,
+			"Releasing a stationary click changed the source caret: %s -> %s (%s)" % [pressed_selection, label.get_source_selection(), click_source])
+		_key(KEY_DELETE)
+		_check(label.text == click_source.erase(pressed_selection.y, 1),
+			"Delete after a click removed a different source character (%s)" % click_source)
+		label.undo()
+		_key(KEY_BACKSPACE)
+		_check(label.text == click_source.erase(expected_click - 1, 1),
+			"Backspace after restoring a click removed a different source character (%s)" % click_source)
+	label.text = "prefix **bold** tail"
+	label.select_source(0, 0)
+	await process_frame
+	var double_click_position: Vector2 = _pointer_position(label, "bold", 0.75)
+	var double_click: InputEventMouseButton = InputEventMouseButton.new()
+	double_click.button_index = MOUSE_BUTTON_LEFT
+	double_click.pressed = true
+	double_click.double_click = true
+	double_click.position = double_click_position
+	double_click.global_position = double_click_position
+	root.push_input(double_click, true)
+	var double_click_selection: Vector2i = label.get_source_selection()
+	await process_frame
+	_push_mouse_button(double_click_position, false)
+	_check(label.get_source_selection() == double_click_selection,
+		"Releasing a double click changed the selected source word")
 	label.text = "Plain **bold** tail"
 	var bold_end: int = label.text.find("bold") + "bold".length()
 	label.select_source(bold_end, bold_end)
@@ -376,6 +429,25 @@ func _run() -> void:
 	_key(KEY_LEFT)
 	_check(label.get_source_selection() == Vector2i(bold_end + 1, bold_end + 1),
 		"Left navigation did not return to the preceding Markdown marker boundary")
+	var horizontal_navigation_text: String = "## Heading\n\nplain **bold** and *italic* word\n\n- item\n- next\n\n**both**"
+	label.text = horizontal_navigation_text
+	await process_frame
+	await process_frame
+	_canvas(label).grab_focus()
+	for source_caret: int in range(horizontal_navigation_text.length()):
+		label.select_source(source_caret, source_caret)
+		_key(KEY_RIGHT)
+		var after_one_right: int = label.get_source_selection().y
+		_key(KEY_RIGHT)
+		var after_two_right: int = label.get_source_selection().y
+		_check(after_one_right == source_caret + 1,
+			"Right navigation did not advance exactly one source character at %d: %d" % [source_caret, after_one_right])
+		_check(after_two_right == mini(source_caret + 2, horizontal_navigation_text.length()),
+			"Repeated right navigation skipped or reversed a source character at %d: %d" % [source_caret, after_two_right])
+		label.select_source(after_two_right, after_two_right)
+		_key(KEY_LEFT)
+		_check(label.get_source_selection().y == maxi(0, after_two_right - 1),
+			"Left navigation did not advance exactly one source character at %d" % after_two_right)
 	label.text = "Abc"
 	label.select_source(3, 3)
 	_canvas(label).grab_focus()

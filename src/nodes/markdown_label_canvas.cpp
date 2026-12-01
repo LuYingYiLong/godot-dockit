@@ -2518,11 +2518,17 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 			}
 		}
 		if (edit_dragging) {
-			const Vector2 mouse = label->get_local_mouse_position();
+			const Vector2 mouse = label->get_global_transform_with_canvas().affine_inverse().xform(
+				get_global_transform_with_canvas().xform(edit_drag_position));
 			VScrollBar* bar = label->get_v_scroll_bar();
 			if (bar && (mouse.y < 16 || mouse.y > label->get_size().y - 16)) {
+				const double previous_scroll = bar->get_value();
 				bar->set_value(bar->get_value() + (mouse.y < 16 ? -1 : 1) * 240 * get_process_delta_time());
-				edit_drag_update_pending = true;
+				const double scroll_delta = bar->get_value() - previous_scroll;
+				if (scroll_delta != 0.0) {
+					edit_drag_position.y += scroll_delta;
+					edit_drag_update_pending = true;
+				}
 			}
 		}
 		if (edit_drag_update_pending && edit_dragging) {
