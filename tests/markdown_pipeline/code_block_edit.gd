@@ -151,13 +151,13 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var empty_layout: HTMLLayout = empty_label.get_html_layout()
-	var empty_plain_text: String = empty_layout.get_plain_text()
-	var empty_rects: Array[Rect2] = empty_layout.get_selection_rects(0, empty_plain_text.length())
-	_check(empty_plain_text.length() == 1 and empty_rects.size() > 0 and empty_rects[0].size.x > 0.0,
-		"An empty code block did not create a hittable caret stop")
-	if not empty_rects.is_empty():
+	var empty_pre: HTMLElement = empty_layout.get_body().query_selector("pre")
+	var empty_pre_rect: Rect2 = empty_pre.get_bounding_rect() if empty_pre != null else Rect2()
+	_check(empty_pre != null and empty_pre_rect.size.y > 0.0,
+		"An empty code block did not create DOM geometry for its caret stop")
+	if empty_pre != null:
 		var empty_canvas: Control = _canvas(empty_label)
-		var empty_position: Vector2 = empty_canvas.global_position + empty_rects[0].position + empty_rects[0].size * 0.5
+		var empty_position: Vector2 = empty_canvas.global_position + empty_pre_rect.get_center()
 		var empty_down: InputEventMouseButton = InputEventMouseButton.new()
 		empty_down.button_index = MOUSE_BUTTON_LEFT
 		empty_down.pressed = true
@@ -171,7 +171,7 @@ func _run() -> void:
 		root.push_input(empty_up, true)
 		var empty_body_start: int = empty_label.text.find("\n") + 1
 		_check(empty_label.get_source_selection() == Vector2i(empty_body_start, empty_body_start),
-			"Clicking an empty code block did not place the caret in its body: got %s, expected %d at %s" % [str(empty_label.get_source_selection()), empty_body_start, str(empty_rects[0])])
+			"Clicking an empty code block did not place the caret in its body: got %s, expected %d at %s" % [str(empty_label.get_source_selection()), empty_body_start, str(empty_pre_rect)])
 	label.visible = true
 
 	label.size = Vector2(360.0, 180.0)
@@ -202,13 +202,16 @@ func _run() -> void:
 	var body_line: int = label.text.substr(0, scrolled_empty_body).count("\n")
 	var line_count: int = label.text.count("\n") + 1
 	var empty_code_layout: HTMLLayout = label.get_html_layout()
-	var empty_code_offset: int = empty_code_layout.get_plain_text().find(" ", empty_code_layout.get_plain_text().find("Code\n") + "Code\n".length())
-	var empty_code_rects: Array[Rect2] = empty_code_layout.get_selection_rects(empty_code_offset, empty_code_offset + 1)
-	_check(not empty_code_rects.is_empty(), "Empty code body lost its rendered placeholder geometry")
-	if not empty_code_rects.is_empty():
-		var mapped_line: float = label.get_source_line_at_scroll_offset(empty_code_rects[0].get_center().y, line_count)
-		_check(is_equal_approx(mapped_line, float(body_line)),
-			"Empty code placeholder mapped to source line %s instead of body line %d" % [str(mapped_line), body_line])
+	var empty_code_pre: HTMLElement = empty_code_layout.get_body().query_selector("pre")
+	var empty_code_rect: Rect2 = empty_code_pre.get_bounding_rect() if empty_code_pre != null else Rect2()
+	_check(empty_code_pre != null and empty_code_rect.size.y > 0.0, "Empty code body lost its DOM caret geometry")
+	if empty_code_pre != null:
+		var mapped_line: float = label.get_source_line_at_scroll_offset(empty_code_rect.get_center().y, line_count)
+		var code_open_line: int = label.text.substr(0, label.text.find("```gdscript")).count("\n")
+		var code_close_line: int = label.text.find("```gdscript") + "```gdscript".length()
+		code_close_line = label.text.substr(0, label.text.find("\n```", code_close_line)).count("\n")
+		_check(mapped_line >= float(code_open_line) and mapped_line <= float(code_close_line),
+			"Empty code DOM geometry mapped outside its fenced source block: %s" % str(mapped_line))
 	_canvas(label).grab_focus()
 	_key(KEY_BACKSPACE)
 	await process_frame

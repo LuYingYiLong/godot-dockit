@@ -178,6 +178,7 @@ namespace dockit {
 		std::optional<bool> separator_selectable;
 		std::vector<TextRun> text_runs;
 		mutable HTMLTextNavigation text_navigation;
+		std::vector<HTMLVisualCaret> external_caret_stops;
 		struct EmbeddedObjectText {
 			godot::String text;
 			godot::Rect2 box;
@@ -268,6 +269,8 @@ namespace dockit {
 			const TextShaper& p_shape_text,
 			HTMLLayoutStatistics* p_statistics = nullptr
 		);																						// 完成绘制记录并生成文本索引
+		void set_external_caret_stops(std::vector<HTMLVisualCaret> p_stops);					// 设置宿主提供的零长度 DOM 插入点
+		HTMLVisualCaret caret_at_boundary(const HTMLBoundary& p_boundary) const;				// 按 DOM 边界解析视觉插入位置
 
 		const std::vector<HTMLPaintRun>& get_paint_runs() const;								// 获取记录的绘制指令片段
 		const std::vector<HTMLPaintRun>& get_viewport_background() const {
@@ -301,6 +304,8 @@ namespace dockit {
 		HTMLVisualCaret move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
 			float p_target_x, int p_direction, int32_t p_visual_line_hint = -1,
 			const std::function<bool(int64_t)>& p_is_navigable = {}) const;
+		HTMLVisualCaret move_text_caret_vertical(const HTMLBoundary& p_boundary,
+			float p_target_x, int p_direction, const std::function<bool(int64_t)>& p_is_navigable = {}) const;
 		HTMLSelectionPoint selection_point_at(
 			const godot::Vector2& p_point,
 			std::shared_ptr<litehtml::element> p_target,

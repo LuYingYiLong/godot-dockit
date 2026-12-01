@@ -133,6 +133,65 @@ func _run() -> void:
 	label.select_source(pass_end, pass_end)
 	_key(KEY_ENTER)
 	_check(label.text.contains("    pass\n    "), "Enter did not preserve indentation inside a fenced code block")
+	label.text = "# Heading"
+	await process_frame
+	var heading_end: int = label.text.length()
+	label.select_source(heading_end, heading_end)
+	_key(KEY_ENTER)
+	_check(label.text == "# Heading\n", "Enter at the end of a heading did not start a following paragraph")
+	_check(label.get_source_selection() == Vector2i(label.text.length(), label.text.length()), "Heading Enter left the source caret on the heading")
+	_check(label.get_rendered_html().contains("dockit-empty-edit-paragraph"), "Heading Enter did not render an editable empty paragraph")
+	label.insert_text_at_caret("a")
+	_check(label.text == "# Heading\na", "Typing after heading Enter did not fill the new paragraph")
+	label.text = "# Heading"
+	await process_frame
+	label.select_source(label.text.length(), label.text.length())
+	_key(KEY_ENTER)
+	_key(KEY_BACKSPACE)
+	_check(label.text == "# Heading", "Backspace in the empty paragraph did not return to the heading")
+	label.text = "# Heading"
+	await process_frame
+	label.select_source(5, 5)
+	_key(KEY_ENTER)
+	_check(label.text == "# Hea\n\nding", "Enter inside a heading did not split its suffix into body text")
+	label.text = "Plain"
+	await process_frame
+	label.select_source(label.text.length(), label.text.length())
+	_key(KEY_ENTER, true)
+	_check(label.text == "Plain  \n", "Shift+Enter did not insert a hard break in a paragraph")
+	label.text = "Plain"
+	await process_frame
+	label.select_source(label.text.length(), label.text.length())
+	_key(KEY_ENTER)
+	_key(KEY_BACKSPACE)
+	_check(label.text == "Plain", "Backspace in a new paragraph did not remove its boundary")
+	label.text = "# Heading\n\nExisting paragraph"
+	await process_frame
+	label.select_source("# Heading".length(), "# Heading".length())
+	_key(KEY_ENTER)
+	var empty_nodes: Array[HTMLElement] = label.get_html_layout().get_body().query_selector_all(".dockit-empty-edit-paragraph")
+	_check(empty_nodes.size() == 1, "Enter after a middle heading did not create an empty paragraph")
+	if not empty_nodes.is_empty():
+		var blank_rect: Rect2 = empty_nodes[0].get_bounding_rect()
+		var heading_rect: Rect2 = label.get_html_layout().get_body().query_selector("h1").get_bounding_rect()
+		_check(blank_rect.size.y > 0.0 and blank_rect.position.y >= heading_rect.end.y,
+			"New paragraph has no independent geometry below its heading")
+		var expected_caret: Vector2i = label.get_source_selection()
+		var click_position: Vector2 = _canvas(label).global_position + blank_rect.get_center()
+		var press: InputEventMouseButton = InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.position = click_position
+		press.global_position = click_position
+		root.push_input(press, true)
+		var release: InputEventMouseButton = InputEventMouseButton.new()
+		release.button_index = MOUSE_BUTTON_LEFT
+		release.position = click_position
+		release.global_position = click_position
+		root.push_input(release, true)
+		_check(label.get_source_selection() == expected_caret, "Clicking the new paragraph did not return to its blank source line")
+	label.insert_text_at_caret("New paragraph")
+	_check(label.get_rendered_html().contains("New paragraph"), "Typing into a middle empty paragraph lost its rendered text")
 	var empty_code_source: String = "Before\n\n```gdscript\n```\n\nAfter"
 	label.text = empty_code_source
 	await process_frame

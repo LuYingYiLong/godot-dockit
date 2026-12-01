@@ -1,6 +1,7 @@
 #include "markdown_label.h"
 #include "markdown_label_canvas.h"
 #include "formats/remote_images.h"
+#include "formats/markdown/markdown_edit_projection.h"
 
 #include "formats/html/markup/html_markup.h"
 #include "formats/html/resources/html_resource_paths.h"
@@ -1285,7 +1286,7 @@ void MarkdownLabelCanvas::reset_source_line_starts() {
 		if (raw_text[i] == '\r' && i + 1 < raw_text.length() && raw_text[i + 1] == '\n') ++i;
 		source_line_starts.push_back(i + 1);
 	}
-	source_line_starts_match_editor_text = editor.preedit.is_empty() && editor.text == raw_text;
+	source_line_starts_match_editor_text = !editor.has_preedit() && editor.text == raw_text;
 }
 
 void MarkdownLabelCanvas::update_source_line_starts(int64_t p_offset, int64_t p_removed_length, const String& p_inserted) {
@@ -2315,7 +2316,9 @@ void MarkdownLabelCanvas::rebuild_layout() {
 		raw_text = editor.display_text();
 		reset_source_line_starts();
 	}
-	layout_document.set_edit_selection(editing && edit_active ? std::optional<Vector2i>(Vector2i(editor.preedit.is_empty() ? editor.anchor : editor.start(), editor.preedit.is_empty() ? editor.caret : editor.start() + editor.preedit.length())) : std::nullopt);
+	layout_document.set_edit_selection(editing && edit_active ? std::optional<Vector2i>(Vector2i(
+		!editor.has_preedit() ? editor.anchor.offset : std::min(editor.composition.replacement.anchor.offset, editor.composition.replacement.active.offset),
+		!editor.has_preedit() ? editor.caret.offset : std::min(editor.composition.replacement.anchor.offset, editor.composition.replacement.active.offset) + editor.composition.preedit.length())) : std::nullopt);
 	rebuilding_layout = true;
 	layout_dirty = false;
 	layout_width = width;
@@ -2323,7 +2326,7 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	build_theme_cache();
 	const MarkdownParseOptions options = get_parse_options();
 	const uint32_t parse_flags = uint32_t(options.parse_gfm) | (uint32_t(options.soft_break_as_line_break) << 1);
-	if (editing && editor.preedit.is_empty() && (edit_parsed_text != raw_text || edit_parsed_options != parse_flags || cached_blocks.empty())) {
+	if (editing && !editor.has_preedit() && (edit_parsed_text != raw_text || edit_parsed_options != parse_flags || cached_blocks.empty())) {
 		// 修改位置之前的稳定块保留，受影响块及后续内容重新解析
 		int64_t common = 0;
 		if (edit_parsed_options == parse_flags) {
@@ -2347,11 +2350,6 @@ void MarkdownLabelCanvas::rebuild_layout() {
 		parser_state = parsed.state;
 		parsed_source_line_count = static_cast<int32_t>(source_line_starts.size());
 	}
-	if (editing && cached_blocks.empty()) {
-		MarkdownBlock empty;
-		empty.type = MARKDOWN_BLOCK_PARAGRAPH; empty.line = 1; empty.end_line = int32_t(source_line_starts.size());
-		cached_blocks.push_back(empty);
-	}
 	HashSet<String> mermaid_sources;
 	if (options.parse_mermaid && MermaidRender::is_available()) collect_mermaid_sources(cached_blocks, mermaid_sources);
 	MermaidRenderCache::Palette palette;
@@ -2362,9 +2360,18 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	const dockit::HTMLBoundary previous_caret = previous_html.is_valid() ? previous_html->text_boundary_at(selection_caret) : dockit::HTMLBoundary();
 	const int64_t anchor_source = layout_document.source_caret_at_rendered(selection_anchor, edit_anchor_source_prefer_following);
 	const int64_t caret_source = layout_document.source_caret_at_rendered(selection_caret, edit_caret_source_prefer_following);
-	const auto composition_blocks = editing && !editor.preedit.is_empty() ? composition_layout_blocks() : std::vector<MarkdownBlock>();
+	std::vector<MarkdownBlock> projection_blocks;
+	if (editing) {
+		std::vector<int64_t> committed_line_starts{ 0 };
+		for (int64_t i = 0; i < editor.text.length(); ++i)
+			if (editor.text[i] == '\n') committed_line_starts.push_back(i + 1);
+		projection_blocks = dockit::MarkdownEditProjection::build(cached_blocks, editor.text, raw_text,
+			committed_line_starts, editor.has_preedit() ? std::optional<dockit::TextCompositionSession>(editor.composition) : std::nullopt,
+			edit_active ? editor.display_caret() : -1);
+	}
 	layout_document.set_source_editing_range(active_source_edit_range);
-	const Error error = layout_document.update(composition_blocks.empty() ? cached_blocks : composition_blocks, raw_text, source_line_starts, options, theme_cache, label, mermaid_cache,
+	const std::vector<MarkdownBlock>& layout_blocks = editing ? projection_blocks : cached_blocks;
+	const Error error = layout_document.update(layout_blocks, raw_text, source_line_starts, options, theme_cache, label, mermaid_cache,
 		Vector2i(std::max(1, int(width)), height), label ? label->get_resource_base_dir() : String("res://"),
 		label ? label->get_stylesheet() : Ref<CSSStyleSheet>());
 	if (error != OK) {
@@ -2412,9 +2419,10 @@ void MarkdownLabelCanvas::rebuild_layout() {
 		else selection_caret = layout_document.rendered_offset_at(caret_source, edit_caret_source_prefer_following);
 	}
 	if (editing) {
-		selection_anchor = layout_document.rendered_offset_at(editor.preedit.is_empty() ? editor.anchor : editor.start(),
+		selection_anchor = layout_document.rendered_offset_at(!editor.has_preedit() ? editor.anchor.offset
+			: std::min(editor.composition.replacement.anchor.offset, editor.composition.replacement.active.offset),
 			edit_anchor_source_prefer_following);
-		selection_caret = layout_document.rendered_offset_at(editor.preedit.is_empty() ? editor.caret : editor.start() + editor.preedit.length(),
+		selection_caret = layout_document.rendered_offset_at(!editor.has_preedit() ? editor.caret.offset : editor.display_caret(),
 			edit_caret_source_prefer_following);
 	}
 	selection_anchor = std::min<int64_t>(selection_anchor, plain_text.length());
@@ -2547,7 +2555,7 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 		}
 	}
 	if (p_what == NOTIFICATION_INTERNAL_PROCESS && label && label->is_editable()) {
-		if (has_focus() && edit_active && editor.preedit.is_empty()) {
+		if (has_focus() && edit_active && !editor.has_preedit()) {
 			edit_caret_blink_elapsed += get_process_delta_time();
 			while (edit_caret_blink_elapsed >= 0.65) {
 				edit_caret_blink_elapsed -= 0.65;

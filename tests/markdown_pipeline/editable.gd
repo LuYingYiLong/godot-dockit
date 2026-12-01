@@ -525,7 +525,7 @@ func _run() -> void:
 	_canvas(label).grab_focus()
 	_key(KEY_ENTER)
 	_key(KEY_D, 100)
-	_check(label.text == "Abc\nd", "Keyboard Enter did not insert a literal newline")
+	_check(label.text == "Abc\n\nd", "Keyboard Enter did not create a new paragraph before typing")
 	label.text = "e" + String.chr(0x301)
 	label.select_source(label.text.length(), label.text.length())
 	_key(KEY_BACKSPACE)

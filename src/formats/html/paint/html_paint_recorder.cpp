@@ -789,6 +789,7 @@ void fragment() {
 		embedded_object_text.clear();
 		text_runs.clear();
 		text_navigation.invalidate();
+		external_caret_stops.clear();
 		ellipses.clear();
 		ellipses_by_context.clear();
 		overflow_paint.clear();
@@ -1522,7 +1523,7 @@ void fragment() {
 	void HTMLPaintRecorder::rebuild_visual_caret_lines() const {
 		std::vector<HTMLVisualCaretLine> visual_caret_lines;
 		const Ref<TextServer> server = TextServerManager::get_singleton()->get_primary_interface();
-		if (server.is_null() || plain_text.is_empty()) {
+		if (server.is_null() || (plain_text.is_empty() && external_caret_stops.empty())) {
 			text_navigation.set_lines({});
 			return;
 		}
@@ -1588,6 +1589,12 @@ void fragment() {
 				}
 			}
 		}
+		for (const HTMLVisualCaret& caret : external_caret_stops) {
+			if (!caret.valid || !caret.rect.position.is_finite() || caret.rect.size.y <= 0.0f) continue;
+			const float top = caret.rect.position.y;
+			const float bottom = caret.rect.get_end().y;
+			candidates.push_back({ bottom, top, bottom, caret });
+		}
 		std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& p_left, const Candidate& p_right) {
 			if (p_left.baseline_y != p_right.baseline_y) return p_left.baseline_y < p_right.baseline_y;
 			if (p_left.caret.rect.position.x != p_right.caret.rect.position.x)
@@ -1604,8 +1611,10 @@ void fragment() {
 			line.bottom = std::max(line.bottom, candidate.bottom);
 			if (!line.stops.empty()) {
 				const auto& previous = line.stops.back();
-				if (previous.offset == candidate.caret.offset &&
-					std::abs(previous.rect.position.x - candidate.caret.rect.position.x) < 0.01f) continue;
+				if (previous.offset == candidate.caret.offset && previous.has_boundary == candidate.caret.has_boundary &&
+					std::abs(previous.rect.position.x - candidate.caret.rect.position.x) < 0.01f &&
+					(!previous.has_boundary || (previous.boundary.node == candidate.caret.boundary.node &&
+						previous.boundary.offset == candidate.caret.boundary.offset))) continue;
 			}
 			line.stops.push_back(candidate.caret);
 		}
@@ -1621,6 +1630,16 @@ void fragment() {
 		text_navigation.set_lines(std::move(visual_caret_lines));
 	}
 
+	void HTMLPaintRecorder::set_external_caret_stops(std::vector<HTMLVisualCaret> p_stops) {
+		external_caret_stops = std::move(p_stops);
+		text_navigation.invalidate();
+	}
+
+	HTMLVisualCaret HTMLPaintRecorder::caret_at_boundary(const HTMLBoundary& p_boundary) const {
+		if (!text_navigation.is_valid()) rebuild_visual_caret_lines();
+		return text_navigation.resolve_boundary(p_boundary);
+	}
+
 	HTMLVisualCaret HTMLPaintRecorder::get_text_caret_position(int64_t p_offset, bool p_trailing_affinity,
 		int32_t p_visual_line_hint) const {
 		if (!text_navigation.is_valid()) rebuild_visual_caret_lines();
@@ -1628,6 +1647,18 @@ void fragment() {
 	}
 
 	HTMLVisualCaret HTMLPaintRecorder::hit_test_caret(const Vector2& p_point, const element* p_scope) const {
+		if (!text_navigation.is_valid()) rebuild_visual_caret_lines();
+		const HTMLVisualCaret* external = nullptr;
+		float external_distance = std::numeric_limits<float>::infinity();
+		for (const HTMLVisualCaret& stop : external_caret_stops) {
+			if (!stop.valid || !stop.hit_bounds.has_point(p_point)) continue;
+			const float distance = stop.rect.position.distance_squared_to(p_point);
+			if (!external || distance < external_distance) {
+				external = &stop;
+				external_distance = distance;
+			}
+		}
+		if (external) return text_navigation.resolve_boundary(external->boundary);
 		const int64_t offset = hit_test_text(p_point, p_scope);
 		const HTMLVisualCaret leading = get_text_caret_position(offset, false);
 		const HTMLVisualCaret trailing = get_text_caret_position(offset, true);
@@ -1649,6 +1680,12 @@ void fragment() {
 		if (!text_navigation.is_valid()) rebuild_visual_caret_lines();
 		return text_navigation.move_vertical(p_offset, p_trailing_affinity, p_target_x, p_direction,
 			p_visual_line_hint, p_is_navigable);
+	}
+
+	HTMLVisualCaret HTMLPaintRecorder::move_text_caret_vertical(const HTMLBoundary& p_boundary,
+		float p_target_x, int p_direction, const std::function<bool(int64_t)>& p_is_navigable) const {
+		if (!text_navigation.is_valid()) rebuild_visual_caret_lines();
+		return text_navigation.move_vertical(p_boundary, p_target_x, p_direction, p_is_navigable);
 	}
 
 	Ref<ShaderMaterial> HTMLPaintRecorder::create_material(const RoundedRect* p_shape, bool p_composite,

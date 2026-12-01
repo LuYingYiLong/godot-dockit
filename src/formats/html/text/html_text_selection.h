@@ -27,8 +27,10 @@ namespace dockit {
 	};
 
 	struct HTMLCaretPosition {
+		// boundary 是 DOM 节点边界，text_offset 是 HTMLLayout 的纯文本字符边界
 		HTMLBoundary boundary;
 		int64_t text_offset = -1;
+		// 视觉亲和性和行提示只用于同一逻辑边界存在多个排版落点时恢复位置
 		bool trailing_affinity = false;
 		int32_t visual_line = -1;
 		godot::Rect2 rect;

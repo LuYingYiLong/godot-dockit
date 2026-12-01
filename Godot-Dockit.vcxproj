@@ -128,6 +128,7 @@
   <ItemGroup>
     <ClCompile Include="src\nodes\markdown_label_edit.cpp" />
     <ClCompile Include="src\formats\markdown\markdown_edit_controller.cpp" />
+    <ClCompile Include="src\formats\markdown\markdown_edit_projection.cpp" />
     <ClCompile Include="src\editor\dockit_editor_translations.cpp" />
     <ClCompile Include="src\editor\dockit_source_editor.cpp" />
     <ClCompile Include="src\editor\css_syntax_highlighter.cpp" />
@@ -368,6 +369,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\formats\markdown\markdown_edit_controller.h" />
+    <ClInclude Include="src\formats\markdown\markdown_edit_projection.h" />
     <ClInclude Include="src\editor\dockit_editor_translations.h" />
     <ClInclude Include="src\editor\dockit_source_editor.h" />
     <ClInclude Include="src\editor\css_syntax_highlighter.h" />

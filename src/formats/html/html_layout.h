@@ -449,11 +449,15 @@ public:
 		int32_t p_visual_line_hint = -1) const;
 	dockit::HTMLCaretPosition resolve_caret(int64_t p_offset, bool p_trailing_affinity = false,
 		int32_t p_visual_line_hint = -1) const;
+	dockit::HTMLCaretPosition resolve_caret(const dockit::HTMLBoundary& p_boundary) const;
+	void set_external_caret_stops(std::vector<dockit::HTMLVisualCaret> p_stops);
 	dockit::HTMLCaretPosition hit_test_caret(const godot::Vector2& p_position) const;
 	dockit::HTMLCaretPosition move_caret_horizontal(int64_t p_offset, bool p_trailing_affinity, int p_direction,
 		int32_t p_visual_line_hint = -1) const;
 	dockit::HTMLCaretPosition move_caret_vertical(int64_t p_offset, bool p_trailing_affinity, float p_target_x, int p_direction,
 		int32_t p_visual_line_hint = -1, const std::function<bool(int64_t)>& p_is_navigable = {}) const;
+	dockit::HTMLCaretPosition move_caret_vertical(const dockit::HTMLBoundary& p_boundary, float p_target_x, int p_direction,
+		const std::function<bool(int64_t)>& p_is_navigable = {}) const;
 	dockit::HTMLVisualCaret move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
 		float p_target_x, int p_direction, int32_t p_visual_line_hint = -1,
 		const std::function<bool(int64_t)>& p_is_navigable = {}) const;

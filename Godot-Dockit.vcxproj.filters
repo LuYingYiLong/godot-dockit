@@ -315,6 +315,9 @@
     <ClCompile Include="src\formats\markdown\markdown_edit_controller.cpp">
       <Filter>Source Files\formats\markdown</Filter>
     </ClCompile>
+    <ClCompile Include="src\formats\markdown\markdown_edit_projection.cpp">
+      <Filter>Source Files\formats\markdown</Filter>
+    </ClCompile>
     <ClCompile Include="src\editor\dockit_editor_translations.cpp">
       <Filter>Source Files\editor</Filter>
     </ClCompile>
@@ -1029,6 +1032,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\formats\markdown\markdown_edit_controller.h">
+      <Filter>Header Files\formats\markdown</Filter>
+    </ClInclude>
+    <ClInclude Include="src\formats\markdown\markdown_edit_projection.h">
       <Filter>Header Files\formats\markdown</Filter>
     </ClInclude>
     <ClInclude Include="src\editor\dockit_editor_translations.h">

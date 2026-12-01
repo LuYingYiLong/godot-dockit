@@ -135,13 +135,6 @@ func _ready() -> void:
 	if _preview_scroll_bar != null:
 		_preview_scroll_bar.value_changed.connect(_on_preview_scroll_changed)
 
-	var edit_toggle: CheckButton = CheckButton.new()
-	edit_toggle.text = "Edit preview"
-	edit_toggle.tooltip_text = "Edit Markdown directly in the preview. HTML, math and diagrams display their source."
-	edit_toggle.position = Vector2(12.0, 4.0)
-	edit_toggle.toggled.connect(_on_edit_preview_toggled)
-	add_child(edit_toggle)
-	_markdown_label.text_edited.connect(_on_preview_text_edited)
 	_code_edit.caret_blink = true
 	_code_edit.text = DEFAULT_MARKDOWN
 	_update_preview()
@@ -221,7 +214,7 @@ func _on_markdown_label_link_pressed(uri: String) -> void:
 	print("Link pressed: " + uri)
 
 
-func _on_edit_preview_toggled(enabled: bool) -> void:
+func _on_edit_check_button_toggled(enabled: bool) -> void:
 	_preview_timer.stop()
 	if _markdown_label.text != _code_edit.text:
 		_update_preview()
@@ -238,3 +231,8 @@ func _on_preview_text_edited() -> void:
 	_code_edit.set_caret_line(mini(caret_line, _code_edit.get_line_count() - 1))
 	_code_edit.set_caret_column(caret_column)
 	_updating_preview = false
+
+
+func _on_reset_button_pressed() -> void:
+	_code_edit.text = DEFAULT_MARKDOWN
+	_update_preview()

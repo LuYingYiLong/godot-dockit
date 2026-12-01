@@ -1,6 +1,7 @@
 #pragma once
 
 #include "markdown_parser.h"
+#include "markdown_edit_types.h"
 #include "formats/html/text/html_font_config.h"
 #include "formats/html/css/css_style_sheet.h"
 #include <godot_cpp/classes/control.hpp>
@@ -21,16 +22,16 @@ struct MarkdownNodeSource {
 	std::vector<int64_t> offsets;
 };
 
-struct MarkdownGeneratedChunk {
-	godot::String html;
-	std::vector<int64_t> offsets;
-};
-
 struct MarkdownSourceInlineImage {
 	godot::String uri;
 	int64_t source_start = -1;
 	int64_t source_end = -1;
 	godot::Rect2 bounds;
+	godot::Ref<HTMLElement> element;
+	HTMLBoundary start_boundary;
+	HTMLBoundary end_boundary;
+	int64_t start_rendered_offset = -1;
+	int64_t end_rendered_offset = -1;
 };
 
 struct MarkdownEditRevealRule {
@@ -58,7 +59,11 @@ struct MarkdownSourceBlock {
 	uint64_t edit_projection_hash = 0;
 	bool source_expanded = false;
 	bool direct_code_editing = false;
-	int64_t empty_code_caret = -1;
+	bool empty_edit_placeholder = false;
+	int64_t editable_source_offset = -1;
+	int64_t editable_rendered_offset = -1;
+	HTMLBoundary editable_boundary;
+	std::vector<TextProjectionSegment> projection_segments;
 	MarkdownBlockType type = MARKDOWN_BLOCK_PARAGRAPH;
 	int32_t line = 0;
 	int32_t end_line = 0;
@@ -132,10 +137,14 @@ class MarkdownLayoutDocument {
 	int64_t mapping_cursor = 0;
 	const std::vector<int64_t>* mapping_line_starts = nullptr;
 	std::vector<MarkdownEditRevealRule>* collecting_edit_reveal_rules = nullptr;
-	std::vector<MarkdownGeneratedChunk> generated_chunks;
+	std::vector<TextProjectionSegment> generated_chunks;
+	uint64_t next_projection_token = 1;
 	std::vector<MarkdownSourceInlineImage> generated_inline_images;
 	std::unordered_map<const HTMLNode*, bool> source_open_attributes;
 	std::vector<int64_t> resolve_sources(const godot::String& p_text);
+	godot::String register_projection_segment(TextProjectionSegment p_segment);
+	void resolve_projection_segments(godot::String& r_html, int64_t p_default_source,
+		std::vector<int64_t>& r_sources, std::vector<TextProjectionSegment>& r_segments);
 	godot::String mapped_code(const godot::String& p_text,
 		const std::vector<int64_t>* p_source_offsets = nullptr, int64_t p_empty_source_offset = -1);
 	bool edit_reveal_rule_active(const MarkdownEditRevealRule& p_rule,
@@ -161,8 +170,6 @@ public:
 	void end_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = false; } // 结束鼠标选区拖动时重新计算语法标记
 	int64_t source_at_point(const godot::Vector2& p_point, int64_t p_selection_anchor_rendered = -1,
 		bool* r_prefer_following = nullptr) const; // 从文本或对象命中源码端点
-	bool inline_image_caret_between(float p_current_y, float p_target_y, float p_target_x,
-		int p_direction, bool p_has_target, int64_t& r_source) const; // 查找上下导航路径中的行内图片源码端点
 	godot::Error update(const std::vector<MarkdownBlock>& p_blocks, const godot::String& p_source,
 		const std::vector<int64_t>& p_line_starts,
 		const MarkdownParseOptions& p_options,
@@ -173,7 +180,8 @@ public:
 	double y_to_source_line(double p_y, int32_t p_line_count) const; // 将文档纵向位置映射为源码行
 	int64_t source_offset_at(int64_t p_rendered) const; // 将选区端点定位到原始源码
 	int64_t rendered_offset_at(int64_t p_source, bool p_prefer_following = true) const; // 在新 DOM 中恢复源码端点
-	std::optional<godot::Rect2> empty_code_caret_rect(int64_t p_source) const; // 获取空代码块正文占位符的光标位置
+	HTMLCaretPosition resolve_source_caret(int64_t p_source, bool p_trailing_affinity,
+		int32_t p_visual_line_hint, bool p_prefer_following) const; // 通过源码边界或通用 DOM 插入点解析光标
 	int64_t source_caret_at_boundary(const HTMLBoundary& p_boundary, bool p_prefer_following) const; // 将 DOM 边界定位到源码光标
 	int64_t source_caret_at_rendered(int64_t p_rendered, bool p_prefer_following) const; // 将排版光标边界映射到源码边界
 	int64_t rendered_caret_at_source(int64_t p_source, bool p_prefer_following) const; // 将源码光标边界映射到排版边界

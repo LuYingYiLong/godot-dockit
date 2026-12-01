@@ -5,6 +5,7 @@
 #include <godot_cpp/variant/rect2.hpp>
 
 namespace dockit {
+	// DOM 边界使用节点内字符偏移或父节点子节点偏移，不能与排版文本或宿主源码偏移混用
 	struct HTMLBoundary {
 		godot::Ref<HTMLNode> node;
 		int64_t offset = 0;

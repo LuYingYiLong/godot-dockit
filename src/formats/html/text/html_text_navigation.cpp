@@ -53,6 +53,17 @@ namespace dockit {
 		return lines[location->visual_line].stops[location->stop_index];
 	}
 
+	HTMLVisualCaret HTMLTextNavigation::resolve_boundary(const HTMLBoundary& p_boundary) const {
+		if (!valid || p_boundary.node.is_null()) return {};
+		for (const HTMLVisualCaretLine& line : lines) {
+			for (const HTMLVisualCaret& caret : line.stops) {
+				if (caret.has_boundary && caret.boundary.node == p_boundary.node && caret.boundary.offset == p_boundary.offset)
+					return caret;
+			}
+		}
+		return {};
+	}
+
 	HTMLVisualCaret HTMLTextNavigation::move_horizontal(int64_t p_offset, bool p_trailing_affinity, int p_direction,
 		int32_t p_visual_line_hint) const {
 		if (!valid || p_direction == 0) return {};
@@ -78,6 +89,19 @@ namespace dockit {
 		int p_direction, int32_t p_visual_line_hint, const std::function<bool(int64_t)>& p_is_navigable) const {
 		if (!valid || p_direction == 0 || !std::isfinite(p_target_x)) return {};
 		const HTMLVisualCaret current = resolve(p_offset, p_trailing_affinity, p_visual_line_hint);
+		return move_vertical(current, p_target_x, p_direction, p_is_navigable);
+	}
+
+	HTMLVisualCaret HTMLTextNavigation::move_vertical(const HTMLBoundary& p_boundary, float p_target_x,
+		int p_direction, const std::function<bool(int64_t)>& p_is_navigable) const {
+		if (!valid || p_direction == 0 || !std::isfinite(p_target_x)) return {};
+		return move_vertical(resolve_boundary(p_boundary), p_target_x, p_direction, p_is_navigable);
+	}
+
+	HTMLVisualCaret HTMLTextNavigation::move_vertical(const HTMLVisualCaret& p_current, float p_target_x,
+		int p_direction, const std::function<bool(int64_t)>& p_is_navigable) const {
+		if (!valid || p_direction == 0 || !std::isfinite(p_target_x)) return {};
+		const HTMLVisualCaret& current = p_current;
 		if (!current.valid || current.visual_line < 0 || current.visual_line >= int32_t(lines.size())) return {};
 		const int direction = p_direction < 0 ? -1 : 1;
 		for (int32_t line = current.visual_line + direction; line >= 0 && line < int32_t(lines.size()); line += direction) {
@@ -87,7 +111,7 @@ namespace dockit {
 			for (const HTMLVisualCaret& candidate : target.stops) {
 				if (p_is_navigable && !p_is_navigable(candidate.offset)) continue;
 				const float distance = std::abs(candidate.rect.position.x - p_target_x);
-				if (distance < best_distance || (distance == best_distance && candidate.trailing_affinity == p_trailing_affinity)) {
+				if (distance < best_distance || (distance == best_distance && candidate.trailing_affinity == current.trailing_affinity)) {
 					closest = &candidate;
 					best_distance = distance;
 				}

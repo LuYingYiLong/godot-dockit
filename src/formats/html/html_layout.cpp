@@ -1893,9 +1893,28 @@ dockit::HTMLCaretPosition HTMLLayout::resolve_caret(int64_t p_offset, bool p_tra
 	result.trailing_affinity = visual.trailing_affinity;
 	result.visual_line = visual.visual_line;
 	result.rect = visual.rect;
-	result.boundary = text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.trailing_affinity);
 	result.valid = result.boundary.node.is_valid();
 	return result;
+}
+
+dockit::HTMLCaretPosition HTMLLayout::resolve_caret(const dockit::HTMLBoundary& p_boundary) const {
+	dockit::HTMLCaretPosition result;
+	if (!state->has_layout()) return result;
+	const dockit::HTMLVisualCaret visual = state->container->get_paint_recorder().caret_at_boundary(p_boundary);
+	if (!visual.valid) return result;
+	result.boundary = visual.boundary;
+	result.text_offset = visual.offset;
+	result.trailing_affinity = visual.trailing_affinity;
+	result.visual_line = visual.visual_line;
+	result.rect = visual.rect;
+	result.valid = result.boundary.node.is_valid();
+	return result;
+}
+
+void HTMLLayout::set_external_caret_stops(std::vector<dockit::HTMLVisualCaret> p_stops) {
+	if (!state->container) return;
+	state->container->get_paint_recorder().set_external_caret_stops(std::move(p_stops));
 }
 
 dockit::HTMLCaretPosition HTMLLayout::hit_test_caret(const Vector2& p_position) const {
@@ -1908,7 +1927,7 @@ dockit::HTMLCaretPosition HTMLLayout::hit_test_caret(const Vector2& p_position) 
 	result.trailing_affinity = visual.trailing_affinity;
 	result.visual_line = visual.visual_line;
 	result.rect = visual.rect;
-	result.boundary = text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.trailing_affinity);
 	result.valid = result.boundary.node.is_valid();
 	return result;
 }
@@ -1924,7 +1943,7 @@ dockit::HTMLCaretPosition HTMLLayout::move_caret_horizontal(int64_t p_offset, bo
 	result.trailing_affinity = visual.trailing_affinity;
 	result.visual_line = visual.visual_line;
 	result.rect = visual.rect;
-	result.boundary = text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.trailing_affinity);
 	result.valid = result.boundary.node.is_valid();
 	return result;
 }
@@ -1935,6 +1954,17 @@ dockit::HTMLCaretPosition HTMLLayout::move_caret_vertical(int64_t p_offset, bool
 	const dockit::HTMLVisualCaret visual = move_text_caret_vertical(p_offset, p_trailing_affinity,
 		p_target_x, p_direction, p_visual_line_hint, p_is_navigable);
 	if (!visual.valid) return {};
+	if (visual.has_boundary) return resolve_caret(visual.boundary);
+	return resolve_caret(visual.offset, visual.trailing_affinity, visual.visual_line);
+}
+
+dockit::HTMLCaretPosition HTMLLayout::move_caret_vertical(const dockit::HTMLBoundary& p_boundary,
+	float p_target_x, int p_direction, const std::function<bool(int64_t)>& p_is_navigable) const {
+	if (!state->has_layout()) return {};
+	const dockit::HTMLVisualCaret visual = state->container->get_paint_recorder().move_text_caret_vertical(
+		p_boundary, p_target_x, p_direction, p_is_navigable);
+	if (!visual.valid) return {};
+	if (visual.has_boundary) return resolve_caret(visual.boundary);
 	return resolve_caret(visual.offset, visual.trailing_affinity, visual.visual_line);
 }
 

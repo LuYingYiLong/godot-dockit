@@ -8,20 +8,64 @@ String MarkdownEditController::normalize(const String& p_text) {
 }
 void MarkdownEditController::reset(const String& p_text) {
 	text = normalize(p_text);
-	anchor = caret = 0;
-	preedit = String();
+	++revision;
+	anchor = TextEditPosition{ 0, revision, TextPositionAffinity::AFTER };
+	caret = anchor;
+	composition = {};
 	last_change_offset = 0;
 	last_change_removed_length = 0;
 	last_change_inserted = String();
 	last_change_valid = false;
+	last_change_map = TextChangeMap();
 	history.clear();
 	history_position = 0;
 	break_merge();
 }
 void MarkdownEditController::select(int64_t p_anchor, int64_t p_caret) {
-	anchor = std::clamp<int64_t>(p_anchor, 0, text.length());
-	caret = std::clamp<int64_t>(p_caret, 0, text.length());
+	anchor = TextEditPosition{ std::clamp<int64_t>(p_anchor, 0, text.length()), revision, TextPositionAffinity::BEFORE };
+	caret = TextEditPosition{ std::clamp<int64_t>(p_caret, 0, text.length()), revision, TextPositionAffinity::AFTER };
 	break_merge();
+}
+
+void MarkdownEditController::update_composition(const String& p_preedit, const Vector2i& p_selection) {
+	if (!p_preedit.is_empty()) {
+		if (!composition.active) {
+			composition.replacement = selection();
+			composition.active = true;
+			break_merge();
+		}
+		composition.awaiting_commit_event = false;
+		composition.preedit = p_preedit;
+		composition.selection = p_selection;
+		return;
+	}
+	if (composition.active) {
+		composition.active = false;
+		composition.preedit = String();
+		composition.selection = Vector2i();
+		composition.awaiting_commit_event = true;
+	}
+}
+
+void MarkdownEditController::cancel_composition() {
+	composition = {};
+}
+
+bool MarkdownEditController::consume_composition_confirmation() {
+	if (!composition.awaiting_commit_event) return false;
+	composition.awaiting_commit_event = false;
+	return true;
+}
+
+bool MarkdownEditController::commit_composition_text(const String& p_text) {
+	if (!composition.active && !composition.awaiting_commit_event) return false;
+	const int64_t from = std::clamp<int64_t>(std::min(composition.replacement.anchor.offset,
+		composition.replacement.active.offset), 0, text.length());
+	const int64_t to = std::clamp<int64_t>(std::max(composition.replacement.anchor.offset,
+		composition.replacement.active.offset), from, text.length());
+	const Vector2i before(anchor.offset, caret.offset);
+	select(from, to);
+	return replace(p_text, 4, before);
 }
 void MarkdownEditController::update_last_edit_after_selection(int64_t p_anchor, int64_t p_caret) {
 	if (history_position == 0) return;
@@ -35,14 +79,23 @@ bool MarkdownEditController::replace(const String& p_text, int p_kind, std::opti
 	const int64_t from = start();
 	const int64_t to = end();
 	if (from == to && inserted.is_empty()) return false;
-	Edit edit{from, text.substr(from, to - from), inserted, p_before.value_or(Vector2i(anchor, caret)), Vector2i(from + inserted.length(), from + inserted.length())};
+	Edit edit{from, text.substr(from, to - from), inserted,
+		p_before.value_or(Vector2i(anchor.offset, caret.offset)), Vector2i(from + inserted.length(), from + inserted.length())};
+	edit.transaction_offset = from;
+	edit.transaction_removed = edit.removed;
+	edit.transaction_inserted = edit.inserted;
 	last_change_offset = from;
 	last_change_removed_length = to - from;
 	last_change_inserted = inserted;
 	last_change_valid = true;
+	const uint64_t previous_revision = revision;
 	text = text.substr(0, from) + inserted + text.substr(to);
-	anchor = caret = edit.after.y;
-	preedit = String();
+	++revision;
+	last_change_map = TextChangeMap(previous_revision, revision,
+		TextChangeMap::Replacement{ from, to - from, inserted.length() });
+	anchor = TextEditPosition{ edit.after.y, revision, TextPositionAffinity::AFTER };
+	caret = anchor;
+	composition = {};
 	history.resize(history_position);
 	const uint64_t now = Time::get_singleton()->get_ticks_msec();
 	bool merged = false;
@@ -50,15 +103,19 @@ bool MarkdownEditController::replace(const String& p_text, int p_kind, std::opti
 		Edit& previous = history.back();
 		if ((p_kind == 1 || p_kind == 4) && edit.removed.is_empty() && previous.removed.is_empty() && previous.offset + previous.inserted.length() == from) {
 			previous.inserted += inserted;
+			previous.transaction_inserted += inserted;
 			merged = true;
 		}
 		else if (p_kind == 2 && inserted.is_empty() && previous.inserted.is_empty() && from + edit.removed.length() == previous.offset) {
 			previous.removed = edit.removed + previous.removed;
 			previous.offset = from;
+			previous.transaction_offset = from;
+			previous.transaction_removed = edit.removed + previous.transaction_removed;
 			merged = true;
 		}
 		else if (p_kind == 3 && inserted.is_empty() && previous.inserted.is_empty() && from == previous.offset) {
 			previous.removed += edit.removed;
+			previous.transaction_removed += edit.removed;
 			merged = true;
 		}
 		if (merged) previous.after = edit.after;
@@ -72,27 +129,39 @@ bool MarkdownEditController::replace(const String& p_text, int p_kind, std::opti
 bool MarkdownEditController::undo() {
 	if (!has_undo()) return false;
 	const Edit& edit = history[--history_position];
-	last_change_offset = edit.offset;
-	last_change_removed_length = edit.inserted.length();
-	last_change_inserted = edit.removed;
+	last_change_offset = edit.transaction_offset;
+	last_change_removed_length = edit.transaction_inserted.length();
+	last_change_inserted = edit.transaction_removed;
 	last_change_valid = true;
-	text = text.substr(0, edit.offset) + edit.removed + text.substr(edit.offset + edit.inserted.length());
-	anchor = edit.before.x; caret = edit.before.y; preedit = String(); break_merge();
+	const uint64_t previous_revision = revision;
+	text = text.substr(0, edit.transaction_offset) + edit.transaction_removed +
+		text.substr(edit.transaction_offset + edit.transaction_inserted.length());
+	++revision;
+	last_change_map = TextChangeMap::inverse(previous_revision, revision, edit.transaction_offset,
+		edit.transaction_inserted.length(), edit.transaction_removed.length());
+	select(edit.before.x, edit.before.y);
+	composition = {}; break_merge();
 	return true;
 }
 bool MarkdownEditController::redo() {
 	if (!has_redo()) return false;
 	const Edit& edit = history[history_position++];
-	last_change_offset = edit.offset;
-	last_change_removed_length = edit.removed.length();
-	last_change_inserted = edit.inserted;
+	last_change_offset = edit.transaction_offset;
+	last_change_removed_length = edit.transaction_removed.length();
+	last_change_inserted = edit.transaction_inserted;
 	last_change_valid = true;
-	text = text.substr(0, edit.offset) + edit.inserted + text.substr(edit.offset + edit.removed.length());
-	anchor = edit.after.x; caret = edit.after.y; preedit = String(); break_merge();
+	const uint64_t previous_revision = revision;
+	text = text.substr(0, edit.transaction_offset) + edit.transaction_inserted +
+		text.substr(edit.transaction_offset + edit.transaction_removed.length());
+	++revision;
+	last_change_map = TextChangeMap(previous_revision, revision,
+		TextChangeMap::Replacement{ edit.transaction_offset, edit.transaction_removed.length(), edit.transaction_inserted.length() });
+	select(edit.after.x, edit.after.y);
+	composition = {}; break_merge();
 	return true;
 }
 bool MarkdownEditController::move_range(int64_t p_target) {
-	const Vector2i before(anchor, caret);
+	const Vector2i before(anchor.offset, caret.offset);
 	const int64_t from = start(), to = end();
 	p_target = std::clamp<int64_t>(p_target, 0, text.length());
 	if (from == to || (p_target >= from && p_target <= to)) return false;
@@ -103,19 +172,31 @@ bool MarkdownEditController::move_range(int64_t p_target) {
 	select(begin, finish);
 	if (!replace(replacement)) return false;
 	const int64_t destination = p_target < from ? p_target : p_target - selected_text.length();
-	anchor = destination; caret = destination + selected_text.length();
+	anchor = TextEditPosition{ destination, revision, TextPositionAffinity::BEFORE };
+	caret = TextEditPosition{ destination + selected_text.length(), revision, TextPositionAffinity::AFTER };
 	history.back().before = before;
 	history.back().after = Vector2i(anchor, caret);
 	return true;
 }
 String MarkdownEditController::display_text() const {
-	return preedit.is_empty() ? text : text.substr(0, start()) + preedit + text.substr(end());
+	if (!has_preedit()) return text;
+	const int64_t from = std::clamp<int64_t>(std::min(composition.replacement.anchor.offset,
+		composition.replacement.active.offset), 0, text.length());
+	const int64_t to = std::clamp<int64_t>(std::max(composition.replacement.anchor.offset,
+		composition.replacement.active.offset), from, text.length());
+	return text.substr(0, from) + composition.preedit + text.substr(to);
 }
 int64_t MarkdownEditController::display_caret() const {
-	return preedit.is_empty() ? caret : start() + std::clamp<int64_t>(preedit_selection.x, 0, preedit.length());
+	if (!has_preedit()) return caret.offset;
+	const int64_t from = std::min(composition.replacement.anchor.offset, composition.replacement.active.offset);
+	return from +
+		std::clamp<int64_t>(composition.selection.x, 0, composition.preedit.length());
 }
 int64_t MarkdownEditController::display_to_source(int64_t p_offset) const {
-	if (preedit.is_empty() || p_offset <= start()) return p_offset;
-	return p_offset < start() + preedit.length() ? start() : p_offset - preedit.length() + end() - start();
+	if (!has_preedit()) return p_offset;
+	const int64_t from = std::min(composition.replacement.anchor.offset, composition.replacement.active.offset);
+	const int64_t to = std::max(composition.replacement.anchor.offset, composition.replacement.active.offset);
+	if (p_offset <= from) return p_offset;
+	return p_offset < from + composition.preedit.length() ? from : p_offset - composition.preedit.length() + to - from;
 }
 }
