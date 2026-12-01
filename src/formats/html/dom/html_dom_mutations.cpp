@@ -41,8 +41,9 @@ void HTMLDOM::queue_change(litehtml::element& p_node, unsigned p_flags) {
 	pending_changes.push_back({ p_node.shared_from_this(), p_node.mutation_revision(), p_flags });
 }
 
-void HTMLDOM::notify_changed() {
-	changed_styles = true;
+void HTMLDOM::notify_changed(bool p_styles_changed) {
+	changed_styles |= p_styles_changed;
+	changed_text |= !p_styles_changed;
 	if (change_depth == 0) flush_changes();
 }
 
@@ -50,15 +51,19 @@ void HTMLDOM::flush_changes() {
 	if (change_depth || flushing_changes) return;
 	const auto keep_alive = shared_from_this();
 	flushing_changes = true;
-	while (!pending_changes.empty() || changed_styles) {
+	while (!pending_changes.empty() || changed_styles || changed_text) {
 		Changes batch;
 		batch.swap(pending_changes);
 		pending_change_indices.clear();
 		synchronize_slots();
 		const bool styles = std::exchange(changed_styles, false);
+		const bool text = std::exchange(changed_text, false);
 		if (!batch.empty()) {
 			if (const auto layout = get_layout()) layout->dom_mutated();
 			if (on_mutation) on_mutation(batch);
+			if (text && !styles) {
+				if (const auto layout = get_layout()) layout->dom_text_mutated();
+			}
 		}
 		if (styles && on_change) on_change();
 	}

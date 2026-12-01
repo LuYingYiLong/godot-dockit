@@ -35,6 +35,7 @@ private:
 	dockit::MarkdownEditController editor;
 	std::optional<std::pair<int64_t, int64_t>> active_source_edit_range;
 	std::optional<dockit::TextEditRange> active_source_edit_positions;
+	int64_t pending_edit_parse_offset = -1;
 	String edit_parsed_text;
 	uint32_t edit_parsed_options = UINT32_MAX;
 	bool edit_active = false;
@@ -44,6 +45,7 @@ private:
 	Vector2 edit_drag_position;
 	std::optional<int32_t> edit_ime_window;
 	std::optional<Vector2i> edit_ime_position;
+	bool edit_ime_sync_pending = false;
 	std::optional<float> edit_preferred_x;
 	bool edit_caret_trailing_affinity = false;
 	int32_t edit_caret_visual_line = -1;
@@ -61,6 +63,7 @@ private:
 	void flush_edit_drag_selection(const Vector2& p_position);
 	void close_edit_ime();
 	void edit_ime_updated();
+	void flush_edit_ime_update();
 	void draw_edit_caret();
 	String raw_text;
 	String plain_text;

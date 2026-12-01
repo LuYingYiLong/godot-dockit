@@ -13,7 +13,7 @@ class MarkdownEditProjection {
 public:
 	static std::vector<MarkdownBlock> build(const std::vector<MarkdownBlock>& p_blocks,
 		const godot::String& p_source, const godot::String& p_display_source,
-		const std::vector<int64_t>& p_source_line_starts,
+		const std::vector<int64_t>& p_source_line_starts, const std::vector<int64_t>& p_display_line_starts,
 		const std::optional<TextCompositionSession>& p_composition, int64_t p_active_caret = -1);
 };
 

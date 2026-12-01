@@ -227,6 +227,7 @@ class HTMLLayout : public godot::RefCounted {
 	void restyle_document();
 	void rebuild_render_tree();
 	void dom_mutated();
+	void dom_text_mutated();
 	godot::Error prepare_viewport_styles(const godot::Vector2i& p_media_size);
 	bool can_reuse_viewport_layout(const godot::Vector2i& p_media_size) const;
 	dockit::HTMLLayoutStatistics* statistics();

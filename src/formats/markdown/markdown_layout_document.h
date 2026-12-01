@@ -102,14 +102,42 @@ struct MarkdownSourceCaretBoundary {
 	int64_t following_source = -1;
 };
 
+struct MarkdownSourceCaretLookup {
+	int64_t source = -1;
+	int64_t preceding_rendered = -1;
+	int64_t following_rendered = -1;
+};
+
 class MarkdownLayoutDocument {
+	struct EditProjectionIndexEntry {
+		int64_t source_start = -1;
+		int64_t source_end = -1;
+		size_t block_index = 0;
+		size_t rule_index = 0;
+		bool is_rule = false;
+		bool active = false;
+		uint32_t visited_generation = 0;
+	};
+
 	godot::Ref<HTMLLayout> layout;
 	std::vector<MarkdownSourceBlock> source_blocks;
 	std::vector<MarkdownSourceLineMap> source_lines;
 	std::vector<int64_t> rendered_source_offsets;
 	std::vector<MarkdownSourceCaretBoundary> rendered_source_boundaries;
-	std::unordered_set<int64_t> visible_source_offsets;
+	std::vector<MarkdownSourceCaretLookup> source_caret_lookup;
+	std::vector<EditProjectionIndexEntry> edit_projection_entries;
+	std::vector<int64_t> edit_projection_prefix_max_end;
+	std::vector<std::pair<int64_t, int64_t>> editable_blank_lines;
+	int64_t active_empty_source_line = -1;
+	uint32_t edit_projection_generation = 0;
+	bool edit_projection_index_valid = false;
+	std::vector<uint8_t> visible_source_offsets;
 	std::unordered_map<const HTMLNode*, const MarkdownNodeSource*> source_node_maps;
+	std::unordered_map<int64_t, HTMLBoundary> source_special_caret_boundaries;
+	std::unordered_map<int64_t, int64_t> rendered_special_caret_sources;
+	std::unordered_map<const HTMLNode*, std::unordered_map<int64_t, int64_t>> special_boundary_sources;
+	std::unordered_map<const HTMLNode*, std::unordered_map<int64_t, bool>> special_boundary_affinities;
+	std::unordered_set<int64_t> special_rendered_caret_offsets;
 	std::map<std::pair<double, int32_t>, double> visual_source_lines;
 	godot::Dictionary textures;
 	godot::String theme_css;
@@ -127,8 +155,6 @@ class MarkdownLayoutDocument {
 	bool editable_mode = false;
 	std::optional<godot::Vector2i> edit_selection;
 	std::optional<std::pair<int64_t, int64_t>> source_editing_range;
-	uint64_t current_edit_projection_hash = 0;
-	bool has_current_edit_projection_hash = false;
 	bool edit_marker_latching = false;
 	std::vector<std::pair<int64_t, int64_t>> edit_marker_latches;
 	uint32_t previous_render_options = 0;
@@ -151,7 +177,8 @@ class MarkdownLayoutDocument {
 		const std::optional<godot::Vector2i>& p_selection, bool p_update_latch);
 	bool block_source_expanded(const MarkdownSourceBlock& p_block, size_t p_index,
 		size_t p_block_count, const std::optional<godot::Vector2i>& p_selection) const;
-	uint64_t edit_projection_hash(const std::optional<godot::Vector2i>& p_selection);
+	void rebuild_edit_projection_index();
+	int64_t active_empty_source_line_for(const std::optional<godot::Vector2i>& p_selection) const;
 	bool record_edit_reveal_rule(const MarkdownEditRevealRule& p_rule);
 
 	godot::String render_inline(const godot::String& p_text, const MarkdownParseOptions& p_options,
@@ -163,11 +190,11 @@ class MarkdownLayoutDocument {
 		int32_t p_prefix_block_count);
 
 public:
-	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; has_current_edit_projection_hash = false; } // 设置需要展开源码的选区
-	void set_source_editing_range(std::optional<std::pair<int64_t, int64_t>> p_range) { source_editing_range = p_range; has_current_edit_projection_hash = false; } // 设置显式切换为源码编辑的块范围
+	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; edit_projection_index_valid = false; } // 设置需要展开源码的选区
+	void set_source_editing_range(std::optional<std::pair<int64_t, int64_t>> p_range) { source_editing_range = p_range; edit_projection_index_valid = false; } // 设置显式切换为源码编辑的块范围
 	bool update_edit_selection(std::optional<godot::Vector2i> p_selection); // 更新源码选区并检查显隐状态是否变化
 	void begin_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = true; } // 在鼠标选区拖动期间固定已显示的语法标记
-	void end_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = false; } // 结束鼠标选区拖动时重新计算语法标记
+	void end_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = false; edit_projection_index_valid = false; } // 结束鼠标选区拖动时重新计算语法标记
 	int64_t source_at_point(const godot::Vector2& p_point, int64_t p_selection_anchor_rendered = -1,
 		bool* r_prefer_following = nullptr) const; // 从文本或对象命中源码端点
 	godot::Error update(const std::vector<MarkdownBlock>& p_blocks, const godot::String& p_source,

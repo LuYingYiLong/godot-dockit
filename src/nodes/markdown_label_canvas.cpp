@@ -1254,6 +1254,7 @@ void MarkdownLabelCanvas::set_markdown_text(const String& p_text) {
 	touch_pointer_id = -1;
 	raw_text = p_text;
 	editor.reset(p_text);
+	pending_edit_parse_offset = -1;
 	edit_parsed_options = UINT32_MAX;
 	close_edit_ime();
 	reset_source_line_starts();
@@ -1296,6 +1297,14 @@ void MarkdownLabelCanvas::update_source_line_starts(int64_t p_offset, int64_t p_
 	}
 	const int64_t change_end = p_offset + p_removed_length;
 	const int64_t delta = p_inserted.length() - p_removed_length;
+	const auto first_removed_line = std::upper_bound(source_line_starts.begin(), source_line_starts.end(), p_offset);
+	const auto first_line_after_change = std::upper_bound(source_line_starts.begin(), source_line_starts.end(), change_end);
+	if (p_inserted.find("\n") < 0 && first_removed_line == first_line_after_change) {
+		if (delta != 0) {
+			for (auto line = first_line_after_change; line != source_line_starts.end(); ++line) *line += delta;
+		}
+		return;
+	}
 	std::vector<int64_t> updated;
 	updated.reserve(source_line_starts.size() + p_inserted.count("\n"));
 	for (const int64_t line_start : source_line_starts) {
@@ -2330,8 +2339,11 @@ void MarkdownLabelCanvas::rebuild_layout() {
 		// 修改位置之前的稳定块保留，受影响块及后续内容重新解析
 		int64_t common = 0;
 		if (edit_parsed_options == parse_flags) {
-			const int64_t limit = std::min(edit_parsed_text.length(), raw_text.length());
-			while (common < limit && edit_parsed_text[common] == raw_text[common]) ++common;
+			if (pending_edit_parse_offset >= 0) common = pending_edit_parse_offset;
+			else {
+				const int64_t limit = std::min(edit_parsed_text.length(), raw_text.length());
+				while (common < limit && edit_parsed_text[common] == raw_text[common]) ++common;
+			}
 		}
 		const auto changed_line = std::upper_bound(source_line_starts.begin(), source_line_starts.end(), common);
 		const int32_t line = std::max(0, int32_t(changed_line - source_line_starts.begin()) - 1);
@@ -2341,7 +2353,7 @@ void MarkdownLabelCanvas::rebuild_layout() {
 			reparse = i > 0 ? std::max(0, cached_blocks[i - 1].line - 1) : 0;
 		}
 		rebuild_tail(raw_text, source_line_starts, parsed_source_line_count, reparse, cached_blocks, parser_state, options);
-		edit_parsed_text = raw_text; edit_parsed_options = parse_flags;
+		edit_parsed_text = raw_text; edit_parsed_options = parse_flags; pending_edit_parse_offset = -1;
 		parsed_source_line_count = int32_t(source_line_starts.size());
 	}
 	else if (!editing && (!streaming_enabled || cached_blocks.empty())) {
@@ -2362,11 +2374,17 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	const int64_t caret_source = layout_document.source_caret_at_rendered(selection_caret, edit_caret_source_prefer_following);
 	std::vector<MarkdownBlock> projection_blocks;
 	if (editing) {
-		std::vector<int64_t> committed_line_starts{ 0 };
-		for (int64_t i = 0; i < editor.text.length(); ++i)
-			if (editor.text[i] == '\n') committed_line_starts.push_back(i + 1);
+		std::vector<int64_t> committed_line_starts;
+		const std::vector<int64_t>* committed_line_starts_ptr = &source_line_starts;
+		if (editor.has_preedit() || editor.text != raw_text) {
+			committed_line_starts.push_back(0);
+			for (int64_t i = 0; i < editor.text.length(); ++i)
+				if (editor.text[i] == '\n') committed_line_starts.push_back(i + 1);
+			committed_line_starts_ptr = &committed_line_starts;
+		}
 		projection_blocks = dockit::MarkdownEditProjection::build(cached_blocks, editor.text, raw_text,
-			committed_line_starts, editor.has_preedit() ? std::optional<dockit::TextCompositionSession>(editor.composition) : std::nullopt,
+			*committed_line_starts_ptr, source_line_starts,
+			editor.has_preedit() ? std::optional<dockit::TextCompositionSession>(editor.composition) : std::nullopt,
 			edit_active ? editor.display_caret() : -1);
 	}
 	layout_document.set_source_editing_range(active_source_edit_range);

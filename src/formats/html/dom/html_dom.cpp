@@ -36,8 +36,9 @@
 #include <litehtml/css_selector.h>
 #include <litehtml/document.h>
 #include <litehtml/el_cdata.h>
-#include <litehtml/el_comment.h>
 #include <litehtml/el_space.h>
+#include <litehtml/el_text.h>
+#include <litehtml/el_comment.h>
 #include <litehtml/html_tag.h>
 #include <godot_cpp/templates/hash_set.hpp>
 
@@ -95,6 +96,14 @@ namespace {
 	void sync_dom_children(const litehtml::element::ptr& p_node) {
 		if (auto* textarea = dynamic_cast<dockit::HTMLTextAreaNode*>(p_node.get())) textarea->sync_default_value();
 		dockit::forms::synchronize(p_node);
+	}
+
+	bool has_form_text_dependency(const litehtml::element::ptr& p_node) {
+		for (auto node = p_node; node; node = node->parent()) {
+			if (node->tag() == litehtml::_textarea_ || node->tag() == litehtml::_select_ ||
+				node->tag() == litehtml::_option_ || node->tag() == litehtml::_optgroup_) return true;
+		}
+		return false;
 	}
 
 	void append_escaped(std::string& r_html, std::string_view p_value, bool p_attribute) {
@@ -365,6 +374,7 @@ void HTMLDOM::clear() {
 	pending_changes.clear();
 	pending_change_indices.clear();
 	changed_styles = false;
+	changed_text = false;
 	++lifetime;
 	++observer_delivery_epoch;
 	observer_delivery_queued = false;
@@ -786,20 +796,55 @@ Error HTMLDOM::replace_character_data(const litehtml::element::ptr& p_node, cons
 		parts = DocumentAdapter::create_text(document, data.get_data(), split);
 		if (parts.empty()) parts.push_back(std::make_shared<litehtml::el_text>("", document));
 	}
-	const auto first = parts.front();
-	first->dom_mutation = p_node->dom_mutation;
-	track_mutations(first);
-	auto children = parent->children();
-	const auto original = node_parts(p_node);
-	const auto begin = std::find(children.begin(), children.end(), original.front());
-	if (begin == children.end()) return ERR_INVALID_PARAMETER;
-	first->note_dom_change(litehtml::element::DOM_TEXT);
-	children.splice(begin, parts);
-	children.erase(begin, std::next(begin, original.size()));
+	auto original = node_parts(p_node);
 	const auto handle = observers.empty() ? find_node_handle(*p_node) : make_node(p_node);
-	DocumentAdapter::replace_children(*parent, std::move(children));
-	node_handles.erase(p_node.get());
-	if (handle.is_valid()) bind_handle(*handle.ptr(), first);
+	bool updated_in_place = original.size() == parts.size();
+	if (updated_in_place) {
+		auto old_part = original.begin();
+		auto new_part = parts.begin();
+		for (; old_part != original.end(); ++old_part, ++new_part) {
+			auto* old_text = dynamic_cast<litehtml::el_text*>(old_part->get());
+			const auto* new_text = dynamic_cast<const litehtml::el_text*>(new_part->get());
+			if (!old_text || !new_text || old_text->is_whole_text_node() != new_text->is_whole_text_node()) {
+				updated_in_place = false;
+				break;
+			}
+			const bool old_space = dynamic_cast<litehtml::el_space*>(old_text) != nullptr;
+			const bool new_space = dynamic_cast<const litehtml::el_space*>(new_text) != nullptr;
+			if (old_space != new_space || (old_space && old_text->get_source_text() != new_text->get_source_text())) {
+				updated_in_place = false;
+				break;
+			}
+		}
+	}
+	if (updated_in_place) {
+		auto old_part = original.begin();
+		auto new_part = parts.begin();
+		for (; old_part != original.end(); ++old_part, ++new_part) {
+			auto* old_text = static_cast<litehtml::el_text*>(old_part->get());
+			const auto* new_text = static_cast<const litehtml::el_text*>(new_part->get());
+			if (old_text->get_source_text() != new_text->get_source_text()) {
+				old_text->set_source_text(new_text->get_source_text().c_str());
+				old_text->compute_styles(false);
+			}
+		}
+		DocumentAdapter::mark_text_node(original, data.get_data());
+		original.front()->note_dom_change(litehtml::element::DOM_TEXT);
+	}
+	else {
+		const auto first = parts.front();
+		first->dom_mutation = p_node->dom_mutation;
+		track_mutations(first);
+		auto children = parent->children();
+		const auto begin = std::find(children.begin(), children.end(), original.front());
+		if (begin == children.end()) return ERR_INVALID_PARAMETER;
+		first->note_dom_change(litehtml::element::DOM_TEXT);
+		children.splice(begin, parts);
+		children.erase(begin, std::next(begin, original.size()));
+		DocumentAdapter::replace_children(*parent, std::move(children));
+		node_handles.erase(p_node.get());
+		if (handle.is_valid()) bind_handle(*handle.ptr(), first);
+	}
 	bool selection_moved = false;
 	for (ObjectID id : ranges) {
 		if (auto* range = Object::cast_to<HTMLRange>(ObjectDB::get_instance(id)); range && range->is_valid()) {
@@ -819,8 +864,11 @@ Error HTMLDOM::replace_character_data(const litehtml::element::ptr& p_node, cons
 		publish_mutation(record, ancestry);
 	}
 	if (selection_moved) selection_changed();
-	sync_dom_children(parent);
-	if (p_notify && is_element_connected(*parent)) notify_changed();
+	if (!updated_in_place || has_form_text_dependency(parent)) sync_dom_children(parent);
+	if (p_notify && is_element_connected(*parent)) {
+		const bool empty_state_changed = previous.is_empty() != replacement.is_empty();
+		notify_changed(!updated_in_place || empty_state_changed);
+	}
 	return OK;
 }
 

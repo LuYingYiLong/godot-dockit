@@ -309,10 +309,11 @@ namespace dockit {
 		int change_depth = 0;
 		bool flushing_changes = false;
 		bool changed_styles = false;
+		bool changed_text = false;
 		void track_mutations(const litehtml::element::ptr& p_node) const;
 		void track_node_mutations(const litehtml::element::ptr& p_node) const;
 		void queue_change(litehtml::element& p_node, unsigned p_flags);
-		void notify_changed();
+		void notify_changed(bool p_styles_changed = true);
 	public:
 		void set_mutation_callback(
 			std::function<void(const Changes&)> p_callback

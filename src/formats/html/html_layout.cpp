@@ -252,6 +252,7 @@ struct HTMLLayout::State {
 	bool viewport_styles_prepared = false;
 	Vector2i prepared_viewport_units;
 	bool layout_resize_only = false;
+	bool text_only_update = false;
 	bool reflow_running = false;
 	bool update_during_reflow = false;
 	std::vector<Ref<HTMLElement>> tab_order;
@@ -1214,8 +1215,21 @@ void HTMLLayout::dom_mutated() {
 	state->anchors_dirty = true;
 }
 
+void HTMLLayout::dom_text_mutated() {
+	dom_mutated();
+	state->implicit_empty_document = false;
+	if (state->pending_update != State::Update::STYLE) {
+		state->pending_update = State::Update::LAYOUT;
+		state->text_only_update = true;
+	}
+	if (state->reflow_running) state->update_during_reflow = true;
+	if (state->edit_callback.is_valid()) state->edit_callback.call();
+	else queue_reflow();
+}
+
 void HTMLLayout::compute_document_styles() {
 	LayoutStats::Scope timing(statistics(), LayoutStats::STYLE);
+	state->text_only_update = false;
 	dom_mutated();
 	const auto& document = state->dom->get_document();
 	document->invalidate_measurements();
@@ -1230,6 +1244,7 @@ void HTMLLayout::rebuild_render_tree() {
 
 void HTMLLayout::restyle_document() {
 	LayoutStats::Scope timing(statistics(), LayoutStats::STYLE);
+	state->text_only_update = false;
 	dom_mutated();
 	const auto& document = state->dom->get_document();
 	document->invalidate_measurements();
@@ -1435,6 +1450,7 @@ Error HTMLLayout::layout_viewport(const Vector2i& p_viewport_size, const Vector2
 	state->media_viewport_size = p_media_size;
 	state->viewport_unit_size = p_viewport_unit_size;
 	state->pending_update = state->update_during_reflow ? Update::STYLE : Update::NONE;
+	state->text_only_update = false;
 	if (state->update_during_reflow) queue_reflow();
 	state->viewport_styles_prepared = false;
 	state->hover_viewport_style_changed = false;
@@ -1509,7 +1525,7 @@ Error HTMLLayout::reflow(const Vector2i& p_viewport_size, const Vector2i& p_medi
 		state->has_css_transitions = DocumentAdapter::has_transitions(*document);
 		state->pending_update = Update::LAYOUT;
 	}
-	else if ((!state->viewport_styles_prepared && !hover_layout_update &&
+	else if ((!state->viewport_styles_prepared && !hover_layout_update && !state->text_only_update &&
 		(!state->layout_resize_only || LayoutStats::reference_mode())) || viewport_units_changed || state->sampling_transitions) {
 		// Viewport units also change when all media queries keep matching.
 		compute_document_styles();
@@ -2555,6 +2571,7 @@ void HTMLLayout::invalidate_styles() {
 
 void HTMLLayout::mark_styles_pending() {
 	if (state->reflow_running) state->update_during_reflow = true;
+	state->text_only_update = false;
 	dom_mutated();
 	state->viewport_styles_prepared = false;
 	state->pending_update = State::Update::STYLE;

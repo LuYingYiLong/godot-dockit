@@ -210,39 +210,140 @@ bool MarkdownLayoutDocument::block_source_expanded(const MarkdownSourceBlock& p_
 		p_block.type != MARKDOWN_BLOCK_BLOCKQUOTE;
 }
 
-uint64_t MarkdownLayoutDocument::edit_projection_hash(const std::optional<Vector2i>& p_selection) {
-	uint64_t hash = UINT64_C(0xcbf29ce484222325);
-	if (editable_mode && p_selection) {
-		const int64_t caret = std::clamp<int64_t>(p_selection->y, 0, mapping_source.length());
-		int64_t start = caret;
-		int64_t end = caret;
-		while (start > 0 && mapping_source[start - 1] != '\n') --start;
-		while (end < mapping_source.length() && mapping_source[end] != '\n') ++end;
-		if (mapping_source.substr(start, end - start).strip_edges().is_empty()) hash ^= uint64_t(start + 1);
-	}
-	for (size_t i = 0; i < source_blocks.size(); ++i) {
-		const MarkdownSourceBlock& block = source_blocks[i];
-		uint64_t block_hash = block_source_expanded(block, i, source_blocks.size(), p_selection) ? UINT64_C(0x9f6533a714ba2291) : 0;
-		for (const MarkdownEditRevealRule& rule : block.edit_reveal_rules) {
-			block_hash = (block_hash ^ uint64_t(edit_reveal_rule_active(rule, p_selection, false))) * UINT64_C(0x100000001b3);
-		}
-		hash = (hash ^ block_hash) * UINT64_C(0x100000001b3);
-	}
-	return hash;
-}
-
 bool MarkdownLayoutDocument::record_edit_reveal_rule(const MarkdownEditRevealRule& p_rule) {
 	if (collecting_edit_reveal_rules) collecting_edit_reveal_rules->push_back(p_rule);
 	return edit_reveal_rule_active(p_rule, edit_selection, true);
 }
 
 bool MarkdownLayoutDocument::update_edit_selection(std::optional<Vector2i> p_selection) {
-	const uint64_t next = edit_projection_hash(p_selection);
-	const bool changed = !has_current_edit_projection_hash || current_edit_projection_hash != next;
+	if (p_selection == edit_selection && edit_projection_index_valid) return false;
+	if (!edit_projection_index_valid) {
+		edit_selection = p_selection;
+		rebuild_edit_projection_index();
+		return true;
+	}
+	const std::optional<Vector2i> previous_selection = edit_selection;
+	const auto bounds = [](const std::optional<Vector2i>& p_value) {
+		if (!p_value) return std::pair<int64_t, int64_t>{ std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max() };
+		return std::pair<int64_t, int64_t>{ std::min<int64_t>(p_value->x, p_value->y), std::max<int64_t>(p_value->x, p_value->y) };
+	};
+	const auto previous_bounds = bounds(previous_selection);
+	const auto next_bounds = bounds(p_selection);
+	bool changed = active_empty_source_line != active_empty_source_line_for(p_selection);
+	active_empty_source_line = active_empty_source_line_for(p_selection);
+	const auto update_entry = [&](size_t p_index) {
+		EditProjectionIndexEntry& entry = edit_projection_entries[p_index];
+		bool active = false;
+		if (entry.is_rule) {
+			if (entry.block_index < source_blocks.size() && entry.rule_index < source_blocks[entry.block_index].edit_reveal_rules.size()) {
+				active = edit_reveal_rule_active(source_blocks[entry.block_index].edit_reveal_rules[entry.rule_index], p_selection, false);
+			}
+		}
+		else if (entry.block_index < source_blocks.size()) {
+			active = block_source_expanded(source_blocks[entry.block_index], entry.block_index, source_blocks.size(), p_selection);
+		}
+		if (active != entry.active) {
+			entry.active = active;
+			changed = true;
+		}
+	};
+	if (!previous_selection || !p_selection) {
+		for (size_t i = 0; i < edit_projection_entries.size(); ++i) update_entry(i);
+	}
+	else {
+		if (++edit_projection_generation == 0) {
+			for (EditProjectionIndexEntry& entry : edit_projection_entries) entry.visited_generation = 0;
+			edit_projection_generation = 1;
+		}
+		const auto visit_interval = [&](int64_t p_start, int64_t p_end) {
+			const auto end = std::upper_bound(edit_projection_entries.begin(), edit_projection_entries.end(), p_end,
+				[](int64_t p_value, const EditProjectionIndexEntry& p_entry) { return p_value < p_entry.source_start; });
+			size_t candidate = static_cast<size_t>(end - edit_projection_entries.begin());
+			while (candidate > 0 && edit_projection_prefix_max_end[candidate - 1] >= p_start) {
+				--candidate;
+				EditProjectionIndexEntry& entry = edit_projection_entries[candidate];
+				if (entry.source_end < p_start || entry.visited_generation == edit_projection_generation) continue;
+				entry.visited_generation = edit_projection_generation;
+				update_entry(candidate);
+			}
+		};
+		visit_interval(previous_bounds.first, previous_bounds.second);
+		visit_interval(next_bounds.first, next_bounds.second);
+	}
 	edit_selection = p_selection;
-	current_edit_projection_hash = next;
-	has_current_edit_projection_hash = true;
 	return changed;
+}
+
+void MarkdownLayoutDocument::rebuild_edit_projection_index() {
+	edit_projection_entries.clear();
+	for (size_t block_index = 0; block_index < source_blocks.size(); ++block_index) {
+		const MarkdownSourceBlock& block = source_blocks[block_index];
+		if (block.source_start >= 0 && block.source_end >= block.source_start) {
+			EditProjectionIndexEntry entry;
+			entry.source_start = block.source_start;
+			entry.source_end = block.source_end;
+			entry.block_index = block_index;
+			edit_projection_entries.push_back(entry);
+		}
+		for (size_t rule_index = 0; rule_index < block.edit_reveal_rules.size(); ++rule_index) {
+			const MarkdownEditRevealRule& rule = block.edit_reveal_rules[rule_index];
+			int64_t source_start = std::numeric_limits<int64_t>::max();
+			int64_t source_end = -1;
+			const auto include = [&](int64_t p_start, int64_t p_end) {
+				if (p_start < 0 || p_end < p_start) return;
+				source_start = std::min(source_start, p_start);
+				source_end = std::max(source_end, p_end);
+			};
+			include(rule.first_start, rule.first_end);
+			if (rule.kind == MarkdownEditRevealRule::MARKER_PAIR) {
+				include(rule.second_start, rule.second_end);
+				include(rule.group_start, rule.group_end);
+			}
+			else if (rule.kind == MarkdownEditRevealRule::LIST_ITEM) include(rule.first_start, rule.second_end);
+			if (source_start == std::numeric_limits<int64_t>::max() || source_end < source_start) continue;
+			EditProjectionIndexEntry entry;
+			entry.source_start = source_start;
+			entry.source_end = source_end;
+			entry.block_index = block_index;
+			entry.rule_index = rule_index;
+			entry.is_rule = true;
+			edit_projection_entries.push_back(entry);
+		}
+	}
+	const auto entry_less = [](const EditProjectionIndexEntry& p_left, const EditProjectionIndexEntry& p_right) {
+		if (p_left.source_start != p_right.source_start) return p_left.source_start < p_right.source_start;
+		return p_left.source_end < p_right.source_end;
+	};
+	if (!std::is_sorted(edit_projection_entries.begin(), edit_projection_entries.end(), entry_less)) {
+		std::stable_sort(edit_projection_entries.begin(), edit_projection_entries.end(), entry_less);
+	}
+	edit_projection_prefix_max_end.resize(edit_projection_entries.size());
+	int64_t max_end = std::numeric_limits<int64_t>::min();
+	for (size_t i = 0; i < edit_projection_entries.size(); ++i) {
+		EditProjectionIndexEntry& entry = edit_projection_entries[i];
+		if (entry.is_rule) {
+			entry.active = entry.block_index < source_blocks.size() &&
+				entry.rule_index < source_blocks[entry.block_index].edit_reveal_rules.size() &&
+				edit_reveal_rule_active(source_blocks[entry.block_index].edit_reveal_rules[entry.rule_index], edit_selection, false);
+		}
+		else if (entry.block_index < source_blocks.size()) {
+			entry.active = block_source_expanded(source_blocks[entry.block_index], entry.block_index, source_blocks.size(), edit_selection);
+		}
+		max_end = std::max(max_end, entry.source_end);
+		edit_projection_prefix_max_end[i] = max_end;
+	}
+	edit_projection_index_valid = true;
+	active_empty_source_line = active_empty_source_line_for(edit_selection);
+}
+
+int64_t MarkdownLayoutDocument::active_empty_source_line_for(const std::optional<Vector2i>& p_selection) const {
+	if (!editable_mode || !p_selection || editable_blank_lines.empty()) return -1;
+	const int64_t caret = p_selection->y;
+	const auto next = std::upper_bound(editable_blank_lines.begin(), editable_blank_lines.end(), caret,
+		[](int64_t p_value, const std::pair<int64_t, int64_t>& p_line) { return p_value < p_line.first; });
+	if (next == editable_blank_lines.begin()) return -1;
+	const auto& line = *std::prev(next);
+	return caret <= line.second ? line.first : -1;
 }
 
 std::vector<int64_t> MarkdownLayoutDocument::resolve_sources(const String& p_text) {
@@ -904,6 +1005,24 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	mapping_source = p_source;
 	const MarkdownLabel* markdown_label = Object::cast_to<MarkdownLabel>(p_owner);
 	editable_mode = markdown_label != nullptr && markdown_label->is_editable();
+	editable_blank_lines.clear();
+	if (editable_mode && !p_line_starts.empty()) {
+		std::vector<bool> code_lines(p_line_starts.size(), false);
+		for (const MarkdownBlock& block : p_blocks) {
+			if (block.type != MARKDOWN_BLOCK_CODE) continue;
+			const int32_t first = std::clamp(block.line - 1, 0, static_cast<int32_t>(code_lines.size()) - 1);
+			const int32_t last = std::clamp(std::max(first, block.end_line - 1), first, static_cast<int32_t>(code_lines.size()) - 1);
+			for (int32_t line = first; line <= last; ++line) code_lines[line] = true;
+		}
+		for (int32_t line = 0; line < static_cast<int32_t>(p_line_starts.size()); ++line) {
+			if (code_lines[line]) continue;
+			const int64_t start = p_line_starts[line];
+			const int64_t end = line + 1 < static_cast<int32_t>(p_line_starts.size())
+				? p_line_starts[line + 1] - 1 : p_source.length();
+			if (p_source.substr(start, std::max<int64_t>(0, end - start)).strip_edges().is_empty())
+				editable_blank_lines.push_back({ start, end });
+		}
+	}
 	Dictionary theme_textures;
 	String css = theme_stylesheet(p_theme, theme_textures);
 	if (const auto* label = Object::cast_to<MarkdownLabel>(p_owner)) {
@@ -917,7 +1036,8 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	const bool reset = needs_reset || layout.is_null() || theme_css != css || resource_base != p_base || author_css != author ||
 		task_checked_icon_id != checked_icon_id || task_unchecked_icon_id != unchecked_icon_id;
 	const bool viewport_changed = !has_last_viewport_size || last_viewport_size != p_viewport;
-	if (reset) { textures.clear(); source_blocks.clear(); footnotes.clear(); source_open_attributes.clear(); }
+	std::vector<MarkdownSourceBlock> previous_blocks = std::move(source_blocks);
+	if (reset) { textures.clear(); previous_blocks.clear(); footnotes.clear(); source_open_attributes.clear(); }
 	if (reset || viewport_changed) {
 		source_lines.clear();
 		visual_source_lines.clear();
@@ -934,8 +1054,8 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	if (p_source.contains("[^")) {
 		for (size_t i = 0; i < p_blocks.size(); ++i) {
 			auto& references = block_references[i];
-			if (i < source_blocks.size() && source_blocks[i].content_hash == compute_block_hash(p_blocks[i]) && previous_render_options == render_options)
-				references = source_blocks[i].footnote_references;
+			if (i < previous_blocks.size() && previous_blocks[i].content_hash == compute_block_hash(p_blocks[i]) && previous_render_options == render_options)
+				references = previous_blocks[i].footnote_references;
 			else {
 				const auto collect_inline = [&](const String& p_text) {
 					for (const auto& span : parse_inline_spans(p_text, p_options).spans)
@@ -1011,22 +1131,24 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		if (block.empty_edit_placeholder) block.content_hash ^= UINT64_C(0x6d4e2a1b9c8375f0) ^ uint64_t(block.editable_source_offset);
 		block.source_expanded = block_source_expanded(block, i, p_blocks.size(), edit_selection);
 		if (block.source_expanded) block.content_hash ^= p_source.substr(block.source_start, block.source_end - block.source_start).hash() ^ UINT64_C(0x9f6533a714ba2291);
-		const bool source_match = !footnotes_changed && i < source_blocks.size() &&
-			source_blocks[i].content_hash == block.content_hash && source_blocks[i].source_expanded == block.source_expanded &&
-			source_blocks[i].type == block.type && previous_render_options == render_options;
+		const bool source_match = !footnotes_changed && i < previous_blocks.size() &&
+			previous_blocks[i].content_hash == block.content_hash && previous_blocks[i].source_expanded == block.source_expanded &&
+			previous_blocks[i].type == block.type && previous_render_options == render_options;
 		if (source_match) {
-			block.edit_reveal_rules = source_blocks[i].edit_reveal_rules;
-			const int64_t delta = block.source_start - source_blocks[i].source_start;
-			for (MarkdownEditRevealRule& rule : block.edit_reveal_rules) {
-				if (rule.first_start >= 0) rule.first_start += delta;
-				if (rule.first_end >= 0) rule.first_end += delta;
-				if (rule.kind == MarkdownEditRevealRule::MARKER_PAIR) {
-					if (rule.second_start >= 0) rule.second_start += delta;
-					if (rule.second_end >= 0) rule.second_end += delta;
-					if (rule.group_start >= 0) rule.group_start += delta;
-					if (rule.group_end >= 0) rule.group_end += delta;
+			block.edit_reveal_rules = std::move(previous_blocks[i].edit_reveal_rules);
+			const int64_t delta = block.source_start - previous_blocks[i].source_start;
+			if (delta != 0) {
+				for (MarkdownEditRevealRule& rule : block.edit_reveal_rules) {
+					if (rule.first_start >= 0) rule.first_start += delta;
+					if (rule.first_end >= 0) rule.first_end += delta;
+					if (rule.kind == MarkdownEditRevealRule::MARKER_PAIR) {
+						if (rule.second_start >= 0) rule.second_start += delta;
+						if (rule.second_end >= 0) rule.second_end += delta;
+						if (rule.group_start >= 0) rule.group_start += delta;
+						if (rule.group_end >= 0) rule.group_end += delta;
+					}
+					else if (rule.kind == MarkdownEditRevealRule::LIST_ITEM && rule.second_end >= 0) rule.second_end += delta;
 				}
-				else if (rule.kind == MarkdownEditRevealRule::LIST_ITEM && rule.second_end >= 0) rule.second_end += delta;
 			}
 			uint64_t projection_hash = UINT64_C(0xcbf29ce484222325);
 			for (const MarkdownEditRevealRule& rule : block.edit_reveal_rules) {
@@ -1034,24 +1156,26 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 			}
 			block.edit_projection_hash = projection_hash;
 		}
-		const bool reusable = source_match && source_blocks[i].edit_projection_hash == block.edit_projection_hash &&
+		const bool reusable = source_match && previous_blocks[i].edit_projection_hash == block.edit_projection_hash &&
 			!(p_options.parse_mermaid && p_blocks[i].type == MARKDOWN_BLOCK_CODE);
 		if (reusable) {
-			block.html = source_blocks[i].html;
-			block.html_sources = source_blocks[i].html_sources;
-			block.projection_segments = source_blocks[i].projection_segments;
-			block.inline_images = source_blocks[i].inline_images;
-			const int64_t delta = block.source_start - source_blocks[i].source_start;
-			for (auto& offset : block.html_sources) if (offset >= 0) offset += delta;
-			for (TextProjectionSegment& segment : block.projection_segments) {
-				if (segment.source_start >= 0) segment.source_start += delta;
-				if (segment.source_end >= 0) segment.source_end += delta;
-				for (int64_t& offset : segment.projection_sources) if (offset >= 0) offset += delta;
-			}
-			for (auto& image : block.inline_images) {
-				if (image.source_start >= 0) image.source_start += delta;
-				if (image.source_end >= 0) image.source_end += delta;
-				image.bounds = {};
+			block.html = std::move(previous_blocks[i].html);
+			block.html_sources = std::move(previous_blocks[i].html_sources);
+			block.projection_segments = std::move(previous_blocks[i].projection_segments);
+			block.inline_images = std::move(previous_blocks[i].inline_images);
+			const int64_t delta = block.source_start - previous_blocks[i].source_start;
+			if (delta != 0) {
+				for (auto& offset : block.html_sources) if (offset >= 0) offset += delta;
+				for (TextProjectionSegment& segment : block.projection_segments) {
+					if (segment.source_start >= 0) segment.source_start += delta;
+					if (segment.source_end >= 0) segment.source_end += delta;
+					for (int64_t& offset : segment.projection_sources) if (offset >= 0) offset += delta;
+				}
+				for (auto& image : block.inline_images) {
+					if (image.source_start >= 0) image.source_start += delta;
+					if (image.source_end >= 0) image.source_end += delta;
+					image.bounds = {};
+				}
 			}
 		}
 		else {
@@ -1109,23 +1233,23 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 				block.projection_segments.push_back(std::move(object));
 			}
 		}
-		if (reusable && source_blocks[i].html == block.html) {
-			block.id = source_blocks[i].id;
-			block.element = source_blocks[i].element;
-			block.nodes = source_blocks[i].nodes;
-			block.text_sources = source_blocks[i].text_sources;
-			const int64_t delta = block.source_start - source_blocks[i].source_start;
-			for (auto& text : block.text_sources) for (auto& offset : text.offsets) if (offset >= 0) offset += delta;
-			block.bounds = source_blocks[i].bounds;
+		if (reusable) {
+			block.id = previous_blocks[i].id;
+			block.element = std::move(previous_blocks[i].element);
+			block.nodes = std::move(previous_blocks[i].nodes);
+			block.text_sources = std::move(previous_blocks[i].text_sources);
+			const int64_t delta = block.source_start - previous_blocks[i].source_start;
+			if (delta != 0) for (auto& text : block.text_sources) for (auto& offset : text.offsets) if (offset >= 0) offset += delta;
+			block.bounds = previous_blocks[i].bounds;
 		}
 		else block.id = next_id++;
 		blocks.push_back(std::move(block));
 	}
 	int32_t source_map_prefix_blocks = 0;
 	if (!reset && !viewport_changed) {
-		const size_t limit = std::min(source_blocks.size(), blocks.size());
+		const size_t limit = std::min(previous_blocks.size(), blocks.size());
 		while (source_map_prefix_blocks < static_cast<int32_t>(limit)) {
-			const MarkdownSourceBlock& previous = source_blocks[source_map_prefix_blocks];
+			const MarkdownSourceBlock& previous = previous_blocks[source_map_prefix_blocks];
 			const MarkdownSourceBlock& current = blocks[source_map_prefix_blocks];
 			if (previous.id != current.id || previous.content_hash != current.content_hash || previous.type != current.type || previous.line != current.line ||
 				previous.end_line != current.end_line || previous.source_start != current.source_start ||
@@ -1286,8 +1410,7 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	mapping_line_starts = nullptr;
 	generated_chunks.clear();
 	source_blocks = std::move(blocks);
-	current_edit_projection_hash = edit_projection_hash(edit_selection);
-	has_current_edit_projection_hash = true;
+	rebuild_edit_projection_index();
 	theme_css = css;
 	resource_base = p_base;
 	author_css = author;
@@ -1306,6 +1429,11 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 	int32_t p_prefix_block_count) {
 	if (p_line_starts.empty()) return;
 	source_node_maps.clear();
+	source_special_caret_boundaries.clear();
+	rendered_special_caret_sources.clear();
+	special_boundary_sources.clear();
+	special_boundary_affinities.clear();
+	special_rendered_caret_offsets.clear();
 	const int32_t previous_line_count = static_cast<int32_t>(source_lines.size());
 	for (int32_t i = 0; i < static_cast<int32_t>(source_blocks.size()); ++i) {
 		MarkdownSourceBlock& block = source_blocks[i];
@@ -1357,7 +1485,7 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 	}
 	const String rendered_text = layout.is_valid() ? layout->get_plain_text() : String();
 	rendered_source_offsets.assign(rendered_text.length(), -1);
-	visible_source_offsets.clear();
+	visible_source_offsets.assign(p_source.length() + 1, 0);
 	std::unordered_map<const HTMLNode*, std::vector<HTMLTextSourceRange>> text_ranges;
 	for (const auto& range : layout->get_text_source_ranges()) text_ranges[range.node.ptr()].push_back(range);
 	for (int32_t block_index = 0; block_index < static_cast<int32_t>(source_blocks.size()); ++block_index) {
@@ -1367,15 +1495,19 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			if (text.node.is_null() || !text.node->is_connected()) continue;
 			const auto ranges = text_ranges.find(text.node.ptr());
 			if (ranges == text_ranges.end()) continue;
+			int32_t line_index = block.line;
+			int64_t previous_source = -1;
 			for (const auto& range : ranges->second) {
 				for (int64_t offset = range.node_offset; offset < std::min<int64_t>(text.offsets.size(), range.node_offset + range.to - range.from); ++offset) {
 					const int64_t source = text.offsets[offset];
 					if (source < 0 || source > p_source.length()) continue;
-					const int32_t line_index = source_line_at(p_line_starts, source);
+					if (previous_source < 0 || source < previous_source) line_index = source_line_at(p_line_starts, source);
+					else while (line_index + 1 < static_cast<int32_t>(p_line_starts.size()) && p_line_starts[line_index + 1] <= source) ++line_index;
+					previous_source = source;
 					const int64_t rendered = range.from + offset - range.node_offset;
 					if (rendered < 0 || rendered >= rendered_text.length()) continue;
 					rendered_source_offsets[rendered] = source;
-					visible_source_offsets.insert(source);
+					visible_source_offsets[source] = 1;
 					has_visible_text = true;
 					if (line_index < dirty_line) continue;
 					auto& line = source_lines[line_index];
@@ -1415,6 +1547,25 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			const int64_t following = rendered_source_offsets[boundary_index];
 			if (following >= 0) boundary.following_source = following;
 		}
+	}
+	std::vector<MarkdownSourceCaretLookup> source_caret_dense(p_source.length() + 1);
+	for (int64_t boundary_index = 0; boundary_index < int64_t(rendered_source_boundaries.size()); ++boundary_index) {
+		const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[boundary_index];
+		if (boundary.preceding_source >= 0 && boundary.preceding_source <= p_source.length()) {
+			MarkdownSourceCaretLookup& lookup = source_caret_dense[boundary.preceding_source];
+			lookup.source = boundary.preceding_source;
+			if (lookup.preceding_rendered < 0) lookup.preceding_rendered = boundary_index;
+		}
+		if (boundary.following_source >= 0 && boundary.following_source <= p_source.length()) {
+			MarkdownSourceCaretLookup& lookup = source_caret_dense[boundary.following_source];
+			lookup.source = boundary.following_source;
+			if (lookup.following_rendered < 0) lookup.following_rendered = boundary_index;
+		}
+	}
+	source_caret_lookup.clear();
+	source_caret_lookup.reserve(source_caret_dense.size());
+	for (const MarkdownSourceCaretLookup& lookup : source_caret_dense) {
+		if (lookup.source >= 0) source_caret_lookup.push_back(lookup);
 	}
 	for (int32_t line_index = dirty_line; line_index < static_cast<int32_t>(source_lines.size()); ++line_index) {
 		MarkdownSourceLineMap& line = source_lines[line_index];
@@ -1532,6 +1683,10 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			if (rendered < 0) continue;
 			block.editable_boundary = boundary;
 			block.editable_rendered_offset = rendered;
+			source_special_caret_boundaries.try_emplace(block.editable_source_offset, boundary);
+			rendered_special_caret_sources.try_emplace(rendered, block.editable_source_offset);
+			special_rendered_caret_offsets.insert(rendered);
+			special_boundary_sources[boundary.node.ptr()].try_emplace(boundary.offset, block.editable_source_offset);
 			for (TextProjectionSegment& segment : block.projection_segments) {
 				if (segment.kind != TextProjectionKind::EMPTY_INSERTION_POINT ||
 					segment.source_start != block.editable_source_offset) continue;
@@ -1551,15 +1706,34 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 		}
 		for (MarkdownSourceBlock& block : source_blocks) {
 			for (MarkdownSourceInlineImage& image : block.inline_images) {
-				if (image.source_start < 0 || image.source_end <= image.source_start || image.element.is_null() || !image.bounds.has_area()) continue;
+				if (image.source_start < 0 || image.source_end <= image.source_start || image.element.is_null()) continue;
 				image.start_rendered_offset = layout->document_text_offset(image.start_boundary);
 				image.end_rendered_offset = layout->document_text_offset(image.end_boundary);
+				if (image.source_start >= 0 && image.start_boundary.node.is_valid()) {
+					source_special_caret_boundaries.try_emplace(image.source_start, image.start_boundary);
+					special_boundary_sources[image.start_boundary.node.ptr()].try_emplace(image.start_boundary.offset, image.source_start);
+					special_boundary_affinities[image.start_boundary.node.ptr()].try_emplace(image.start_boundary.offset, true);
+				}
+				if (image.source_end >= 0 && image.end_boundary.node.is_valid()) {
+					source_special_caret_boundaries.try_emplace(image.source_end, image.end_boundary);
+					special_boundary_sources[image.end_boundary.node.ptr()].try_emplace(image.end_boundary.offset, image.source_end);
+					special_boundary_affinities[image.end_boundary.node.ptr()].try_emplace(image.end_boundary.offset, false);
+				}
+				if (image.start_rendered_offset >= 0 && image.source_start >= 0) {
+					rendered_special_caret_sources.try_emplace(image.start_rendered_offset, image.source_start);
+					special_rendered_caret_offsets.insert(image.start_rendered_offset);
+				}
+				if (image.end_rendered_offset >= 0 && image.source_end >= 0) {
+					rendered_special_caret_sources.try_emplace(image.end_rendered_offset, image.source_end);
+					special_rendered_caret_offsets.insert(image.end_rendered_offset);
+				}
 				for (TextProjectionSegment& segment : block.projection_segments) {
 					if (segment.kind != TextProjectionKind::OBJECT || segment.source_start != image.source_start ||
 					segment.source_end != image.source_end) continue;
 					segment.projection_start = image.start_rendered_offset;
 					segment.projection_end = image.end_rendered_offset;
 				}
+				if (!image.bounds.has_area()) continue;
 				HTMLVisualCaret before;
 				before.offset = image.start_rendered_offset;
 				before.boundary = image.start_boundary;
@@ -1631,22 +1805,18 @@ double MarkdownLayoutDocument::y_to_source_line(double p_y, int32_t p_line_count
 	const int64_t rendered_hit = hit.valid ? hit.text_offset : layout->hit_test_text(p_point);
 	bool prefer_following = p_selection_anchor_rendered < 0 || rendered_hit <= p_selection_anchor_rendered;
 	if (hit.valid) {
-		for (const MarkdownSourceBlock& block : source_blocks) {
-			for (const MarkdownSourceInlineImage& image : block.inline_images) {
-				if (hit.boundary.node == image.start_boundary.node && hit.boundary.offset == image.start_boundary.offset) prefer_following = true;
-				if (hit.boundary.node == image.end_boundary.node && hit.boundary.offset == image.end_boundary.offset) prefer_following = false;
-			}
+		const auto affinities = special_boundary_affinities.find(hit.boundary.node.ptr());
+		if (affinities != special_boundary_affinities.end()) {
+			const auto affinity = affinities->second.find(hit.boundary.offset);
+			if (affinity != affinities->second.end()) prefer_following = affinity->second;
 		}
 	}
 	if (r_prefer_following) *r_prefer_following = prefer_following;
 	if (hit.valid) {
-		for (const MarkdownSourceBlock& block : source_blocks) {
-			if (block.editable_boundary.node == hit.boundary.node && block.editable_boundary.offset == hit.boundary.offset)
-				return block.editable_source_offset;
-			for (const MarkdownSourceInlineImage& image : block.inline_images) {
-				if (image.start_boundary.node == hit.boundary.node && image.start_boundary.offset == hit.boundary.offset) return image.source_start;
-				if (image.end_boundary.node == hit.boundary.node && image.end_boundary.offset == hit.boundary.offset) return image.source_end;
-			}
+		const auto special_node = special_boundary_sources.find(hit.boundary.node.ptr());
+		if (special_node != special_boundary_sources.end()) {
+			const auto special = special_node->second.find(hit.boundary.offset);
+			if (special != special_node->second.end()) return special->second;
 		}
 	}
 	return source_caret_at_rendered(rendered_hit, prefer_following);
@@ -1668,28 +1838,14 @@ int64_t MarkdownLayoutDocument::rendered_offset_at(int64_t p_source, bool p_pref
 HTMLCaretPosition MarkdownLayoutDocument::resolve_source_caret(int64_t p_source, bool p_trailing_affinity,
 	int32_t p_visual_line_hint, bool p_prefer_following) const {
 	if (!editable_mode || layout.is_null()) return {};
-	for (const MarkdownSourceBlock& block : source_blocks) {
-		if (block.editable_source_offset != p_source || block.editable_boundary.node.is_null()) continue;
-		return layout->resolve_caret(block.editable_boundary);
-	}
-	for (const MarkdownSourceBlock& block : source_blocks) {
-		for (const MarkdownSourceInlineImage& image : block.inline_images) {
-			if (image.source_start == p_source && image.start_boundary.node.is_valid()) return layout->resolve_caret(image.start_boundary);
-			if (image.source_end == p_source && image.end_boundary.node.is_valid()) return layout->resolve_caret(image.end_boundary);
-		}
-	}
+	const auto special = source_special_caret_boundaries.find(p_source);
+	if (special != source_special_caret_boundaries.end() && special->second.node.is_valid()) return layout->resolve_caret(special->second);
 	return layout->resolve_caret(rendered_caret_at_source(p_source, p_prefer_following), p_trailing_affinity, p_visual_line_hint);
 }
 
 int64_t MarkdownLayoutDocument::source_caret_at_rendered(int64_t p_rendered, bool p_prefer_following) const {
-	for (const MarkdownSourceBlock& block : source_blocks) {
-		if (block.editable_rendered_offset == p_rendered && block.editable_source_offset >= 0)
-			return block.editable_source_offset;
-		for (const MarkdownSourceInlineImage& image : block.inline_images) {
-			if (image.start_rendered_offset == p_rendered && image.source_start >= 0) return image.source_start;
-			if (image.end_rendered_offset == p_rendered && image.source_end >= 0) return image.source_end;
-		}
-	}
+	const auto special = rendered_special_caret_sources.find(p_rendered);
+	if (special != rendered_special_caret_sources.end()) return special->second;
 	if (rendered_source_boundaries.empty()) return source_offset_at(p_rendered);
 	const int64_t rendered = CLAMP<int64_t>(p_rendered, 0, int64_t(rendered_source_boundaries.size()) - 1);
 	const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[rendered];
@@ -1729,13 +1885,10 @@ int64_t MarkdownLayoutDocument::source_caret_at_rendered(int64_t p_rendered, boo
 
 int64_t MarkdownLayoutDocument::source_caret_at_boundary(const HTMLBoundary& p_boundary, bool p_prefer_following) const {
 	if (p_boundary.node.is_null()) return -1;
-	for (const MarkdownSourceBlock& block : source_blocks) {
-		if (block.editable_boundary.node == p_boundary.node && block.editable_boundary.offset == p_boundary.offset)
-			return block.editable_source_offset;
-		for (const MarkdownSourceInlineImage& image : block.inline_images) {
-			if (image.start_boundary.node == p_boundary.node && image.start_boundary.offset == p_boundary.offset) return image.source_start;
-			if (image.end_boundary.node == p_boundary.node && image.end_boundary.offset == p_boundary.offset) return image.source_end;
-		}
+	const auto special_node = special_boundary_sources.find(p_boundary.node.ptr());
+	if (special_node != special_boundary_sources.end()) {
+		const auto special = special_node->second.find(p_boundary.offset);
+		if (special != special_node->second.end()) return special->second;
 	}
 	const auto found = source_node_maps.find(p_boundary.node.ptr());
 	if (found == source_node_maps.end() || found->second == nullptr || found->second->offsets.empty()) return -1;
@@ -1748,11 +1901,7 @@ int64_t MarkdownLayoutDocument::source_caret_at_boundary(const HTMLBoundary& p_b
 }
 
 bool MarkdownLayoutDocument::has_source_caret_at_rendered(int64_t p_rendered) const {
-	for (const MarkdownSourceBlock& block : source_blocks) {
-		if (block.editable_rendered_offset == p_rendered && block.editable_source_offset >= 0) return true;
-		for (const MarkdownSourceInlineImage& image : block.inline_images)
-			if (image.start_rendered_offset == p_rendered || image.end_rendered_offset == p_rendered) return true;
-	}
+	if (special_rendered_caret_offsets.find(p_rendered) != special_rendered_caret_offsets.end()) return true;
 	if (rendered_source_boundaries.empty()) return false;
 	const int64_t rendered = CLAMP<int64_t>(p_rendered, 0, int64_t(rendered_source_boundaries.size()) - 1);
 	const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[rendered];
@@ -1775,44 +1924,40 @@ int64_t MarkdownLayoutDocument::rendered_caret_at_source(int64_t p_source, bool 
 		if (!rendered_source_offsets.empty() && p_source > rendered_source_offsets.back()) return rendered_source_offsets.size();
 		return closest;
 	}
-	int64_t preferred = -1;
-	int64_t alternate = -1;
-	for (int64_t index = 0; index < int64_t(rendered_source_boundaries.size()); ++index) {
-		const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[index];
-		const int64_t preferred_source = p_prefer_following ? boundary.following_source : boundary.preceding_source;
-		const int64_t alternate_source = p_prefer_following ? boundary.preceding_source : boundary.following_source;
-		if (preferred_source == p_source) {
-			preferred = index;
-			break;
-		}
-		if (alternate < 0 && alternate_source == p_source) alternate = index;
+	const auto next = std::lower_bound(source_caret_lookup.begin(), source_caret_lookup.end(), p_source,
+		[](const MarkdownSourceCaretLookup& p_entry, int64_t p_value) { return p_entry.source < p_value; });
+	if (next != source_caret_lookup.end() && next->source == p_source) {
+		const int64_t preferred = p_prefer_following ? next->following_rendered : next->preceding_rendered;
+		if (preferred >= 0) return preferred;
+		const int64_t alternate = p_prefer_following ? next->preceding_rendered : next->following_rendered;
+		if (alternate >= 0) return alternate;
 	}
-	if (preferred >= 0) return preferred;
-	if (alternate >= 0) return alternate;
-
-	int64_t closest = 0;
-	int64_t closest_distance = std::numeric_limits<int64_t>::max();
-	bool closest_uses_preferred_side = false;
-	for (int64_t index = 0; index < int64_t(rendered_source_boundaries.size()); ++index) {
-		const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[index];
-		const int64_t sources[] = { boundary.preceding_source, boundary.following_source };
-		for (int side = 0; side < 2; ++side) {
-			const int64_t source = sources[side];
-			if (source < 0) continue;
-			const bool uses_preferred_side = (side == 0) != p_prefer_following;
-			const int64_t distance = std::abs(source - p_source);
-			if (distance < closest_distance || (distance == closest_distance && uses_preferred_side && !closest_uses_preferred_side)) {
-				closest = index;
-				closest_distance = distance;
-				closest_uses_preferred_side = uses_preferred_side;
-			}
-		}
-	}
-	return closest;
+	if (source_caret_lookup.empty()) return 0;
+	const MarkdownSourceCaretLookup* before = next == source_caret_lookup.begin() ? nullptr : &*std::prev(next);
+	const MarkdownSourceCaretLookup* after = next == source_caret_lookup.end() ? nullptr : &*next;
+	if (!before) after = &source_caret_lookup.front();
+	if (!after) before = &source_caret_lookup.back();
+	const int64_t before_distance = before ? std::abs(before->source - p_source) : std::numeric_limits<int64_t>::max();
+	const int64_t after_distance = after ? std::abs(after->source - p_source) : std::numeric_limits<int64_t>::max();
+	const auto resolve_candidate = [p_prefer_following](const MarkdownSourceCaretLookup* p_entry) {
+		if (!p_entry) return std::pair<int64_t, bool>{ -1, false };
+		const int64_t preferred = p_prefer_following ? p_entry->following_rendered : p_entry->preceding_rendered;
+		if (preferred >= 0) return std::pair<int64_t, bool>{ preferred, true };
+		return std::pair<int64_t, bool>{ p_prefer_following ? p_entry->preceding_rendered : p_entry->following_rendered, false };
+	};
+	const auto before_candidate = resolve_candidate(before);
+	const auto after_candidate = resolve_candidate(after);
+	if (before_distance < after_distance) return before_candidate.first >= 0 ? before_candidate.first : 0;
+	if (before_distance > after_distance) return after_candidate.first >= 0 ? after_candidate.first : 0;
+	if (before_candidate.second != after_candidate.second)
+		return before_candidate.second ? before_candidate.first : after_candidate.first;
+	if (before_candidate.first < 0) return std::max<int64_t>(0, after_candidate.first);
+	if (after_candidate.first < 0) return before_candidate.first;
+	return std::min(before_candidate.first, after_candidate.first);
 }
 
 bool MarkdownLayoutDocument::is_source_character_visible(int64_t p_source) const {
-	return visible_source_offsets.find(p_source) != visible_source_offsets.end();
+	return p_source >= 0 && p_source < static_cast<int64_t>(visible_source_offsets.size()) && visible_source_offsets[p_source] != 0;
 }
 
 bool MarkdownLayoutDocument::rendered_range_for_source_range(int64_t p_source_from, int64_t p_source_to,
@@ -1835,15 +1980,14 @@ bool MarkdownLayoutDocument::rendered_range_for_source_range(int64_t p_source_fr
 }
 
 void MarkdownLayoutDocument::clear() {
-	layout.unref(); source_blocks.clear(); source_lines.clear(); rendered_source_offsets.clear(); rendered_source_boundaries.clear(); visible_source_offsets.clear(); source_node_maps.clear(); visual_source_lines.clear(); textures.clear(); theme_css = String(); author_css = String(); footnotes.clear();
+	layout.unref(); source_blocks.clear(); source_lines.clear(); rendered_source_offsets.clear(); rendered_source_boundaries.clear(); source_caret_lookup.clear(); visible_source_offsets.clear(); source_node_maps.clear(); source_special_caret_boundaries.clear(); rendered_special_caret_sources.clear(); special_boundary_sources.clear(); special_boundary_affinities.clear(); special_rendered_caret_offsets.clear(); visual_source_lines.clear(); textures.clear(); theme_css = String(); author_css = String(); footnotes.clear();
+	edit_projection_entries.clear(); edit_projection_prefix_max_end.clear(); edit_projection_index_valid = false;
 	source_open_attributes.clear();
 	task_checked_icon_id = 0; task_unchecked_icon_id = 0;
 	has_last_viewport_size = false;
 	previous_has_raw_html = false;
 	edit_selection.reset();
 	source_editing_range.reset();
-	current_edit_projection_hash = 0;
-	has_current_edit_projection_hash = false;
 	end_edit_marker_latch();
 	mapping_source = String();
 	mapping_line_starts = nullptr;

@@ -607,6 +607,9 @@ void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 	raw_text = editor.text;
 	label->raw_text = editor.text;
 	if (editor.last_change_valid) {
+		pending_edit_parse_offset = pending_edit_parse_offset < 0
+			? editor.last_change_offset
+			: std::min(pending_edit_parse_offset, editor.last_change_offset);
 		update_source_line_starts(editor.last_change_offset, editor.last_change_removed_length, editor.last_change_inserted);
 		if (active_source_edit_range && active_source_edit_positions) {
 			const std::optional<dockit::TextEditRange> mapped = editor.get_last_change_map().map_range(*active_source_edit_positions);
@@ -632,7 +635,7 @@ void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 }
 
 void MarkdownLabelCanvas::sync_edit_selection(bool p_reveal_caret) {
-	const Rect2 before = edit_caret_rect();
+	const Rect2 before = !p_reveal_caret && !edit_dragging ? edit_caret_rect() : Rect2();
 	const double old_scroll = label && label->get_v_scroll_bar() ? label->get_v_scroll_bar()->get_value() : 0.0;
 	const int64_t composition_start = std::min(editor.composition.replacement.anchor.offset,
 		editor.composition.replacement.active.offset);
@@ -769,9 +772,21 @@ void MarkdownLabelCanvas::edit_ime_updated() {
 	if (!label || !label->is_editable() || !has_focus() || !edit_ime_window) return;
 	auto* display = DisplayServer::get_singleton();
 	const String next = display->ime_get_text();
-	const bool preedit_changed = editor.composition.preedit != next;
-	editor.update_composition(next, display->ime_get_selection());
+	const Vector2i ime_selection = display->ime_get_selection();
+	const bool was_active = editor.composition.active;
+	const bool preedit_changed = editor.composition.preedit != next || (next.is_empty() && was_active);
+	const bool selection_changed = !next.is_empty() && editor.composition.selection != ime_selection;
+	if (!preedit_changed && !selection_changed) return;
+	editor.update_composition(next, ime_selection);
 	if (preedit_changed) mark_layout_dirty();
+	if (edit_ime_sync_pending) return;
+	edit_ime_sync_pending = true;
+	callable_mp(this, &MarkdownLabelCanvas::flush_edit_ime_update).call_deferred();
+}
+
+void MarkdownLabelCanvas::flush_edit_ime_update() {
+	edit_ime_sync_pending = false;
+	if (!label || !label->is_editable() || !has_focus()) return;
 	sync_edit_selection();
 }
 

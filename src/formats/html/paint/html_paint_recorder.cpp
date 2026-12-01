@@ -788,6 +788,8 @@ void fragment() {
 		if (!p_keep_text_index) clear_text_index();
 		embedded_object_text.clear();
 		text_runs.clear();
+		text_runs_by_offset.clear();
+		text_runs_prefix_max_end.clear();
 		text_navigation.invalidate();
 		external_caret_stops.clear();
 		ellipses.clear();
@@ -910,6 +912,19 @@ void fragment() {
 						run.matrix, run.matrix.inverse(), run.clips, ellipsis_direction, text->selection_owner, text->selectable });
 				}
 			}
+		}
+		text_runs_by_offset.resize(text_runs.size());
+		for (size_t i = 0; i < text_runs_by_offset.size(); ++i) text_runs_by_offset[i] = i;
+		std::stable_sort(text_runs_by_offset.begin(), text_runs_by_offset.end(), [&](size_t p_left, size_t p_right) {
+			if (text_runs[p_left].offset != text_runs[p_right].offset) return text_runs[p_left].offset < text_runs[p_right].offset;
+			return text_runs[p_left].length < text_runs[p_right].length;
+		});
+		text_runs_prefix_max_end.resize(text_runs_by_offset.size());
+		int64_t max_end = std::numeric_limits<int64_t>::min();
+		for (size_t i = 0; i < text_runs_by_offset.size(); ++i) {
+			const TextRun& text_run = text_runs[text_runs_by_offset[i]];
+			max_end = std::max(max_end, text_run.offset + text_run.length);
+			text_runs_prefix_max_end[i] = max_end;
 		}
 		recording_geometry = nullptr;
 	}
@@ -1500,11 +1515,24 @@ void fragment() {
 
 	TypedArray<Rect2> HTMLPaintRecorder::get_selection_rects(int64_t p_from, int64_t p_to) const {
 		TypedArray<Rect2> result;
+		if (p_from >= p_to || text_runs_by_offset.empty()) return result;
 		const Ref<TextServer> text_server = TextServerManager::get_singleton()->get_primary_interface();
 		if (text_server.is_null()) {
 			return result;
 		}
-		for (const TextRun& run : text_runs) {
+		const auto end = std::lower_bound(text_runs_by_offset.begin(), text_runs_by_offset.end(), p_to,
+			[this](size_t p_index, int64_t p_offset) { return text_runs[p_index].offset < p_offset; });
+		size_t candidate = static_cast<size_t>(end - text_runs_by_offset.begin());
+		std::vector<size_t> overlapping;
+		while (candidate > 0 && text_runs_prefix_max_end[candidate - 1] > p_from) {
+			--candidate;
+			const size_t run_index = text_runs_by_offset[candidate];
+			const TextRun& run = text_runs[run_index];
+			if (run.offset + run.length > p_from) overlapping.push_back(run_index);
+		}
+		std::reverse(overlapping.begin(), overlapping.end());
+		for (const size_t run_index : overlapping) {
+			const TextRun& run = text_runs[run_index];
 			const int64_t from = std::max<int64_t>(0, p_from - run.offset);
 			const int64_t to = std::min(run.length, p_to - run.offset);
 			if (from >= to || (run.ellipsis_direction != 0 && (from != 0 || to != run.length))) continue;

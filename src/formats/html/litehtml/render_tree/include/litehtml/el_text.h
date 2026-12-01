@@ -28,6 +28,11 @@ namespace litehtml
 				css().get_white_space_collapse() == white_space_break_spaces);
 		}
 		const string& get_source_text() const { return m_text; }
+		void set_source_text(const char* p_text) {
+			m_text = p_text ? p_text : "";
+			m_transformed_text.clear();
+			m_use_transformed = false;
+		}
 		const std::shared_ptr<const string>& dom_text() const { return m_dom_text; }
 		std::shared_ptr<element> dom_source() const { return m_dom_source.lock(); }
 		int64_t dom_offset() const { return m_dom_offset; }

@@ -65,19 +65,11 @@ void shift_block_offsets(MarkdownBlock& r_block, int64_t p_removed_end, int64_t 
 	}
 }
 
-std::vector<int64_t> make_line_starts(const String& p_source) {
-	std::vector<int64_t> result{ 0 };
-	for (int64_t i = 0; i < p_source.length(); ++i) {
-		if (p_source[i] == '\n') result.push_back(i + 1);
-	}
-	return result;
-}
-
 }
 
 std::vector<MarkdownBlock> MarkdownEditProjection::build(const std::vector<MarkdownBlock>& p_blocks,
 	const String& p_source, const String& p_display_source,
-	const std::vector<int64_t>& p_source_line_starts,
+	const std::vector<int64_t>& p_source_line_starts, const std::vector<int64_t>& p_display_line_starts,
 	const std::optional<TextCompositionSession>& p_composition, int64_t p_active_caret) {
 	std::vector<MarkdownBlock> result = p_blocks;
 	int64_t replaced_start = -1;
@@ -106,7 +98,7 @@ std::vector<MarkdownBlock> MarkdownEditProjection::build(const std::vector<Markd
 				last_block = i;
 			}
 		}
-		const std::vector<int64_t> display_line_starts = make_line_starts(p_display_source);
+		const std::vector<int64_t>& display_line_starts = p_display_line_starts;
 		const int64_t delta = p_display_source.length() - p_source.length();
 		if (first_block < p_blocks.size()) {
 			projection_first_line = std::max(0, p_blocks[first_block].line - 1);
@@ -196,7 +188,7 @@ std::vector<MarkdownBlock> MarkdownEditProjection::build(const std::vector<Markd
 		}
 	}
 
-	const std::vector<int64_t> projection_line_starts = make_line_starts(p_display_source);
+	const std::vector<int64_t>& projection_line_starts = p_display_line_starts;
 	std::vector<bool> code_lines(projection_line_starts.size(), false);
 	for (const MarkdownBlock& block : result) {
 		if (block.type != MARKDOWN_BLOCK_CODE) continue;

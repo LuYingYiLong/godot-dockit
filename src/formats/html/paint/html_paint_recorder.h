@@ -177,6 +177,8 @@ namespace dockit {
 		std::vector<int64_t> selection_scope_starts;
 		std::optional<bool> separator_selectable;
 		std::vector<TextRun> text_runs;
+		std::vector<std::size_t> text_runs_by_offset;
+		std::vector<int64_t> text_runs_prefix_max_end;
 		mutable HTMLTextNavigation text_navigation;
 		std::vector<HTMLVisualCaret> external_caret_stops;
 		struct EmbeddedObjectText {
