@@ -1782,8 +1782,10 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			};
 
 		// Helper: parse table cell row
-		auto parse_table_cells = [&p_options](const String& p_line) -> PackedStringArray {
+		auto parse_table_cells = [&p_options](const String& p_line, int64_t p_source_start,
+			std::vector<MarkdownTableCellSource>* r_sources = nullptr) -> PackedStringArray {
 			PackedStringArray cells;
+			if (r_sources) r_sources->clear();
 			int32_t start = 0;
 			if (p_line.length() > 0 && p_line[0] == '|') start = 1;
 			int32_t pos = start;
@@ -1814,13 +1816,19 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 					}
 				}
 				if (j == p_line.length() || p_line[j] == '|') {
-					String cell = p_line.substr(pos, j - pos).strip_edges();
+					int32_t cell_start = pos;
+					int32_t cell_end = j;
+					while (cell_start < cell_end && (p_line[cell_start] == ' ' || p_line[cell_start] == '\t')) ++cell_start;
+					while (cell_end > cell_start && (p_line[cell_end - 1] == ' ' || p_line[cell_end - 1] == '\t')) --cell_end;
+					String cell = p_line.substr(cell_start, cell_end - cell_start);
 					cells.push_back(cell);
+					if (r_sources) r_sources->push_back({ p_source_start + cell_start, p_source_start + cell_end });
 					pos = j + 1;
 				}
 			}
 			if (cells.size() > 0 && cells[cells.size() - 1].is_empty()) {
 				cells.resize(cells.size() - 1);
+				if (r_sources && !r_sources->empty()) r_sources->pop_back();
 			}
 			return cells;
 			};
@@ -1837,30 +1845,39 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 
 		// Table detection
 		if (p_options.parse_gfm && line.strip_edges().begins_with("|")) {
-			PackedStringArray first_cells = parse_table_cells(line);
+			PackedStringArray first_cells;
+			std::vector<MarkdownTableCellSource> first_cell_sources;
+			first_cells = parse_table_cells(line, source_line_starts[index], &first_cell_sources);
 			if (!first_cells.is_empty() && index + 1 < lines.size() && is_table_separator(lines[index + 1])) {
 				flush_all();
 				MarkdownBlock block;
 				block.type = MARKDOWN_BLOCK_TABLE;
 				block.line = index + 1;
+				block.source_start = source_line_starts[index];
 				block.header_rows = 1;
 				block.columns = first_cells.size();
 
-				PackedStringArray sep_cells = parse_table_cells(lines[index + 1]);
+				PackedStringArray sep_cells = parse_table_cells(lines[index + 1], source_line_starts[index + 1]);
 				for (int32_t c = 0; c < block.columns; c++) {
 					block.column_alignments.push_back(c < sep_cells.size() ? parse_alignment(sep_cells[c]) : 0);
 				}
 
 				block.rows.push_back(first_cells);
+				block.table_cell_sources.push_back(std::move(first_cell_sources));
 				index += 2;
 				while (index < lines.size()) {
 					const String& row_line = lines[index];
 					if (!row_line.strip_edges().begins_with("|")) break;
-					PackedStringArray cells = parse_table_cells(row_line);
+					std::vector<MarkdownTableCellSource> cell_sources;
+					PackedStringArray cells = parse_table_cells(row_line, source_line_starts[index], &cell_sources);
 					if (cells.is_empty()) break;
 					block.rows.push_back(cells);
+					block.table_cell_sources.push_back(std::move(cell_sources));
 					index++;
 				}
+				const int32_t last_row_line = index - 1;
+				block.end_line = index;
+				block.source_end = source_line_starts[last_row_line] + html_source_lines[last_row_line].length();
 				blocks.push_back(block);
 				continue;
 			}

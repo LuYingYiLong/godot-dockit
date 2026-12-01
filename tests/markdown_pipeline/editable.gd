@@ -339,7 +339,7 @@ func _run() -> void:
 	var last: int = label.text.rfind("Same")
 	label.select_source(last, last + 4)
 	_check(label.get_selected_text() == "Same", "Table source selection was not exact")
-	_check(label.get_rendered_html().contains("dockit-source-edit"), "Table did not expand into editable source")
+	_check(label.get_rendered_html().contains("<table") and not label.get_rendered_html().contains("dockit-source-edit"), "Table did not remain structurally rendered during cell editing")
 	label.insert_text_at_caret("End")
 	_check(label.text.ends_with("End |"), "Repeated table content was edited at the wrong occurrence")
 	label.undo()

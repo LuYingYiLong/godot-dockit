@@ -47,6 +47,11 @@ struct MarkdownFootnoteDefinition {
 
 struct MarkdownListItem;
 
+struct MarkdownTableCellSource {
+	int64_t start = -1;
+	int64_t end = -1;
+};
+
 struct MarkdownBlock {
 	MarkdownBlockType type = MARKDOWN_BLOCK_PARAGRAPH;
 	String text;
@@ -54,12 +59,15 @@ struct MarkdownBlock {
 	PackedStringArray items;
 	std::vector<MarkdownFootnoteDefinition> footnotes;
 	std::vector<PackedStringArray> rows;
+	std::vector<std::vector<MarkdownTableCellSource>> table_cell_sources;
 	std::vector<int32_t> column_alignments;
 	int32_t level = 0;
 	int32_t columns = 0;
 	int32_t header_rows = 0;
 	int32_t line = 0;
 	int32_t end_line = 0;
+	int64_t source_start = -1;
+	int64_t source_end = -1;
 	String anchor;
 	int32_t indent = 0;
 	int32_t list_start = 1;

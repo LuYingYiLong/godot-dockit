@@ -165,6 +165,18 @@ public:
 		WORD_SELECTION_MODE_JIEBA,
 	};
 
+	enum EditCommand {
+		EDIT_COMMAND_TABLE_INSERT_ROW_ABOVE,
+		EDIT_COMMAND_TABLE_INSERT_ROW_BELOW,
+		EDIT_COMMAND_TABLE_DELETE_ROW,
+		EDIT_COMMAND_TABLE_INSERT_COLUMN_LEFT,
+		EDIT_COMMAND_TABLE_INSERT_COLUMN_RIGHT,
+		EDIT_COMMAND_TABLE_DELETE_COLUMN,
+		EDIT_COMMAND_TABLE_ALIGN_LEFT,
+		EDIT_COMMAND_TABLE_ALIGN_CENTER,
+		EDIT_COMMAND_TABLE_ALIGN_RIGHT,
+	};
+
 	void set_word_selection_mode(WordSelectionMode p_mode);											// 设置鼠标选词使用的分词模式
 	WordSelectionMode get_word_selection_mode() const;												// 返回鼠标选词的分词模式
 
@@ -295,6 +307,10 @@ public:
 	void select_source(int64_t p_anchor, int64_t p_caret);										// 按源码字符偏移设置选区
 	Vector2i get_source_selection() const;														// 获取有方向的源码选区
 	String get_selected_source_text() const;													// 获取选中的原始 Markdown
+	Dictionary get_edit_context() const;														// 返回当前光标所在的 Markdown 编辑上下文
+	Error execute_edit_command(EditCommand p_command);											// 执行表格行列或对齐结构命令
+	bool can_execute_edit_command(EditCommand p_command) const;									// 检查当前上下文能否执行结构命令
+	Error set_active_block_source_editing(bool p_enabled);									// 切换当前块的源码编辑显示
 	void set_selection_enabled(bool p_enabled);													// 设置是否允许选择文本
 	bool is_selection_enabled() const;															// 返回是否启用文本选择功能
 	void set_source_markup_selection_enabled(bool p_enabled);									// 设置选中标题时是否显示 Markdown 源码
@@ -355,3 +371,4 @@ VARIANT_ENUM_CAST(MarkdownLabel::Access);
 VARIANT_ENUM_CAST(MarkdownLabel::WordSelectionMode);
 
 VARIANT_ENUM_CAST(MarkdownLabel::SoftBreakMode);
+VARIANT_ENUM_CAST(MarkdownLabel::EditCommand);

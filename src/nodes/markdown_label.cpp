@@ -168,6 +168,10 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("select_source", "anchor", "caret"), &MarkdownLabel::select_source);
 	ClassDB::bind_method(D_METHOD("get_source_selection"), &MarkdownLabel::get_source_selection);
 	ClassDB::bind_method(D_METHOD("get_selected_source_text"), &MarkdownLabel::get_selected_source_text);
+	ClassDB::bind_method(D_METHOD("get_edit_context"), &MarkdownLabel::get_edit_context);
+	ClassDB::bind_method(D_METHOD("execute_edit_command", "command"), &MarkdownLabel::execute_edit_command);
+	ClassDB::bind_method(D_METHOD("can_execute_edit_command", "command"), &MarkdownLabel::can_execute_edit_command);
+	ClassDB::bind_method(D_METHOD("set_active_block_source_editing", "enabled"), &MarkdownLabel::set_active_block_source_editing);
 	ADD_GROUP("Editing", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "editable"), "set_editable", "is_editable");
 	ADD_GROUP("", "");
@@ -270,6 +274,16 @@ void MarkdownLabel::_bind_methods() {
 	BIND_ENUM_CONSTANT(WORD_SELECTION_MODE_AUTO);
 	BIND_ENUM_CONSTANT(WORD_SELECTION_MODE_TEXT_SERVER);
 	BIND_ENUM_CONSTANT(WORD_SELECTION_MODE_JIEBA);
+
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_INSERT_ROW_ABOVE);
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_INSERT_ROW_BELOW);
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_DELETE_ROW);
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_INSERT_COLUMN_LEFT);
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_INSERT_COLUMN_RIGHT);
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_DELETE_COLUMN);
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_ALIGN_LEFT);
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_ALIGN_CENTER);
+	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_ALIGN_RIGHT);
 }
 
 void MarkdownLabel::_validate_property(PropertyInfo& p_property) const {

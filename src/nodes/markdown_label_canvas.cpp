@@ -1245,6 +1245,8 @@ void MarkdownLabelCanvas::focus_modal_dialog() {
 }
 
 void MarkdownLabelCanvas::set_markdown_text(const String& p_text) {
+	active_source_edit_range.reset();
+	layout_document.set_source_editing_range(std::nullopt);
 	if (touch_layout.is_valid()) html_interaction.cancel();
 	touch_layout.unref();
 	touch_layout_origin = {};
@@ -1383,6 +1385,8 @@ void MarkdownLabelCanvas::parse_current_text_incremental() {
 }
 
 void MarkdownLabelCanvas::append_text_incremental(const String& p_delta) {
+	active_source_edit_range.reset();
+	layout_document.set_source_editing_range(std::nullopt);
 	editor.reset(raw_text + p_delta);
 	close_edit_ime();
 	const int64_t previous_length = raw_text.length();
@@ -1414,6 +1418,7 @@ void MarkdownLabelCanvas::finish_stream() {
 
 void MarkdownLabelCanvas::clear_document() {
 	editor.reset(String());
+	active_source_edit_range.reset();
 	close_edit_ime();
 	if (touch_layout.is_valid()) html_interaction.cancel();
 	touch_layout.unref();
@@ -2358,6 +2363,7 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	const int64_t anchor_source = layout_document.source_caret_at_rendered(selection_anchor, edit_anchor_source_prefer_following);
 	const int64_t caret_source = layout_document.source_caret_at_rendered(selection_caret, edit_caret_source_prefer_following);
 	const auto composition_blocks = editing && !editor.preedit.is_empty() ? composition_layout_blocks() : std::vector<MarkdownBlock>();
+	layout_document.set_source_editing_range(active_source_edit_range);
 	const Error error = layout_document.update(composition_blocks.empty() ? cached_blocks : composition_blocks, raw_text, source_line_starts, options, theme_cache, label, mermaid_cache,
 		Vector2i(std::max(1, int(width)), height), label ? label->get_resource_base_dir() : String("res://"),
 		label ? label->get_stylesheet() : Ref<CSSStyleSheet>());

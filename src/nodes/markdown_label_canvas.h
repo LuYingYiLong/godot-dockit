@@ -2,6 +2,8 @@
 
 #include "markdown_label.h"
 
+#include <utility>
+
 class MarkdownLabelCanvas : public Control {
 	GDCLASS(MarkdownLabelCanvas, Control);
 
@@ -31,6 +33,7 @@ private:
 	Rect2 selection_pointer_remap_rect;
 	MarkdownLabel* label = nullptr;
 	dockit::MarkdownEditController editor;
+	std::optional<std::pair<int64_t, int64_t>> active_source_edit_range;
 	String edit_parsed_text;
 	uint32_t edit_parsed_options = UINT32_MAX;
 	bool edit_active = false;
@@ -212,6 +215,10 @@ public:
 	bool process_pending_local_images();														// 处理等待加载的本地图片并返回是否有变化
 	bool update_gif_animations(double p_delta);													// 按时间增量更新 GIF 动画并返回是否有变化
 	void select_all();																			// 选中当前文档中的全部可选文本
+	Dictionary get_edit_context() const;															// 返回当前编辑上下文与表格单元格源码范围
+	Error execute_edit_command(MarkdownLabel::EditCommand p_command);							// 执行表格结构编辑命令
+	bool can_execute_edit_command(MarkdownLabel::EditCommand p_command) const;					// 检查表格结构编辑命令是否可执行
+	Error set_active_block_source_editing(bool p_enabled);									// 切换当前块的完整源码显示
 	void select_between_points(const Vector2& p_from, const Vector2& p_to);						// 按两个画布坐标设置文本选区
 	String get_link_uri_at_point(const Vector2& p_position);									// 返回指定坐标处链接的 URI
 	void clear_selection();																		// 清除当前文本选区

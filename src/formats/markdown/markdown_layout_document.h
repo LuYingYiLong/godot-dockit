@@ -118,6 +118,7 @@ class MarkdownLayoutDocument {
 	bool has_last_viewport_size = false;
 	bool previous_has_raw_html = false;
 	std::optional<godot::Vector2i> edit_selection;
+	std::optional<std::pair<int64_t, int64_t>> source_editing_range;
 	uint64_t current_edit_projection_hash = 0;
 	bool has_current_edit_projection_hash = false;
 	bool edit_marker_latching = false;
@@ -150,6 +151,7 @@ class MarkdownLayoutDocument {
 
 public:
 	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; has_current_edit_projection_hash = false; } // 设置需要展开源码的选区
+	void set_source_editing_range(std::optional<std::pair<int64_t, int64_t>> p_range) { source_editing_range = p_range; has_current_edit_projection_hash = false; } // 设置显式切换为源码编辑的块范围
 	bool update_edit_selection(std::optional<godot::Vector2i> p_selection); // 更新源码选区并检查显隐状态是否变化
 	void begin_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = true; } // 在鼠标选区拖动期间固定已显示的语法标记
 	void end_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = false; } // 结束鼠标选区拖动时重新计算语法标记

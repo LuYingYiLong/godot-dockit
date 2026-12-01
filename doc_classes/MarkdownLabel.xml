@@ -37,10 +37,24 @@
 				Clears the current text selection.
 			</description>
 		</method>
+		<method name="can_execute_edit_command" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="command" type="int" enum="MarkdownLabel.EditCommand" />
+			<description>
+				Returns [code]true[/code] if [param command] can run for the current collapsed caret in a table cell.
+			</description>
+		</method>
 		<method name="finish_stream">
 			<return type="void" />
 			<description>
 				Flushes any pending incremental parse and layout update. Call this after the last [method append_text] call. Respects [member scroll_following] behavior.
+			</description>
+		</method>
+		<method name="execute_edit_command">
+			<return type="int" enum="Error" />
+			<param index="0" name="command" type="int" enum="MarkdownLabel.EditCommand" />
+			<description>
+				Executes a table row, column, or alignment command at the current collapsed cell caret. The operation is recorded as one undoable source edit. Returns [constant OK] on success or [constant ERR_INVALID_PARAMETER] when the command is not available.
 			</description>
 		</method>
 		<method name="flush_pending_layout">
@@ -83,6 +97,12 @@
 			<return type="float" />
 			<description>
 				Returns the total content height in pixels, or [code]1.0[/code] if the canvas has not been created yet.
+			</description>
+		</method>
+		<method name="get_edit_context" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the current editing context. The dictionary includes the caret and selection range, and includes [code]kind[/code], [code]block_type[/code], [code]block_start[/code], and [code]block_end[/code] when the caret is inside a Markdown block. A table cell context also includes zero-based [code]row[/code] and [code]column[/code], plus [code]cell_start[/code] and [code]cell_end[/code].
 			</description>
 		</method>
 		<method name="get_extra_font_size" qualifiers="const">
@@ -492,7 +512,7 @@
 			<param index="0" name="anchor" type="int" />
 			<param index="1" name="caret" type="int" />
 			<description>
-				Sets directional source selection endpoints [param anchor] and [param caret], clamped to the document. Offsets count Godot String characters, not UTF-8 bytes. In editing mode the selected blocks expand to source; in reading mode the range maps to rendered text.
+				Sets directional source selection endpoints [param anchor] and [param caret], clamped to the document. Offsets count Godot String characters, not UTF-8 bytes. In editing mode the source positions map to rendered editable content; in reading mode the range maps to rendered text.
 			</description>
 		</method>
 		<method name="get_source_selection" qualifiers="const">
@@ -507,10 +527,17 @@
 				Returns the original Markdown characters covered by the current source selection, including selected delimiters and newlines.
 			</description>
 		</method>
+		<method name="set_active_block_source_editing">
+			<return type="int" enum="Error" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Shows or hides the full source for the block containing the current caret. This provides an explicit source-editing fallback for a structurally rendered block such as a table. Returns [constant OK], [constant ERR_DOES_NOT_EXIST] if the caret is not inside a block, or [constant ERR_UNCONFIGURED] if editing is disabled.
+			</description>
+		</method>
 	</methods>
 	<members>
 		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="false">
-			Enables direct Markdown editing. Paragraphs and ATX headings stay rendered, and only inline syntax delimiters associated with the caret or selection are shown. Complex blocks such as lists, tables, images, code blocks, and footnotes expand to their original source while active, then return to preview when left. Editing uses source character offsets, supports keyboard input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is always available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter inserts a newline without automatic list continuation. Tab keeps focus navigation. Deletion changes only selected source characters. Turning editing off cancels unconfirmed IME text and preserves committed edits and undo history. No files are saved automatically.
+			Enables direct Markdown editing. Paragraphs and ATX headings stay rendered, and only inline syntax delimiters associated with the caret or selection are shown. Lists reveal one source item at a time. Tables and block quotes stay rendered while editing. Table cells have source-aware caret navigation with Tab and Enter; use [method set_active_block_source_editing] to edit a table's full Markdown source. Images, fenced code blocks, and footnote definitions still expand to source while active. Editing uses source character offsets, supports keyboard input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is always available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter continues lists, block quotes, fenced code indentation, and footnote definitions; an empty list item exits the list. Tab indents a line or moves to the next table cell, and Shift+Tab outdents a line or moves to the previous cell. Deletion changes only selected source characters. Turning editing off cancels unconfirmed IME text and preserves committed edits and undo history. No files are saved automatically.
 		</member>
 		<member name="autowrap_mode" type="int" setter="set_autowrap_mode" getter="get_autowrap_mode" enum="TextServer.AutowrapMode" default="3">
 			If set to something other than [constant TextServer.AUTOWRAP_OFF], rendered Markdown text wraps inside the control bounds.
@@ -676,6 +703,33 @@
 		</constant>
 		<constant name="WORD_SELECTION_MODE_JIEBA" value="2" enum="WordSelectionMode">
 			Uses Jieba when available and falls back to TextServer otherwise.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_INSERT_ROW_ABOVE" value="0" enum="EditCommand">
+			Inserts a body row above the current table row. At the header row, inserts a new header row.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_INSERT_ROW_BELOW" value="1" enum="EditCommand">
+			Inserts an empty table row below the current row.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_DELETE_ROW" value="2" enum="EditCommand">
+			Deletes the current table row. The next row becomes the header if the header is deleted.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_INSERT_COLUMN_LEFT" value="3" enum="EditCommand">
+			Inserts an empty table column before the current column.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_INSERT_COLUMN_RIGHT" value="4" enum="EditCommand">
+			Inserts an empty table column after the current column.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_DELETE_COLUMN" value="5" enum="EditCommand">
+			Deletes the current table column. A table must keep at least one column.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_ALIGN_LEFT" value="6" enum="EditCommand">
+			Sets the current table column alignment to left.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_ALIGN_CENTER" value="7" enum="EditCommand">
+			Sets the current table column alignment to center.
+		</constant>
+		<constant name="EDIT_COMMAND_TABLE_ALIGN_RIGHT" value="8" enum="EditCommand">
+			Sets the current table column alignment to right.
 		</constant>
 	</constants>
 </class>

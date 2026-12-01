@@ -17,6 +17,163 @@
 using namespace godot;
 
 namespace {
+	struct MarkdownLineContext {
+		int64_t start = 0;
+		int64_t end = 0;
+		String base_prefix;
+		String continuation_prefix;
+		String body;
+		bool list_item = false;
+		bool ordered_list = false;
+		bool quote = false;
+		bool task = false;
+		int32_t list_number = 0;
+		char32_t list_suffix = '.';
+	};
+
+	MarkdownLineContext line_context_at(const String& p_text, int64_t p_offset) {
+		MarkdownLineContext result;
+		result.start = std::clamp<int64_t>(p_offset, 0, p_text.length());
+		while (result.start > 0 && p_text[result.start - 1] != '\n') --result.start;
+		result.end = result.start;
+		while (result.end < p_text.length() && p_text[result.end] != '\n') ++result.end;
+		const String line = p_text.substr(result.start, result.end - result.start);
+		int32_t pos = 0;
+		while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) result.base_prefix += String::chr(line[pos++]);
+		while (pos < line.length() && line[pos] == '>') {
+			result.quote = true;
+			result.base_prefix += ">";
+			++pos;
+			if (pos < line.length() && line[pos] == ' ') { result.base_prefix += " "; ++pos; }
+			while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) result.base_prefix += String::chr(line[pos++]);
+		}
+		const int32_t marker_start = pos;
+		if (pos < line.length() && (line[pos] == '-' || line[pos] == '+' || line[pos] == '*')) {
+			++pos;
+			if (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) {
+				while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
+				result.list_item = true;
+			}
+		}
+		else {
+			const int32_t digit_start = pos;
+			while (pos < line.length() && line[pos] >= '0' && line[pos] <= '9') ++pos;
+			if (pos > digit_start && pos + 1 < line.length() && (line[pos] == '.' || line[pos] == ')') &&
+				(line[pos + 1] == ' ' || line[pos + 1] == '\t')) {
+				result.ordered_list = true;
+				result.list_item = true;
+				result.list_number = line.substr(digit_start, pos - digit_start).to_int();
+				result.list_suffix = line[pos++];
+				while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
+			}
+			else pos = marker_start;
+		}
+		if (result.list_item) {
+			String marker_prefix = line.substr(marker_start, pos - marker_start);
+			if (pos + 3 < line.length() && line[pos] == '[' && (line[pos + 1] == ' ' || line[pos + 1] == 'x' || line[pos + 1] == 'X') && line[pos + 2] == ']' && (line[pos + 3] == ' ' || line[pos + 3] == '\t')) {
+				result.task = true;
+				pos += 4;
+				while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
+				marker_prefix += "[ ] ";
+			}
+			result.continuation_prefix = result.base_prefix + marker_prefix;
+		}
+		else result.continuation_prefix = result.base_prefix;
+		result.body = line.substr(pos);
+		return result;
+	}
+
+	struct MarkdownTableCaretContext {
+		const MarkdownBlock* block = nullptr;
+		int32_t row = -1;
+		int32_t column = -1;
+	};
+
+	std::pair<int64_t, int64_t> markdown_block_source_range(const MarkdownBlock& p_block, size_t p_index,
+		const std::vector<MarkdownBlock>& p_blocks, const std::vector<int64_t>& p_line_starts, int64_t p_text_length) {
+		if (p_block.source_start >= 0 && p_block.source_end >= p_block.source_start)
+			return { p_block.source_start, p_block.source_end };
+		const auto source_line = [&](const MarkdownBlock& p_item) {
+			return std::clamp<int32_t>(p_item.line - (p_item.type == MARKDOWN_BLOCK_FOOTNOTES ? 0 : 1),
+				0, int32_t(p_line_starts.size()) - 1);
+		};
+		const int32_t first_line = source_line(p_block);
+		int64_t start = p_index == 0 ? 0 : p_line_starts[first_line];
+		int64_t end = p_index + 1 < p_blocks.size() ? p_line_starts[source_line(p_blocks[p_index + 1])] : p_text_length;
+		if (p_block.type == MARKDOWN_BLOCK_FOOTNOTES && !p_block.footnotes.empty()) {
+			start = p_block.footnotes.front().source_start;
+			end = p_block.footnotes.front().source_end;
+			for (const MarkdownFootnoteDefinition& definition : p_block.footnotes) {
+				if (definition.source_start >= 0) start = std::min(start, definition.source_start);
+				if (definition.source_end >= 0) end = std::max(end, definition.source_end);
+			}
+		}
+		return { start, std::max(start, end) };
+	}
+
+	MarkdownTableCaretContext table_context_at(const std::vector<MarkdownBlock>& p_blocks, int64_t p_offset) {
+		for (const MarkdownBlock& block : p_blocks) {
+			if (block.type != MARKDOWN_BLOCK_TABLE) continue;
+			for (int32_t row = 0; row < int32_t(block.table_cell_sources.size()); ++row) {
+				for (int32_t column = 0; column < int32_t(block.table_cell_sources[row].size()); ++column) {
+					const MarkdownTableCellSource& source = block.table_cell_sources[row][column];
+					if (p_offset >= source.start && p_offset <= source.end) return { &block, row, column };
+				}
+			}
+		}
+		return {};
+	}
+
+	std::vector<std::vector<String>> table_source_cells(const MarkdownBlock& p_block, const String& p_source) {
+		std::vector<std::vector<String>> cells(p_block.rows.size());
+		for (size_t row = 0; row < p_block.rows.size(); ++row) {
+			cells[row].reserve(p_block.rows[row].size());
+			for (size_t column = 0; column < p_block.rows[row].size(); ++column) {
+				if (row < p_block.table_cell_sources.size() && column < p_block.table_cell_sources[row].size()) {
+					const MarkdownTableCellSource& range = p_block.table_cell_sources[row][column];
+					cells[row].push_back(p_source.substr(range.start, range.end - range.start));
+				}
+				else cells[row].push_back(p_block.rows[row][column]);
+			}
+		}
+		return cells;
+	}
+
+	String serialize_markdown_table(const std::vector<std::vector<String>>& p_cells,
+		const std::vector<int32_t>& p_alignments, std::vector<std::vector<int64_t>>* r_cell_starts = nullptr) {
+		String result;
+		if (r_cell_starts) r_cell_starts->clear();
+		const int32_t columns = p_cells.empty() ? 0 : int32_t(p_cells.front().size());
+		for (size_t row = 0; row < p_cells.size(); ++row) {
+			if (row == 1) {
+				for (int32_t column = 0; column < columns; ++column) {
+					const int32_t alignment = column < int32_t(p_alignments.size()) ? p_alignments[column] : 0;
+					result += alignment == 1 ? "| :---: " : alignment == 2 ? "| ---: " : "| --- ";
+				}
+				result += "|\n";
+			}
+			std::vector<int64_t> starts;
+			result += "|";
+			for (int32_t column = 0; column < columns; ++column) {
+				result += " ";
+				starts.push_back(result.length() + (column >= int32_t(p_cells[row].size()) || p_cells[row][column].is_empty() ? 1 : 0));
+				if (column < int32_t(p_cells[row].size())) result += p_cells[row][column];
+				result += " |";
+			}
+			if (r_cell_starts) r_cell_starts->push_back(std::move(starts));
+			if (row + 1 < p_cells.size()) result += "\n";
+		}
+		if (p_cells.size() == 1) {
+			result += "\n";
+			for (int32_t column = 0; column < columns; ++column) {
+				const int32_t alignment = column < int32_t(p_alignments.size()) ? p_alignments[column] : 0;
+				result += alignment == 1 ? "| :---: " : alignment == 2 ? "| ---: " : "| --- ";
+			}
+			result += "|";
+		}
+		return result;
+	}
+
 	int64_t adjacent_grapheme(const String& p_text, int64_t p_offset, int p_direction) {
 		const Ref<TextServer> server = TextServerManager::get_singleton()->get_primary_interface();
 		if (server.is_null()) return std::clamp<int64_t>(p_offset + p_direction, 0, p_text.length());
@@ -139,6 +296,156 @@ String MarkdownLabel::get_selected_source_text() const {
 	return raw_text.substr(std::min(range.x, range.y), std::abs(range.y - range.x));
 }
 
+Dictionary MarkdownLabel::get_edit_context() const {
+	return canvas ? canvas->get_edit_context() : Dictionary();
+}
+
+Error MarkdownLabel::execute_edit_command(EditCommand p_command) {
+	if (!editable) return ERR_UNCONFIGURED;
+	ensure_controls();
+	return canvas ? canvas->execute_edit_command(p_command) : ERR_UNCONFIGURED;
+}
+
+bool MarkdownLabel::can_execute_edit_command(EditCommand p_command) const {
+	return editable && canvas && canvas->can_execute_edit_command(p_command);
+}
+
+Error MarkdownLabel::set_active_block_source_editing(bool p_enabled) {
+	if (!editable) return ERR_UNCONFIGURED;
+	ensure_controls();
+	return canvas ? canvas->set_active_block_source_editing(p_enabled) : ERR_UNCONFIGURED;
+}
+
+Dictionary MarkdownLabelCanvas::get_edit_context() const {
+	Dictionary result;
+	if (!label || !label->is_editable()) return result;
+	result["caret"] = editor.caret;
+	result["selection_start"] = editor.start();
+	result["selection_end"] = editor.end();
+	const MarkdownTableCaretContext table = table_context_at(cached_blocks, editor.caret);
+	if (table.block) {
+		result["kind"] = "table_cell";
+		result["block_type"] = int(table.block->type);
+		result["row"] = table.row;
+		result["column"] = table.column;
+		result["block_start"] = table.block->source_start;
+		result["block_end"] = table.block->source_end;
+		const MarkdownTableCellSource& cell = table.block->table_cell_sources[table.row][table.column];
+		result["cell_start"] = cell.start;
+		result["cell_end"] = cell.end;
+		return result;
+	}
+	result["kind"] = "source";
+	for (size_t index = 0; index < cached_blocks.size(); ++index) {
+		const MarkdownBlock& block = cached_blocks[index];
+		const auto range = markdown_block_source_range(block, index, cached_blocks, source_line_starts, editor.text.length());
+		if (editor.caret >= range.first && editor.caret <= range.second) {
+			result["block_type"] = int(block.type);
+			result["block_start"] = range.first;
+			result["block_end"] = range.second;
+			break;
+		}
+	}
+	return result;
+}
+
+bool MarkdownLabelCanvas::can_execute_edit_command(MarkdownLabel::EditCommand p_command) const {
+	if (!label || !label->is_editable() || editor.anchor != editor.caret) return false;
+	const MarkdownTableCaretContext table = table_context_at(cached_blocks, editor.caret);
+	if (!table.block) return false;
+	switch (p_command) {
+		case MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_ROW_ABOVE: return true;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_ROW_BELOW: return true;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_DELETE_ROW: return table.block->rows.size() > 1;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_COLUMN_LEFT:
+		case MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_COLUMN_RIGHT: return table.block->columns > 0;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_DELETE_COLUMN: return table.block->columns > 1;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_ALIGN_LEFT:
+		case MarkdownLabel::EDIT_COMMAND_TABLE_ALIGN_CENTER:
+		case MarkdownLabel::EDIT_COMMAND_TABLE_ALIGN_RIGHT: return table.column >= 0 && table.column < table.block->columns;
+		default: return false;
+	}
+}
+
+Error MarkdownLabelCanvas::execute_edit_command(MarkdownLabel::EditCommand p_command) {
+	if (!can_execute_edit_command(p_command)) return ERR_INVALID_PARAMETER;
+	const MarkdownTableCaretContext table = table_context_at(cached_blocks, editor.caret);
+	std::vector<std::vector<String>> cells = table_source_cells(*table.block, editor.text);
+	for (std::vector<String>& row : cells) while (int32_t(row.size()) < table.block->columns) row.push_back(String());
+	std::vector<int32_t> alignments = table.block->column_alignments;
+	while (int32_t(alignments.size()) < table.block->columns) alignments.push_back(0);
+	int32_t target_row = table.row;
+	int32_t target_column = table.column;
+	switch (p_command) {
+		case MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_ROW_ABOVE:
+			cells.insert(cells.begin() + table.row, std::vector<String>(table.block->columns));
+			break;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_ROW_BELOW:
+			target_row = table.row + 1;
+			cells.insert(cells.begin() + target_row, std::vector<String>(table.block->columns));
+			break;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_DELETE_ROW:
+			cells.erase(cells.begin() + table.row);
+			target_row = std::min<int32_t>(table.row, int32_t(cells.size()) - 1);
+			break;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_COLUMN_LEFT:
+		case MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_COLUMN_RIGHT: {
+			const bool after = p_command == MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_COLUMN_RIGHT;
+			const int32_t insert_at = table.column + int32_t(after);
+			for (auto& row : cells) row.insert(row.begin() + insert_at, String());
+			alignments.insert(alignments.begin() + insert_at, 0);
+			target_column = insert_at;
+			break;
+		}
+		case MarkdownLabel::EDIT_COMMAND_TABLE_DELETE_COLUMN:
+			for (auto& row : cells) if (table.column < int32_t(row.size())) row.erase(row.begin() + table.column);
+			alignments.erase(alignments.begin() + table.column);
+			target_column = std::min<int32_t>(table.column, table.block->columns - 2);
+			break;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_ALIGN_LEFT: alignments[table.column] = 0; break;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_ALIGN_CENTER: alignments[table.column] = 1; break;
+		case MarkdownLabel::EDIT_COMMAND_TABLE_ALIGN_RIGHT: alignments[table.column] = 2; break;
+		default: return ERR_INVALID_PARAMETER;
+	}
+	std::vector<std::vector<int64_t>> cell_starts;
+	const String replacement = serialize_markdown_table(cells, alignments, &cell_starts);
+	const int64_t block_start = table.block->source_start;
+	const int64_t block_end = table.block->source_end;
+	target_row = std::clamp<int32_t>(target_row, 0, int32_t(cell_starts.size()) - 1);
+	target_column = std::clamp<int32_t>(target_column, 0, int32_t(cell_starts[target_row].size()) - 1);
+	const int64_t target_caret = block_start + cell_starts[target_row][target_column];
+	close_edit_ime();
+	editor.break_merge();
+	editor.select(block_start, block_end);
+	const bool changed = editor.replace(replacement);
+	if (!changed) return ERR_INVALID_DATA;
+	editor.select(target_caret, target_caret);
+	apply_edit(true);
+	return OK;
+}
+
+Error MarkdownLabelCanvas::set_active_block_source_editing(bool p_enabled) {
+	if (!label || !label->is_editable()) return ERR_UNCONFIGURED;
+	if (!p_enabled) {
+		active_source_edit_range.reset();
+		layout_document.set_source_editing_range(std::nullopt);
+		sync_edit_selection();
+		return OK;
+	}
+	for (size_t index = 0; index < cached_blocks.size(); ++index) {
+		const MarkdownBlock& block = cached_blocks[index];
+		const auto range = markdown_block_source_range(block, index, cached_blocks, source_line_starts, editor.text.length());
+		const int64_t start = range.first;
+		const int64_t end = range.second;
+		if (editor.caret < start || editor.caret > end) continue;
+		active_source_edit_range = std::make_pair(start, end);
+		layout_document.set_source_editing_range(active_source_edit_range);
+		sync_edit_selection();
+		return OK;
+	}
+	return ERR_DOES_NOT_EXIST;
+}
+
 void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 	if (!p_changed || !label || !label->is_editable()) return;
 	edit_preferred_x.reset(); edit_caret_trailing_affinity = false; edit_caret_visual_line = -1;
@@ -148,6 +455,21 @@ void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 	label->raw_text = editor.text;
 	if (editor.last_change_valid) {
 		update_source_line_starts(editor.last_change_offset, editor.last_change_removed_length, editor.last_change_inserted);
+		if (active_source_edit_range) {
+			const int64_t change_start = editor.last_change_offset;
+			const int64_t change_end = change_start + editor.last_change_removed_length;
+			const int64_t delta = editor.last_change_inserted.length() - editor.last_change_removed_length;
+			if (change_end < active_source_edit_range->first ||
+				(change_end == active_source_edit_range->first && change_start < active_source_edit_range->first)) {
+				active_source_edit_range->first += delta;
+				active_source_edit_range->second += delta;
+			}
+			else if (change_start <= active_source_edit_range->second) {
+				active_source_edit_range->second = std::max(active_source_edit_range->first,
+					active_source_edit_range->second + delta);
+			}
+			layout_document.set_source_editing_range(active_source_edit_range);
+		}
 	}
 	pending_stream_parse = false;
 	search_match_start = search_match_end = -1;
@@ -411,8 +733,77 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 	const Key code = key->get_keycode();
 	const bool shortcut = key->is_ctrl_pressed() || key->is_meta_pressed();
 	const bool extend = key->is_shift_pressed();
-	if (code == KEY_TAB)
-		return false;
+	if ((code == KEY_TAB || code == KEY_ENTER || code == KEY_KP_ENTER) && editor.anchor == editor.caret) {
+		const MarkdownTableCaretContext table = table_context_at(cached_blocks, editor.caret);
+		if (table.block && code == KEY_TAB) {
+			const int direction = extend ? -1 : 1;
+			int next_row = table.row;
+			int next_column = table.column + direction;
+			if (next_column < 0) {
+				if (table.row > 0) { next_row = table.row - 1; next_column = int(table.block->table_cell_sources[next_row].size()) - 1; }
+				else { editor.select(table.block->source_start, table.block->source_start); sync_edit_selection(); accept_event(); return true; }
+			}
+			else if (next_column >= int(table.block->table_cell_sources[table.row].size())) {
+				if (table.row + 1 < int(table.block->table_cell_sources.size())) { next_row = table.row + 1; next_column = 0; }
+				else {
+					if (execute_edit_command(MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_ROW_BELOW) == OK) {
+						const MarkdownTableCaretContext inserted = table_context_at(cached_blocks, editor.caret);
+						if (inserted.block && !inserted.block->table_cell_sources.empty() && !inserted.block->table_cell_sources.back().empty()) {
+							const MarkdownTableCellSource& first = inserted.block->table_cell_sources.back().front();
+							editor.select(first.start, first.start); sync_edit_selection();
+						}
+					}
+					accept_event(); return true;
+				}
+			}
+			if (next_row < int(table.block->table_cell_sources.size()) && next_column >= 0 &&
+				next_column < int(table.block->table_cell_sources[next_row].size())) {
+				const int64_t target = table.block->table_cell_sources[next_row][next_column].start;
+				editor.select(target, target); edit_preferred_x.reset(); sync_edit_selection();
+			}
+			accept_event(); return true;
+		}
+		if (table.block && (code == KEY_ENTER || code == KEY_KP_ENTER)) {
+			const int target_row = table.row + 1;
+			if (target_row < int(table.block->table_cell_sources.size())) {
+				const int target_column = std::min<int>(table.column, int(table.block->table_cell_sources[target_row].size()) - 1);
+				const int64_t target = table.block->table_cell_sources[target_row][target_column].start;
+				editor.select(target, target); edit_preferred_x.reset(); sync_edit_selection();
+			}
+			else if (execute_edit_command(MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_ROW_BELOW) == OK) {
+				const MarkdownTableCaretContext inserted = table_context_at(cached_blocks, editor.caret);
+				if (inserted.block && !inserted.block->table_cell_sources.empty()) {
+					const auto& row = inserted.block->table_cell_sources.back();
+					if (table.column < int(row.size())) { editor.select(row[table.column].start, row[table.column].start); sync_edit_selection(); }
+				}
+			}
+			accept_event(); return true;
+		}
+	}
+	if (code == KEY_TAB) {
+		if (editor.anchor != editor.caret) return false;
+		const MarkdownLineContext line = line_context_at(editor.text, editor.caret);
+		if (extend) {
+			int32_t remove_count = 0;
+			while (remove_count < 2 && line.start + remove_count < line.end && editor.text[line.start + remove_count] == ' ') ++remove_count;
+			if (remove_count == 0 && line.start < line.end && editor.text[line.start] == '\t') remove_count = 1;
+			if (remove_count == 0) return false;
+			const int64_t old_caret = editor.caret;
+			editor.select(line.start, line.start + remove_count);
+			const bool changed = editor.replace(String());
+			const int64_t target = std::max<int64_t>(line.start, old_caret - remove_count);
+			editor.select(target, target);
+			apply_edit(changed);
+		}
+		else {
+			const int64_t old_caret = editor.caret;
+			editor.select(line.start, line.start);
+			const bool changed = editor.replace("  ");
+			editor.select(old_caret + 2, old_caret + 2);
+			apply_edit(changed);
+		}
+		accept_event(); return true;
+	}
 	
 	if (label->is_shortcut_keys_enabled()) {
 		if (key->is_action("ui_text_select_all", true)) { select_all(); accept_event(); return true; }
@@ -520,6 +911,50 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 		}
 	}
 	else if (code == KEY_ENTER || code == KEY_KP_ENTER) {
+		if (editor.anchor == editor.caret) {
+			const MarkdownLineContext line = line_context_at(editor.text, editor.caret);
+			bool in_footnote = false;
+			for (const MarkdownBlock& block : cached_blocks) {
+				if (block.type != MARKDOWN_BLOCK_FOOTNOTES) continue;
+				for (const MarkdownFootnoteDefinition& definition : block.footnotes) {
+					if (editor.caret >= definition.source_start && editor.caret <= definition.source_end) { in_footnote = true; break; }
+				}
+				if (in_footnote) break;
+			}
+			if (in_footnote) {
+				apply_edit(editor.replace("\n    "));
+				edit_preferred_x.reset(); accept_event(); return true;
+			}
+			if ((line.list_item || line.quote) && line.body.strip_edges().is_empty()) {
+				editor.select(line.start, line.end);
+				apply_edit(editor.replace(line.base_prefix));
+				edit_preferred_x.reset(); accept_event(); return true;
+			}
+			if (line.list_item || line.quote) {
+				String continuation = line.continuation_prefix;
+				if (line.ordered_list) {
+					continuation = line.base_prefix + String::num_int64(line.list_number + 1) + String::chr(line.list_suffix) + " ";
+					if (line.task) continuation += "[ ] ";
+				}
+				apply_edit(editor.replace("\n" + continuation));
+				edit_preferred_x.reset(); accept_event(); return true;
+			}
+			int32_t current_line = 0;
+			if (!source_line_starts.empty()) {
+				const auto line_it = std::upper_bound(source_line_starts.begin(), source_line_starts.end(), editor.caret);
+				current_line = std::max(0, int32_t(std::distance(source_line_starts.begin(), line_it)) - 1);
+			}
+			bool inside_code = false;
+			for (const MarkdownBlock& block : cached_blocks) {
+				if (block.type != MARKDOWN_BLOCK_CODE) continue;
+				const int32_t line_one_based = current_line + 1;
+				if (line_one_based > block.line && (block.end_line == 0 || line_one_based < block.end_line)) { inside_code = true; break; }
+			}
+			if (inside_code) {
+				apply_edit(editor.replace("\n" + line.base_prefix));
+				edit_preferred_x.reset(); accept_event(); return true;
+			}
+		}
 		apply_edit(editor.replace("\n")); edit_preferred_x.reset(); accept_event(); return true;
 	}
 	else

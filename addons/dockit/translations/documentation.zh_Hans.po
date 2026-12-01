@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-30 20:20+0800\n"
+"POT-Creation-Date: 2026-12-01 18:02+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -2283,6 +2283,14 @@ msgid ""
 "is preserved."
 msgstr "当 [member editable] 启用时，仅删除选中的源码字符，保留未选中的标记"
 
+#. doc_classes/MarkdownLabel.xml
+msgid "Deletes the current table column. A table must keep at least one column."
+msgstr "删除当前表格列。表格至少保留一列。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Deletes the current table row. The next row becomes the header if the header is deleted."
+msgstr "删除当前表格行。删除表头后，下一行会成为表头。"
+
 # | msgid "" "Deletes the top-level rule at the given zero-based [param index]. Returns [constant "
 # | "ERR_INVALID_PARAMETER] for a stale handle or invalid index."
 #. doc_classes/CSSRule.xml
@@ -2908,19 +2916,30 @@ msgid ""
 msgstr "启用累计布局统计，默认关闭。切换统计开关不会清空计数或使布局缓存失效。关闭统计时不读取阶段计时器"
 
 #. doc_classes/MarkdownLabel.xml
+#| msgid "" "Enables direct Markdown editing. Active paragraphs and complex blocks expand to their
+#| original " "source and return to preview when left. Editing uses source character offsets, supports
+#| keyboard " "input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is always
+#| " "available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their "
+#| "stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter "
+#| "inserts a newline without automatic list continuation. Tab keeps focus navigation. Deletion "
+#| "changes only selected source characters. Turning editing off cancels unconfirmed IME text and "
+#| "preserves committed edits and undo history. No files are saved automatically."
 msgid ""
-"Enables direct Markdown editing. Active paragraphs and complex blocks expand to their original "
-"source and return to preview when left. Editing uses source character offsets, supports keyboard "
-"input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is always "
-"available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their "
-"stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter "
-"inserts a newline without automatic list continuation. Tab keeps focus navigation. Deletion "
-"changes only selected source characters. Turning editing off cancels unconfirmed IME text and "
-"preserves committed edits and undo history. No files are saved automatically."
-msgstr ""
-"启用 Markdown 直接编辑，活动段落和复杂块展开为原始源码，离开后恢复预览；编辑按源码字符偏移进行，支持键盘输入、IME、剪贴板、文本拖放和撤销重做，始终允许选择文本；临时禁用 "
-"LaTeX、Mermaid 和 HTML 渲染而不修改原属性值，HTML 与公式按原文显示，Mermaid 作为代码块显示；Enter 插入换行且不自动续写列表，Tab "
-"保留焦点导航；删除仅修改选中的源码字符；关闭编辑会取消未确认的 IME 内容，保留已提交修改及撤销历史；不会自动保存文件"
+"Enables direct Markdown editing. Paragraphs and ATX headings stay rendered, and only inline "
+"syntax delimiters associated with the caret or selection are shown. Lists reveal one source item "
+"at a time. Tables and block quotes stay rendered while editing. Table cells have source-aware "
+"caret navigation with Tab and Enter; use [method set_active_block_source_editing] to edit a "
+"table's full Markdown source. Images, fenced code blocks, and footnote definitions still expand "
+"to source while active. Editing uses source character offsets, supports keyboard input, IME, "
+"clipboard operations, text drag and drop, and undo/redo. Selection is always available. LaTeX, "
+"Mermaid, and HTML rendering are temporarily disabled without changing their stored properties; "
+"HTML and formulas remain literal text and Mermaid remains a code block. Enter continues lists, "
+"block quotes, fenced code indentation, and footnote definitions; an empty list item exits the "
+"list. Tab indents a line or moves to the next table cell, and Shift+Tab outdents a line or moves "
+"to the previous cell. Deletion changes only selected source characters. Turning editing off "
+"cancels unconfirmed IME text and preserves committed edits and undo history. No files are saved "
+"automatically."
+msgstr "启用 Markdown 直接编辑。段落和 ATX 标题保持渲染，只在光标或选区涉及的行内语法处显示标记。列表逐项显示源码；表格和引用块保持渲染。表格单元格支持基于源码位置的光标导航，可使用 Tab 和 Enter；调用 [method set_active_block_source_editing] 可切换为编辑整个表格源码。图像、围栏代码块和脚注定义仍会在活动时展开为源码。编辑使用源码字符偏移，支持键盘输入、IME、剪贴板、文本拖放和撤销重做。始终允许选择文本。临时禁用 LaTeX、Mermaid 和 HTML 渲染但不修改已保存的属性值；HTML 与公式按原文显示，Mermaid 作为普通代码块显示。Enter 会续写列表、引用块、围栏代码缩进和脚注定义；空列表项会退出列表。Tab 缩进当前行或移动到下一个表格单元格，Shift+Tab 取消缩进或移至上一个单元格。删除只修改选中的源码字符。关闭编辑时会取消未确认的 IME 预编辑内容，并保留已提交修改及撤销历史。不会自动保存文件。"
 
 #. doc_classes/HTMLLabel.xml
 msgid ""
@@ -3072,6 +3091,13 @@ msgstr ""
 "uri]。\n"
 "[param timeout_msec] 指定操作时限，单位为毫秒。设为 [code]0[/code] 可取消时限。操作产生结果时返回 [constant "
 "OK]。对于验证和分析操作，请检查返回的 JSON 中的诊断信息。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Executes a table row, column, or alignment command at the current collapsed cell caret. The "
+"operation is recorded as one undoable source edit. Returns [constant OK] on success or [constant "
+"ERR_INVALID_PARAMETER] when the command is not available."
+msgstr "在当前折叠的单元格光标处执行表格行、列或对齐命令。操作会作为一个可撤销的源码编辑记录。成功时返回 [constant OK]；命令当前不可用时返回 [constant ERR_INVALID_PARAMETER]。"
 
 #. doc_classes/TeXRender.xml
 msgid ""
@@ -3382,6 +3408,10 @@ msgstr "按配置的步长和范围增大数值或日期时间值。步进不适
 msgid "Inline math style."
 msgstr "行内公式样式。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid "Inserts a body row above the current table row. At the header row, inserts a new header row."
+msgstr "在当前表格行上方插入一个正文行；当前行为表头时，会插入一个新的表头行。"
+
 #. doc_classes/HTMLTableRowElement.xml
 msgid ""
 "Inserts a data cell at the given index. Pass [code]-1[/code] to append. Returns [code]null[/code]"
@@ -3419,6 +3449,19 @@ msgid ""
 msgstr ""
 "在 [code]beforebegin[/code]、[code]afterbegin[/code]、[code]beforeend[/code] 或 [code]afterend[/code]"
 " 位置插入元素。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Inserts an empty table column after the current column."
+msgstr "在当前列后插入一个空表格列。"
+
+#. doc_classes/MarkdownLabel.xml
+#| msgid "An HTML table column or column group."
+msgid "Inserts an empty table column before the current column."
+msgstr "在当前列前插入一个空表格列。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Inserts an empty table row below the current row."
+msgstr "在当前行下方插入一个空表格行。"
 
 #. doc_classes/HTMLStyleSheet.xml
 msgid ""
@@ -4847,6 +4890,13 @@ msgid ""
 "and delete operations with [constant ERR_UNAUTHORIZED]."
 msgstr "当前为默认用户代理样式表时返回 [code]true[/code]。只读样式表拒绝插入和删除操作，并返回 [constant ERR_UNAUTHORIZED]。"
 
+#. doc_classes/MarkdownLabel.xml
+#| msgid "Returns [code]true[/code] if a formula layout is available."
+msgid ""
+"Returns [code]true[/code] if [param command] can run for the current collapsed caret in a table "
+"cell."
+msgstr "当前折叠光标位于表格单元格且可执行 [param command] 时返回 [code]true[/code]。"
+
 #. doc_classes/HTMLBehaviorStorage.xml
 msgid "Returns [code]true[/code] if [param key] exists."
 msgstr "如果存在 [param key]，则返回 [code]true[/code]。"
@@ -5592,6 +5642,15 @@ msgstr "返回当前图表的渲染错误。渲染期间或没有错误时返回
 #. doc_classes/RestructuredtextLabel.xml
 msgid "Returns the current document resource, or [code]null[/code] when rendering raw text."
 msgstr "返回当前文档资源；渲染原始文本时返回 [code]null[/code]。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns the current editing context. The dictionary includes the caret and selection range, and "
+"includes [code]kind[/code], [code]block_type[/code], [code]block_start[/code], and "
+"[code]block_end[/code] when the caret is inside a Markdown block. A table cell context also "
+"includes zero-based [code]row[/code] and [code]column[/code], plus [code]cell_start[/code] and "
+"[code]cell_end[/code]."
+msgstr "返回当前编辑上下文。字典包含光标和选区范围；光标位于 Markdown 块中时，还包含 [code]kind[/code]、[code]block_type[/code]、[code]block_start[/code] 和 [code]block_end[/code]。表格单元格上下文还包含从零开始计数的 [code]row[/code] 和 [code]column[/code]，以及 [code]cell_start[/code] 和 [code]cell_end[/code]。"
 
 #. doc_classes/HTMLLabel.xml
 msgid "Returns the current fullscreen video owned by this label, if any."
@@ -6865,13 +6924,14 @@ msgid "Sets both ends of the selection and preserves their direction."
 msgstr "设置选区的两个端点，并保留选择方向。"
 
 #. doc_classes/MarkdownLabel.xml
+#| msgid "" "Sets directional source selection endpoints [param anchor] and [param caret], clamped to
+#| the " "document. Offsets count Godot String characters, not UTF-8 bytes. In editing mode the
+#| selected " "blocks expand to source; in reading mode the range maps to rendered text."
 msgid ""
 "Sets directional source selection endpoints [param anchor] and [param caret], clamped to the "
-"document. Offsets count Godot String characters, not UTF-8 bytes. In editing mode the selected "
-"blocks expand to source; in reading mode the range maps to rendered text."
-msgstr ""
-"设置带方向的源码选区端点 [param anchor] 和 [param caret]，并限制在文档范围内，偏移按 Godot String 字符计数，不是 UTF-8 "
-"字节；编辑模式展开选中块的源码，阅读模式映射为渲染文本选区"
+"document. Offsets count Godot String characters, not UTF-8 bytes. In editing mode the source "
+"positions map to rendered editable content; in reading mode the range maps to rendered text."
+msgstr "设置带方向的源码选区端点 [param anchor] 和 [param caret]，并限制在文档范围内。偏移按 Godot String 字符计数，不是 UTF-8 字节。编辑模式下，源码位置映射到可编辑的渲染内容；阅读模式下，选区映射到渲染文本。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
@@ -6928,6 +6988,18 @@ msgstr "设置应用于渲染文本的额外字号。值会限制在 [code]0[/co
 #. doc_classes/RestructuredtextLabel.xml
 msgid "Sets the author stylesheet for the rendered document. Changes to the resource reapply its CSS."
 msgstr "设置渲染文档使用的作者样式表。资源发生更改时会重新应用其中的 CSS。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Sets the current table column alignment to center."
+msgstr "将当前表格列设为居中对齐。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Sets the current table column alignment to left."
+msgstr "将当前表格列设为左对齐。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Sets the current table column alignment to right."
+msgstr "将当前表格列设为右对齐。"
 
 #. doc_classes/RestructuredtextLabel.xml
 msgid ""
@@ -7125,6 +7197,14 @@ msgid ""
 msgstr ""
 "右键点击文本框和多行文本框，或触发 [code]ui_menu[/code] "
 "输入动作时，显示编辑菜单。打开菜单会提交当前输入法预编辑文字，整段文字可以一次撤销。只读字段提供复制和全选。关闭菜单后，仍可使用键盘编辑快捷键。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Shows or hides the full source for the block containing the current caret. This provides an "
+"explicit source-editing fallback for a structurally rendered block such as a table. Returns "
+"[constant OK], [constant ERR_DOES_NOT_EXIST] if the caret is not inside a block, or [constant "
+"ERR_UNCONFIGURED] if editing is disabled."
+msgstr "显示或隐藏当前光标所在块的完整源码。可用于表格等保持结构化渲染的块，显式切换到源码编辑。成功时返回 [constant OK]；光标不在块内时返回 [constant ERR_DOES_NOT_EXIST]；未启用编辑时返回 [constant ERR_UNCONFIGURED]。"
 
 #. doc_classes/HTMLAudioElement.xml
 msgid "Shows the playback controls for the audio element."

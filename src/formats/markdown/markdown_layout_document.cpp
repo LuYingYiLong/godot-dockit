@@ -195,6 +195,8 @@ bool MarkdownLayoutDocument::edit_reveal_rule_active(const MarkdownEditRevealRul
 
 bool MarkdownLayoutDocument::block_source_expanded(const MarkdownSourceBlock& p_block, size_t p_index,
 	size_t p_block_count, const std::optional<Vector2i>& p_selection) const {
+	if (source_editing_range && p_block.source_start == source_editing_range->first &&
+		p_block.source_end == source_editing_range->second) return true;
 	if (!p_selection || p_block.type == MARKDOWN_BLOCK_FOOTNOTES) return false;
 	const int64_t from = std::min<int64_t>(p_selection->x, p_selection->y);
 	const int64_t to = std::max<int64_t>(p_selection->x, p_selection->y);
@@ -203,7 +205,8 @@ bool MarkdownLayoutDocument::block_source_expanded(const MarkdownSourceBlock& p_
 		: overlaps_selection(from, to, p_block.source_start, p_block.source_end);
 	return touches && p_block.type != MARKDOWN_BLOCK_PARAGRAPH && p_block.type != MARKDOWN_BLOCK_HEADING &&
 		p_block.type != MARKDOWN_BLOCK_ORDERED_LIST && p_block.type != MARKDOWN_BLOCK_UNORDERED_LIST &&
-		p_block.type != MARKDOWN_BLOCK_TASK_LIST;
+		p_block.type != MARKDOWN_BLOCK_TASK_LIST && p_block.type != MARKDOWN_BLOCK_TABLE &&
+		p_block.type != MARKDOWN_BLOCK_BLOCKQUOTE;
 }
 
 uint64_t MarkdownLayoutDocument::edit_projection_hash(const std::optional<Vector2i>& p_selection) {
@@ -550,7 +553,15 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 					const String tag = row < p_block.header_rows ? "th" : "td";
 					const int alignment = col < int(p_block.column_alignments.size()) ? p_block.column_alignments[col] : 0;
 					html += "<" + tag + " align=\"" + String(alignment == 1 ? "center" : alignment == 2 ? "right" : "left") + "\">";
-					if (col < p_block.rows[row].size()) html += inline_html(p_block.rows[row][col]);
+					if (col < p_block.rows[row].size()) {
+						std::vector<int64_t> offsets;
+						if (row < int(p_block.table_cell_sources.size()) && col < int(p_block.table_cell_sources[row].size())) {
+							const MarkdownTableCellSource& source = p_block.table_cell_sources[row][col];
+							for (int64_t offset = source.start; offset < source.end; ++offset) offsets.push_back(offset);
+						}
+						if (offsets.size() == size_t(p_block.rows[row][col].length())) html += inline_html_with_sources(p_block.rows[row][col], offsets);
+						else html += inline_html(p_block.rows[row][col]);
+					}
 					html += "</" + tag + ">";
 				}
 				html += "</tr>";
@@ -856,6 +867,10 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		block.source_end = i + 1 < p_blocks.size()
 			? line_starts[std::max(bounded_start_line, source_end_line)]
 			: p_source.length();
+		if (p_blocks[i].source_start >= 0 && p_blocks[i].source_end >= p_blocks[i].source_start) {
+			block.source_start = p_blocks[i].source_start;
+			block.source_end = p_blocks[i].source_end;
+		}
 		if (block.type == MARKDOWN_BLOCK_FOOTNOTES && !block.footnotes.empty()) {
 			block.source_start = block.footnotes.front().source_start;
 			block.source_end = block.footnotes.front().source_end;
@@ -1600,6 +1615,7 @@ void MarkdownLayoutDocument::clear() {
 	has_last_viewport_size = false;
 	previous_has_raw_html = false;
 	edit_selection.reset();
+	source_editing_range.reset();
 	current_edit_projection_hash = 0;
 	has_current_edit_projection_hash = false;
 	end_edit_marker_latch();
