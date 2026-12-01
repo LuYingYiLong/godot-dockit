@@ -33,6 +33,37 @@ func _key(p_code: Key, p_unicode: int = 0, p_shift: bool = false) -> void:
 	root.push_input(event, true)
 
 
+func _pointer_position(p_label: MarkdownLabel, p_text: String, p_fraction: float) -> Vector2:
+	var layout: HTMLLayout = p_label.get_html_layout()
+	var offset: int = layout.get_plain_text().find(p_text)
+	if offset < 0:
+		return Vector2(-1.0, -1.0)
+	var rects: Array[Rect2] = layout.get_selection_rects(offset, offset + 1)
+	if rects.is_empty():
+		return Vector2(-1.0, -1.0)
+	var canvas: Control = _canvas(p_label)
+	var rect: Rect2 = rects[0]
+	return canvas.global_position + rect.position + Vector2(rect.size.x * p_fraction, rect.size.y * 0.5)
+
+
+func _push_mouse_button(p_position: Vector2, p_pressed: bool) -> void:
+	var event: InputEventMouseButton = InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = p_pressed
+	event.position = p_position
+	event.global_position = p_position
+	root.push_input(event, true)
+
+
+func _push_mouse_motion(p_position: Vector2) -> void:
+	var event: InputEventMouseMotion = InputEventMouseMotion.new()
+	event.position = p_position
+	event.global_position = p_position
+	event.relative = Vector2(1.0, 0.0)
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(event, true)
+
+
 func _run() -> void:
 	var label: MarkdownLabel = MarkdownLabel.new()
 	label.size = Vector2(760.0, 560.0)
@@ -160,6 +191,18 @@ func _run() -> void:
 	label.select_source(italic_source + 2, italic_source + 2)
 	var italic_html: String = label.get_rendered_html()
 	_check(italic_html.contains("*italic*") and not italic_html.contains("**bold**"), "Italic caret revealed markers from unrelated inline syntax")
+	label.text = "Plain alpha beta gamma"
+	await process_frame
+	await process_frame
+	label.select_source(1, 1)
+	var projection_layout: HTMLLayout = label.get_html_layout()
+	projection_layout.set_layout_statistics_enabled(true)
+	projection_layout.reset_layout_statistics()
+	label.select_source(12, 12)
+	var projection_stats: Dictionary = projection_layout.get_layout_statistics()
+	_check(projection_stats.layout_count == 0 and projection_stats.style_count == 0 and projection_stats.geometry_count == 0,
+		"Caret movement with an unchanged Markdown source projection rebuilt layout or geometry")
+	_check(label.get_source_selection() == Vector2i(12, 12), "Paint-only caret movement did not update the source selection")
 	label.text = "Plain **bold** and *italic*"
 	label.select_source(0, 0)
 	var plain_html: String = label.get_rendered_html()
@@ -319,6 +362,23 @@ func _run() -> void:
 	label.undo()
 	_check(label.text == "A", "Continuous typing was not one undo transaction")
 	label.redo()
+	label.text = "Plain **bold** tail"
+	var bold_end: int = label.text.find("bold") + "bold".length()
+	label.select_source(bold_end, bold_end)
+	_canvas(label).grab_focus()
+	_key(KEY_RIGHT)
+	_check(label.get_source_selection() == Vector2i(bold_end + 1, bold_end + 1),
+		"Right navigation did not advance to the first closing-marker character: %s" % label.get_source_selection())
+	_check(label.get_rendered_html().contains("**bold**"), "Entering a hidden closing marker did not reveal its complete source token")
+	_key(KEY_RIGHT)
+	_check(label.get_source_selection() == Vector2i(bold_end + 2, bold_end + 2),
+		"Right navigation did not advance character by character through a revealed marker")
+	_key(KEY_LEFT)
+	_check(label.get_source_selection() == Vector2i(bold_end + 1, bold_end + 1),
+		"Left navigation did not return to the preceding Markdown marker boundary")
+	label.text = "Abc"
+	label.select_source(3, 3)
+	_canvas(label).grab_focus()
 	_key(KEY_ENTER)
 	_key(KEY_D, 100)
 	_check(label.text == "Abc\nd", "Keyboard Enter did not insert a literal newline")
@@ -426,6 +486,76 @@ func _run() -> void:
 	_key(KEY_UP)
 	_check(label.get_source_selection().y == first_item_end,
 		"Moving back up did not restore the list item's end boundary")
+	label.text = "alpha beta gamma delta"
+	await process_frame
+	await process_frame
+	label.select_source(0, 0)
+	var drag_layout: HTMLLayout = label.get_html_layout()
+	var drag_plain_text: String = drag_layout.get_plain_text()
+	var drag_first_rects: Array[Rect2] = drag_layout.get_selection_rects(drag_plain_text.find("alpha"), drag_plain_text.find("alpha") + 1)
+	var drag_gamma_rects: Array[Rect2] = drag_layout.get_selection_rects(drag_plain_text.find("gamma"), drag_plain_text.find("gamma") + 1)
+	var drag_delta_start: int = label.text.find("delta")
+	var drag_delta_rects: Array[Rect2] = drag_layout.get_selection_rects(drag_plain_text.find("delta"), drag_plain_text.find("delta") + 1)
+	if drag_first_rects.size() > 0 and drag_gamma_rects.size() > 0 and drag_delta_rects.size() > 0:
+		var drag_canvas: Control = _canvas(label)
+		var drag_start_position: Vector2 = drag_canvas.global_position + drag_first_rects[0].position + drag_first_rects[0].size * 0.5
+		var drag_gamma_position: Vector2 = drag_canvas.global_position + drag_gamma_rects[0].position + Vector2(0.1, drag_gamma_rects[0].size.y * 0.5)
+		var drag_delta_position: Vector2 = drag_canvas.global_position + drag_delta_rects[0].position + Vector2(0.1, drag_delta_rects[0].size.y * 0.5)
+		var drag_down: InputEventMouseButton = InputEventMouseButton.new()
+		drag_down.button_index = MOUSE_BUTTON_LEFT
+		drag_down.pressed = true
+		drag_down.position = drag_start_position
+		drag_down.global_position = drag_start_position
+		root.push_input(drag_down, true)
+		var caret_after_press: int = label.get_source_selection().y
+		var first_drag_motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		first_drag_motion.position = drag_gamma_position
+		first_drag_motion.global_position = drag_gamma_position
+		first_drag_motion.relative = Vector2(1.0, 0.0)
+		first_drag_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(first_drag_motion, true)
+		var final_drag_motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		final_drag_motion.position = drag_delta_position
+		final_drag_motion.global_position = drag_delta_position
+		final_drag_motion.relative = Vector2(1.0, 0.0)
+		final_drag_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(final_drag_motion, true)
+		_check(label.get_source_selection().y == caret_after_press, "Drag selection was processed before the next frame")
+		await process_frame
+		var coalesced_caret: int = label.get_source_selection().y
+		_check(coalesced_caret >= drag_delta_start and coalesced_caret <= drag_delta_start + 1,
+			"Frame-coalesced drag did not keep the latest pointer position: %d" % coalesced_caret)
+		var drag_up: InputEventMouseButton = InputEventMouseButton.new()
+		drag_up.button_index = MOUSE_BUTTON_LEFT
+		drag_up.position = drag_delta_position
+		drag_up.global_position = drag_delta_position
+		root.push_input(drag_up, true)
+	else:
+		_check(false, "Could not locate text geometry for drag coalescing")
+	label.text = "Plain **bold** and *italic*"
+	await process_frame
+	await process_frame
+	var bold_source_start: int = label.text.find("bold")
+	label.select_source(0, 0)
+	await process_frame
+	var bold_drag_start: Vector2 = _pointer_position(label, "P", 0.25)
+	_push_mouse_button(bold_drag_start, true)
+	var bold_drag_end: Vector2 = _pointer_position(label, "d", 0.75)
+	_push_mouse_motion(bold_drag_end)
+	await process_frame
+	_check(label.get_source_selection() == Vector2i(0, bold_source_start + 4),
+		"Forward drag over formatted text crossed its hidden closing marker: %s" % label.get_source_selection())
+	_push_mouse_button(bold_drag_end, false)
+	var and_source_start: int = label.text.find("and")
+	label.select_source(and_source_start, and_source_start)
+	var reverse_drag_start: Vector2 = _pointer_position(label, "and", 0.25)
+	_push_mouse_button(reverse_drag_start, true)
+	var reverse_drag_end: Vector2 = _pointer_position(label, "b", 0.25)
+	_push_mouse_motion(reverse_drag_end)
+	await process_frame
+	_check(label.get_source_selection().y == bold_source_start,
+		"Reverse drag over formatted text did not stop after its hidden opening marker: %s" % label.get_source_selection())
+	_push_mouse_button(reverse_drag_end, false)
 	label.text = "# Empty\n\ntext"
 	label.select_all()
 	label.delete_selection()

@@ -1299,7 +1299,9 @@ void RSTDocumentCanvas::_notification(int p_what) {
 }
 
 int64_t RSTDocumentCanvas::hit_test_document(const Vector2& p_position) const {
-	return html_layout.is_valid() ? html_layout->hit_test_text(p_position) : 0;
+	if (html_layout.is_null()) return 0;
+	const dockit::HTMLCaretPosition caret = html_layout->hit_test_caret(p_position);
+	return caret.valid ? caret.text_offset : html_layout->hit_test_text(p_position);
 }
 
 String RSTDocumentCanvas::link_uri_at_position(const Vector2& p_position) const {

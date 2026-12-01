@@ -1,5 +1,7 @@
 #pragma once
 
+#include "formats/html/dom/html_range.h"
+
 #include <godot_cpp/variant/vector2i.hpp>
 
 #include <algorithm>
@@ -8,6 +10,10 @@
 namespace dockit {
 	struct HTMLSelectionPoint {
 		int64_t offset = 0;
+		HTMLBoundary boundary;
+		bool trailing_affinity = false;
+		int32_t visual_line = -1;
+		godot::Rect2 caret_rect;
 		godot::Vector2i scope;
 		godot::Vector2i enclosing_all;
 		bool excluded = false;
@@ -18,6 +24,15 @@ namespace dockit {
 			if (scope.x < scope.y) scope += shift;
 			if (enclosing_all.x < enclosing_all.y) enclosing_all += shift;
 		}																						// 按偏移量平移文本选区端点
+	};
+
+	struct HTMLCaretPosition {
+		HTMLBoundary boundary;
+		int64_t text_offset = -1;
+		bool trailing_affinity = false;
+		int32_t visual_line = -1;
+		godot::Rect2 rect;
+		bool valid = false;
 	};
 
 	inline godot::Vector2i html_selection_between(const HTMLSelectionPoint& p_origin, const HTMLSelectionPoint& p_target) {

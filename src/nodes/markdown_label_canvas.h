@@ -36,12 +36,17 @@ private:
 	bool edit_active = false;
 	bool edit_dragging = false;
 	bool edit_drag_pending = false;
+	bool edit_drag_update_pending = false;
+	Vector2 edit_drag_position;
 	bool ime_committing = false;
 	uint64_t ime_commit_frame = 0;
 	std::optional<int32_t> edit_ime_window;
+	std::optional<Vector2i> edit_ime_position;
 	std::optional<float> edit_preferred_x;
 	bool edit_caret_trailing_affinity = false;
 	int32_t edit_caret_visual_line = -1;
+	bool edit_anchor_source_prefer_following = true;
+	bool edit_caret_source_prefer_following = true;
 	bool edit_caret_visible = true;
 	double edit_caret_blink_elapsed = 0.0;
 	bool process_edit_input(const Ref<InputEvent>& p_event);
@@ -49,7 +54,9 @@ private:
 	void sync_edit_selection(bool p_reveal_caret = true);
 	void reset_edit_caret_blink();
 	Rect2 edit_caret_rect() const;
-	void update_edit_ime();
+	void update_edit_ime(const Rect2* p_caret = nullptr);
+	int64_t edit_selection_source_at(const Vector2& p_position, int64_t p_anchor, bool* r_prefer_following = nullptr) const;
+	void flush_edit_drag_selection(const Vector2& p_position);
 	void close_edit_ime();
 	void edit_ime_updated();
 	void draw_edit_caret();

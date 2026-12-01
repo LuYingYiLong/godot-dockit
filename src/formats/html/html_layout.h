@@ -9,6 +9,7 @@
 #include "formats/html/layout/html_geometry.h"
 #include "formats/html/text/html_font_config.h"
 #include "formats/html/text/html_text_layout.h"
+#include "formats/html/text/html_text_navigation.h"
 #include "formats/html/text/html_text_selection.h"
 
 #include <godot_cpp/classes/ref_counted.hpp>
@@ -186,7 +187,7 @@ class HTMLLayout : public godot::RefCounted {
 	godot::Vector2i get_element_text_range(const godot::Ref<HTMLElement>& p_element) const;	// 返回元素子树在排版文本中的字符范围
 	std::vector<dockit::HTMLTextSourceRange> get_text_source_ranges() const; // 批量读取 DOM 文本到排版字符的对应范围
 	int64_t document_text_offset(const dockit::HTMLBoundary& p_boundary, bool p_forward = true) const;
-	dockit::HTMLBoundary text_boundary_at(int64_t p_offset) const;
+	dockit::HTMLBoundary text_boundary_at(int64_t p_offset, bool p_prefer_following = false) const;
 	godot::TypedArray<godot::Rect2> range_client_rects(const HTMLRange& p_range) const;
 	godot::Vector2i get_node_selection_offsets() const;
 	bool set_node_selection_offsets(int64_t p_anchor, int64_t p_focus);
@@ -446,6 +447,13 @@ public:
 	godot::String get_accessible_text() const;													// 返回应用 CSS 替代文本后的无障碍文本
 	dockit::HTMLVisualCaret get_text_caret_position(int64_t p_offset, bool p_trailing_affinity = false,
 		int32_t p_visual_line_hint = -1) const;
+	dockit::HTMLCaretPosition resolve_caret(int64_t p_offset, bool p_trailing_affinity = false,
+		int32_t p_visual_line_hint = -1) const;
+	dockit::HTMLCaretPosition hit_test_caret(const godot::Vector2& p_position) const;
+	dockit::HTMLCaretPosition move_caret_horizontal(int64_t p_offset, bool p_trailing_affinity, int p_direction,
+		int32_t p_visual_line_hint = -1) const;
+	dockit::HTMLCaretPosition move_caret_vertical(int64_t p_offset, bool p_trailing_affinity, float p_target_x, int p_direction,
+		int32_t p_visual_line_hint = -1, const std::function<bool(int64_t)>& p_is_navigable = {}) const;
 	dockit::HTMLVisualCaret move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
 		float p_target_x, int p_direction, int32_t p_visual_line_hint = -1,
 		const std::function<bool(int64_t)>& p_is_navigable = {}) const;

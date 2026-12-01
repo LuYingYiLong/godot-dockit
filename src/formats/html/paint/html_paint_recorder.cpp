@@ -788,8 +788,7 @@ void fragment() {
 		if (!p_keep_text_index) clear_text_index();
 		embedded_object_text.clear();
 		text_runs.clear();
-		visual_caret_lines_valid = false;
-		visual_caret_lines.clear();
+		text_navigation.invalidate();
 		ellipses.clear();
 		ellipses_by_context.clear();
 		overflow_paint.clear();
@@ -1348,7 +1347,12 @@ void fragment() {
 
 	HTMLSelectionPoint HTMLPaintRecorder::selection_point_at(const Vector2& p_point, element::ptr p_target,
 		const element* p_scope) const {
-		HTMLSelectionPoint result{ hit_test_text(p_point, p_scope) };
+		const HTMLVisualCaret caret = hit_test_caret(p_point, p_scope);
+		HTMLSelectionPoint result;
+		result.offset = caret.valid ? caret.offset : hit_test_text(p_point, p_scope);
+		result.trailing_affinity = caret.trailing_affinity;
+		result.visual_line = caret.visual_line;
+		result.caret_rect = caret.rect;
 		const auto scope_at = [&](const element& p_element) {
 			const auto found = selection_scopes.find(&p_element);
 			return found == selection_scopes.end() ? Vector2i() : found->second;
@@ -1516,10 +1520,12 @@ void fragment() {
 	}
 
 	void HTMLPaintRecorder::rebuild_visual_caret_lines() const {
-		visual_caret_lines.clear();
-		visual_caret_lines_valid = true;
+		std::vector<HTMLVisualCaretLine> visual_caret_lines;
 		const Ref<TextServer> server = TextServerManager::get_singleton()->get_primary_interface();
-		if (server.is_null() || plain_text.is_empty()) return;
+		if (server.is_null() || plain_text.is_empty()) {
+			text_navigation.set_lines({});
+			return;
+		}
 		const PackedInt32Array packed_breaks = server->string_get_character_breaks(plain_text);
 		std::vector<int64_t> breaks;
 		breaks.reserve(packed_breaks.size() + 2);
@@ -1596,7 +1602,7 @@ void fragment() {
 			line.bottom = std::max(line.bottom, candidate.bottom);
 			if (!line.stops.empty()) {
 				const auto& previous = line.stops.back();
-				if (previous.offset == candidate.caret.offset && previous.trailing_affinity == candidate.caret.trailing_affinity &&
+				if (previous.offset == candidate.caret.offset &&
 					std::abs(previous.rect.position.x - candidate.caret.rect.position.x) < 0.01f) continue;
 			}
 			line.stops.push_back(candidate.caret);
@@ -1610,63 +1616,37 @@ void fragment() {
 				caret.rect.size.y = height;
 			}
 		}
+		text_navigation.set_lines(std::move(visual_caret_lines));
 	}
 
 	HTMLVisualCaret HTMLPaintRecorder::get_text_caret_position(int64_t p_offset, bool p_trailing_affinity,
 		int32_t p_visual_line_hint) const {
-		if (!visual_caret_lines_valid) rebuild_visual_caret_lines();
-		const auto find_in_line = [&](const VisualCaretLine& p_line, int32_t p_index) {
-			for (const HTMLVisualCaret& caret : p_line.stops) {
-				if (caret.offset == p_offset && caret.trailing_affinity == p_trailing_affinity) {
-					HTMLVisualCaret result = caret;
-					result.visual_line = p_index;
-					return result;
-				}
-			}
-			return HTMLVisualCaret();
-		};
-		if (p_visual_line_hint >= 0 && p_visual_line_hint < int32_t(visual_caret_lines.size())) {
-			HTMLVisualCaret result = find_in_line(visual_caret_lines[p_visual_line_hint], p_visual_line_hint);
-			if (result.valid) return result;
-		}
-		for (int32_t index = 0; index < int32_t(visual_caret_lines.size()); ++index) {
-			HTMLVisualCaret result = find_in_line(visual_caret_lines[index], index);
-			if (result.valid) return result;
-		}
-		for (int32_t index = 0; index < int32_t(visual_caret_lines.size()); ++index) {
-			for (const HTMLVisualCaret& caret : visual_caret_lines[index].stops) {
-				if (caret.offset != p_offset) continue;
-				HTMLVisualCaret result = caret;
-				result.visual_line = index;
-				return result;
-			}
-		}
-		return {};
+		if (!text_navigation.is_valid()) rebuild_visual_caret_lines();
+		return text_navigation.resolve(p_offset, p_trailing_affinity, p_visual_line_hint);
+	}
+
+	HTMLVisualCaret HTMLPaintRecorder::hit_test_caret(const Vector2& p_point, const element* p_scope) const {
+		const int64_t offset = hit_test_text(p_point, p_scope);
+		const HTMLVisualCaret leading = get_text_caret_position(offset, false);
+		const HTMLVisualCaret trailing = get_text_caret_position(offset, true);
+		if (!leading.valid) return trailing;
+		if (!trailing.valid) return leading;
+		return std::abs(trailing.rect.position.x - p_point.x) < std::abs(leading.rect.position.x - p_point.x)
+			? trailing : leading;
+	}
+
+	HTMLVisualCaret HTMLPaintRecorder::move_text_caret_horizontal(int64_t p_offset, bool p_trailing_affinity,
+		int p_direction, int32_t p_visual_line_hint) const {
+		if (!text_navigation.is_valid()) rebuild_visual_caret_lines();
+		return text_navigation.move_horizontal(p_offset, p_trailing_affinity, p_direction, p_visual_line_hint);
 	}
 
 	HTMLVisualCaret HTMLPaintRecorder::move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
 		float p_target_x, int p_direction, int32_t p_visual_line_hint,
 		const std::function<bool(int64_t)>& p_is_navigable) const {
-		if (p_direction == 0 || !std::isfinite(p_target_x)) return {};
-		const HTMLVisualCaret current = get_text_caret_position(p_offset, p_trailing_affinity, p_visual_line_hint);
-		if (!current.valid || current.visual_line < 0 || current.visual_line >= int32_t(visual_caret_lines.size())) return {};
-		const int32_t direction = p_direction < 0 ? -1 : 1;
-		for (int32_t target_index = current.visual_line + direction;
-			target_index >= 0 && target_index < int32_t(visual_caret_lines.size()); target_index += direction) {
-			const auto& target = visual_caret_lines[target_index];
-			const HTMLVisualCaret* closest = nullptr;
-			float best_distance = std::numeric_limits<float>::infinity();
-			for (const HTMLVisualCaret& candidate : target.stops) {
-				if (p_is_navigable && !p_is_navigable(candidate.offset)) continue;
-				const float distance = std::abs(candidate.rect.position.x - p_target_x);
-				if (distance < best_distance || (distance == best_distance && candidate.trailing_affinity == p_trailing_affinity)) {
-					closest = &candidate;
-					best_distance = distance;
-				}
-			}
-			if (closest) return *closest;
-		}
-		return current;
+		if (!text_navigation.is_valid()) rebuild_visual_caret_lines();
+		return text_navigation.move_vertical(p_offset, p_trailing_affinity, p_target_x, p_direction,
+			p_visual_line_hint, p_is_navigable);
 	}
 
 	Ref<ShaderMaterial> HTMLPaintRecorder::create_material(const RoundedRect* p_shape, bool p_composite,

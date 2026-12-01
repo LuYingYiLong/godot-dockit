@@ -2324,8 +2324,8 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	const Ref<HTMLLayout> previous_html = layout_document.get_layout();
 	const dockit::HTMLBoundary previous_anchor = previous_html.is_valid() ? previous_html->text_boundary_at(selection_anchor) : dockit::HTMLBoundary();
 	const dockit::HTMLBoundary previous_caret = previous_html.is_valid() ? previous_html->text_boundary_at(selection_caret) : dockit::HTMLBoundary();
-	const int64_t anchor_source = layout_document.source_caret_at_rendered(selection_anchor, true);
-	const int64_t caret_source = layout_document.source_caret_at_rendered(selection_caret, true);
+	const int64_t anchor_source = layout_document.source_caret_at_rendered(selection_anchor, edit_anchor_source_prefer_following);
+	const int64_t caret_source = layout_document.source_caret_at_rendered(selection_caret, edit_caret_source_prefer_following);
 	const auto composition_blocks = editing && !editor.preedit.is_empty() ? composition_layout_blocks() : std::vector<MarkdownBlock>();
 	const Error error = layout_document.update(composition_blocks.empty() ? cached_blocks : composition_blocks, raw_text, source_line_starts, options, theme_cache, label, mermaid_cache,
 		Vector2i(std::max(1, int(width)), height), label ? label->get_resource_base_dir() : String("res://"),
@@ -2370,13 +2370,15 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	}
 	if (!editing && html == previous_html && html.is_valid()) {
 		if (previous_anchor.node.is_valid() && previous_anchor.node->is_connected()) selection_anchor = html->document_text_offset(previous_anchor);
-		else selection_anchor = layout_document.rendered_offset_at(anchor_source);
+		else selection_anchor = layout_document.rendered_offset_at(anchor_source, edit_anchor_source_prefer_following);
 		if (previous_caret.node.is_valid() && previous_caret.node->is_connected()) selection_caret = html->document_text_offset(previous_caret);
-		else selection_caret = layout_document.rendered_offset_at(caret_source);
+		else selection_caret = layout_document.rendered_offset_at(caret_source, edit_caret_source_prefer_following);
 	}
 	if (editing) {
-		selection_anchor = layout_document.rendered_offset_at(editor.preedit.is_empty() ? editor.anchor : editor.start());
-		selection_caret = layout_document.rendered_offset_at(editor.preedit.is_empty() ? editor.caret : editor.start() + editor.preedit.length());
+		selection_anchor = layout_document.rendered_offset_at(editor.preedit.is_empty() ? editor.anchor : editor.start(),
+			edit_anchor_source_prefer_following);
+		selection_caret = layout_document.rendered_offset_at(editor.preedit.is_empty() ? editor.caret : editor.start() + editor.preedit.length(),
+			edit_caret_source_prefer_following);
 	}
 	selection_anchor = std::min<int64_t>(selection_anchor, plain_text.length());
 	selection_caret = std::min<int64_t>(selection_caret, plain_text.length());
@@ -2501,6 +2503,7 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 	}
 	if (p_what == NOTIFICATION_FOCUS_EXIT || p_what == NOTIFICATION_EXIT_TREE || (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible_in_tree())) {
 		edit_caret_visible = false; edit_caret_blink_elapsed = 0.0;
+		edit_drag_update_pending = false;
 		close_edit_ime();
 		if (label && label->is_editable() && !(menu && menu->is_visible())) {
 			edit_active = false; edit_dragging = false; layout_document.end_edit_marker_latch(); mark_layout_dirty();
@@ -2514,15 +2517,19 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 				edit_caret_visible = !edit_caret_visible;
 			}
 		}
-		update_edit_ime(); process_pending_local_images(); queue_redraw();
 		if (edit_dragging) {
 			const Vector2 mouse = label->get_local_mouse_position();
 			VScrollBar* bar = label->get_v_scroll_bar();
 			if (bar && (mouse.y < 16 || mouse.y > label->get_size().y - 16)) {
 				bar->set_value(bar->get_value() + (mouse.y < 16 ? -1 : 1) * 240 * get_process_delta_time());
-				extend_document_selection(get_local_mouse_position());
+				edit_drag_update_pending = true;
 			}
 		}
+		if (edit_drag_update_pending && edit_dragging) {
+			edit_drag_update_pending = false;
+			flush_edit_drag_selection(edit_drag_position);
+		}
+		update_edit_ime(); process_pending_local_images(); queue_redraw();
 		set_process_internal(has_focus() || edit_dragging);
 		return;
 	}
@@ -2549,6 +2556,7 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 	}
 
 	if (p_what == NOTIFICATION_EXIT_TREE || (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible_in_tree())) {
+		edit_drag_update_pending = false;
 		html_interaction.cancel();
 		html_interaction.blur();
 		touch_layout.unref();
@@ -2705,7 +2713,9 @@ int64_t MarkdownLabelCanvas::hit_test_document(const Vector2& p_position) const 
 	}
 	if (p_position.y <= item.rect.get_end().y) {
 		if (item.html_layout.is_valid()) {
-			return item.global_start + item.html_layout->hit_test_text(dockit::to_local_point(p_position, item.text_rect.position));
+			const Vector2 local = dockit::to_local_point(p_position, item.text_rect.position);
+			const dockit::HTMLCaretPosition caret = item.html_layout->hit_test_caret(local);
+			return item.global_start + (caret.valid ? caret.text_offset : item.html_layout->hit_test_text(local));
 		}
 		if (item.type == MARKDOWN_BLOCK_TABLE) {
 			for (const MarkdownTableCell& cell : item.cells) {
@@ -2732,7 +2742,9 @@ int64_t MarkdownLabelCanvas::hit_test_document(const Vector2& p_position) const 
 			for (const MarkdownContainerLine& line : item.container_lines) {
 				if (p_position.y <= line.rect.get_end().y) {
 					if (line.html_layout.is_valid()) {
-						return line.global_start + line.html_layout->hit_test_text(dockit::to_local_point(p_position, line.text_rect.position));
+						const Vector2 local = dockit::to_local_point(p_position, line.text_rect.position);
+						const dockit::HTMLCaretPosition caret = line.html_layout->hit_test_caret(local);
+						return line.global_start + (caret.valid ? caret.text_offset : line.html_layout->hit_test_text(local));
 					}
 					if (line.paragraph.is_null()) {
 						return p_position.x < line.rect.get_center().x ? line.global_start : line.global_end;

@@ -873,6 +873,9 @@
     <ClCompile Include="src\formats\html\text\html_text_layout.cpp">
       <Filter>Source Files\formats\html\text</Filter>
     </ClCompile>
+    <ClCompile Include="src\formats\html\text\html_text_navigation.cpp">
+      <Filter>Source Files\formats\html\text</Filter>
+    </ClCompile>
     <ClCompile Include="src\formats\html\text\html_text_spacing.cpp">
       <Filter>Source Files\formats\html\text</Filter>
     </ClCompile>
@@ -1695,6 +1698,9 @@
       <Filter>Header Files\formats\html\text</Filter>
     </ClInclude>
     <ClInclude Include="src\formats\html\text\html_text_layout.h">
+      <Filter>Header Files\formats\html\text</Filter>
+    </ClInclude>
+    <ClInclude Include="src\formats\html\text\html_text_navigation.h">
       <Filter>Header Files\formats\html\text</Filter>
     </ClInclude>
     <ClInclude Include="src\formats\html\text\html_text_selection.h">

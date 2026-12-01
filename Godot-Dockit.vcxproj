@@ -309,6 +309,7 @@
     <ClCompile Include="src\formats\html\text\html_image_alt_text.cpp" />
     <ClCompile Include="src\formats\html\text\html_system_fonts.cpp" />
     <ClCompile Include="src\formats\html\text\html_text_layout.cpp" />
+    <ClCompile Include="src\formats\html\text\html_text_navigation.cpp" />
     <ClCompile Include="src\formats\html\text\html_text_spacing.cpp" />
     <ClCompile Include="src\formats\html\text\html_text_transform.cpp" />
     <ClCompile Include="src\formats\html\text\litehtml_fonts.cpp" />
@@ -580,6 +581,7 @@
     <ClInclude Include="src\formats\html\text\html_shaped_text.h" />
     <ClInclude Include="src\formats\html\text\html_system_fonts.h" />
     <ClInclude Include="src\formats\html\text\html_text_layout.h" />
+    <ClInclude Include="src\formats\html\text\html_text_navigation.h" />
     <ClInclude Include="src\formats\html\text\html_text_selection.h" />
     <ClInclude Include="src\formats\html\text\litehtml_fonts.h" />
     <ClInclude Include="src\formats\http_requests.h" />

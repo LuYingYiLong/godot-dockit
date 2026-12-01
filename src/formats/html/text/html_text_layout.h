@@ -35,14 +35,6 @@ namespace dockit {
 		bool valid = false;
 	};
 
-	struct HTMLVisualCaret {
-		int64_t offset = -1;
-		bool trailing_affinity = false;
-		int32_t visual_line = -1;
-		godot::Rect2 rect;
-		bool valid = false;
-	};
-
 	class HTMLTextLayout {
 		struct LayoutMetrics {
 			float ascent;

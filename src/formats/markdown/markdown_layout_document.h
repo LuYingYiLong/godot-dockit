@@ -6,7 +6,9 @@
 #include <godot_cpp/classes/control.hpp>
 #include <map>
 #include <optional>
+#include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 struct MarkdownThemeCache;
@@ -31,9 +33,29 @@ struct MarkdownSourceInlineImage {
 	godot::Rect2 bounds;
 };
 
+struct MarkdownEditRevealRule {
+	enum Kind : uint8_t {
+		MARKER_PAIR,
+		RANGE,
+		LIST_ITEM,
+	};
+
+	Kind kind = RANGE;
+	int64_t first_start = -1;
+	int64_t first_end = -1;
+	int64_t second_start = -1;
+	int64_t second_end = -1;
+	int64_t group_start = -1;
+	int64_t group_end = -1;
+	bool include_first_end = true;
+	bool include_second_end = true;
+	bool include_group_end = false;
+};
+
 struct MarkdownSourceBlock {
 	uint64_t id = 0;
 	uint64_t content_hash = 0;
+	uint64_t edit_projection_hash = 0;
 	bool source_expanded = false;
 	MarkdownBlockType type = MARKDOWN_BLOCK_PARAGRAPH;
 	int32_t line = 0;
@@ -49,6 +71,7 @@ struct MarkdownSourceBlock {
 	std::vector<MarkdownFootnoteDefinition> footnotes;
 	std::vector<godot::String> footnote_references;
 	std::vector<MarkdownSourceInlineImage> inline_images;
+	std::vector<MarkdownEditRevealRule> edit_reveal_rules;
 };
 
 struct MarkdownSourceLineMap {
@@ -78,6 +101,8 @@ class MarkdownLayoutDocument {
 	std::vector<MarkdownSourceLineMap> source_lines;
 	std::vector<int64_t> rendered_source_offsets;
 	std::vector<MarkdownSourceCaretBoundary> rendered_source_boundaries;
+	std::unordered_set<int64_t> visible_source_offsets;
+	std::unordered_map<const HTMLNode*, const MarkdownNodeSource*> source_node_maps;
 	std::map<std::pair<double, int32_t>, double> visual_source_lines;
 	godot::Dictionary textures;
 	godot::String theme_css;
@@ -93,6 +118,8 @@ class MarkdownLayoutDocument {
 	bool has_last_viewport_size = false;
 	bool previous_has_raw_html = false;
 	std::optional<godot::Vector2i> edit_selection;
+	uint64_t current_edit_projection_hash = 0;
+	bool has_current_edit_projection_hash = false;
 	bool edit_marker_latching = false;
 	std::vector<std::pair<int64_t, int64_t>> edit_marker_latches;
 	uint32_t previous_render_options = 0;
@@ -100,11 +127,18 @@ class MarkdownLayoutDocument {
 	godot::String mapping_source;
 	int64_t mapping_cursor = 0;
 	const std::vector<int64_t>* mapping_line_starts = nullptr;
+	std::vector<MarkdownEditRevealRule>* collecting_edit_reveal_rules = nullptr;
 	std::vector<MarkdownGeneratedChunk> generated_chunks;
 	std::vector<MarkdownSourceInlineImage> generated_inline_images;
 	std::unordered_map<const HTMLNode*, bool> source_open_attributes;
 	std::vector<int64_t> resolve_sources(const godot::String& p_text);
 	godot::String mapped_code(const godot::String& p_text);
+	bool edit_reveal_rule_active(const MarkdownEditRevealRule& p_rule,
+		const std::optional<godot::Vector2i>& p_selection, bool p_update_latch);
+	bool block_source_expanded(const MarkdownSourceBlock& p_block, size_t p_index,
+		size_t p_block_count, const std::optional<godot::Vector2i>& p_selection) const;
+	uint64_t edit_projection_hash(const std::optional<godot::Vector2i>& p_selection);
+	bool record_edit_reveal_rule(const MarkdownEditRevealRule& p_rule);
 
 	godot::String render_inline(const godot::String& p_text, const MarkdownParseOptions& p_options,
 		const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid,
@@ -115,10 +149,12 @@ class MarkdownLayoutDocument {
 		int32_t p_prefix_block_count);
 
 public:
-	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; } // 设置需要展开源码的选区
+	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; has_current_edit_projection_hash = false; } // 设置需要展开源码的选区
+	bool update_edit_selection(std::optional<godot::Vector2i> p_selection); // 更新源码选区并检查显隐状态是否变化
 	void begin_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = true; } // 在鼠标选区拖动期间固定已显示的语法标记
 	void end_edit_marker_latch() { edit_marker_latches.clear(); edit_marker_latching = false; } // 结束鼠标选区拖动时重新计算语法标记
-	int64_t source_at_point(const godot::Vector2& p_point) const; // 从文本或对象命中源码端点
+	int64_t source_at_point(const godot::Vector2& p_point, int64_t p_selection_anchor_rendered = -1,
+		bool* r_prefer_following = nullptr) const; // 从文本或对象命中源码端点
 	bool inline_image_caret_between(float p_current_y, float p_target_y, float p_target_x,
 		int p_direction, bool p_has_target, int64_t& r_source) const; // 查找上下导航路径中的行内图片源码端点
 	godot::Error update(const std::vector<MarkdownBlock>& p_blocks, const godot::String& p_source,
@@ -130,9 +166,11 @@ public:
 	double source_line_to_y(double p_line, int32_t p_line_count) const; // 将源码行映射为文档纵向位置
 	double y_to_source_line(double p_y, int32_t p_line_count) const; // 将文档纵向位置映射为源码行
 	int64_t source_offset_at(int64_t p_rendered) const; // 将选区端点定位到原始源码
-	int64_t rendered_offset_at(int64_t p_source) const; // 在新 DOM 中恢复源码端点
+	int64_t rendered_offset_at(int64_t p_source, bool p_prefer_following = true) const; // 在新 DOM 中恢复源码端点
+	int64_t source_caret_at_boundary(const HTMLBoundary& p_boundary, bool p_prefer_following) const; // 将 DOM 边界定位到源码光标
 	int64_t source_caret_at_rendered(int64_t p_rendered, bool p_prefer_following) const; // 将排版光标边界映射到源码边界
 	int64_t rendered_caret_at_source(int64_t p_source, bool p_prefer_following) const; // 将源码光标边界映射到排版边界
+	bool is_source_character_visible(int64_t p_source) const; // 检查源码字符是否参与当前排版文本
 	bool has_source_caret_at_rendered(int64_t p_rendered) const; // 检查排版光标边界是否对应源码
 	bool rendered_range_for_source_range(
 		int64_t p_source_from,

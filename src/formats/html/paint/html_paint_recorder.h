@@ -3,6 +3,7 @@
 #include "html_paint_run.h"
 #include "formats/html/text/html_shaped_text.h"
 #include "formats/html/text/html_text_selection.h"
+#include "formats/html/text/html_text_navigation.h"
 #include "html_border_image.h"
 #include "formats/html/css/css_shadows.h"
 
@@ -79,13 +80,6 @@ namespace dockit {
 			const litehtml::element* selection_owner = nullptr;
 			bool selectable = false;
 		};
-		struct VisualCaretLine {
-			float baseline_y = 0;
-			float top = 0;
-			float bottom = 0;
-			std::vector<HTMLVisualCaret> stops;
-		};
-
 		struct ElidedSource {
 			const litehtml::element* element;
 			int64_t from;
@@ -183,8 +177,7 @@ namespace dockit {
 		std::vector<int64_t> selection_scope_starts;
 		std::optional<bool> separator_selectable;
 		std::vector<TextRun> text_runs;
-		mutable bool visual_caret_lines_valid = false;
-		mutable std::vector<VisualCaretLine> visual_caret_lines;
+		mutable HTMLTextNavigation text_navigation;
 		struct EmbeddedObjectText {
 			godot::String text;
 			godot::Rect2 box;
@@ -301,6 +294,10 @@ namespace dockit {
 		bool has_selectable_text(int64_t p_from, int64_t p_to) const;							// 检查给定文本范围内是否包含可选择内容
 		HTMLVisualCaret get_text_caret_position(int64_t p_offset, bool p_trailing_affinity = false,
 			int32_t p_visual_line_hint = -1) const;
+		HTMLVisualCaret hit_test_caret(const godot::Vector2& p_point,
+			const litehtml::element* p_scope = nullptr) const;
+		HTMLVisualCaret move_text_caret_horizontal(int64_t p_offset, bool p_trailing_affinity,
+			int p_direction, int32_t p_visual_line_hint = -1) const;
 		HTMLVisualCaret move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
 			float p_target_x, int p_direction, int32_t p_visual_line_hint = -1,
 			const std::function<bool(int64_t)>& p_is_navigable = {}) const;

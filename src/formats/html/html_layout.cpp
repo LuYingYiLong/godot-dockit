@@ -1863,8 +1863,11 @@ bool HTMLLayout::hit_test_selectable_text(const Vector2& p_position, bool* r_bla
 
 dockit::HTMLSelectionPoint HTMLLayout::selection_point_at(const Vector2& p_position) const {
 	const auto modal = top_modal_node();
-	return state->has_layout() ? state->container->get_paint_recorder().selection_point_at(p_position,
-		hit_test_element(p_position, nullptr, true), modal.get()) : dockit::HTMLSelectionPoint{};
+	if (!state->has_layout()) return {};
+	dockit::HTMLSelectionPoint result = state->container->get_paint_recorder().selection_point_at(p_position,
+		hit_test_element(p_position, nullptr, true), modal.get());
+	result.boundary = text_boundary_at(result.offset, result.trailing_affinity);
+	return result;
 }
 
 String HTMLLayout::get_copyable_text(int64_t p_from, int64_t p_to) const {
@@ -1879,6 +1882,60 @@ dockit::HTMLVisualCaret HTMLLayout::get_text_caret_position(int64_t p_offset, bo
 	int32_t p_visual_line_hint) const {
 	if (!state->has_layout()) return {};
 	return state->container->get_paint_recorder().get_text_caret_position(p_offset, p_trailing_affinity, p_visual_line_hint);
+}
+
+dockit::HTMLCaretPosition HTMLLayout::resolve_caret(int64_t p_offset, bool p_trailing_affinity,
+	int32_t p_visual_line_hint) const {
+	dockit::HTMLCaretPosition result;
+	const dockit::HTMLVisualCaret visual = get_text_caret_position(p_offset, p_trailing_affinity, p_visual_line_hint);
+	if (!visual.valid) return result;
+	result.text_offset = visual.offset;
+	result.trailing_affinity = visual.trailing_affinity;
+	result.visual_line = visual.visual_line;
+	result.rect = visual.rect;
+	result.boundary = text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.valid = result.boundary.node.is_valid();
+	return result;
+}
+
+dockit::HTMLCaretPosition HTMLLayout::hit_test_caret(const Vector2& p_position) const {
+	dockit::HTMLCaretPosition result;
+	if (!state->has_layout()) return result;
+	const auto modal = top_modal_node();
+	const dockit::HTMLVisualCaret visual = state->container->get_paint_recorder().hit_test_caret(p_position, modal.get());
+	if (!visual.valid) return result;
+	result.text_offset = visual.offset;
+	result.trailing_affinity = visual.trailing_affinity;
+	result.visual_line = visual.visual_line;
+	result.rect = visual.rect;
+	result.boundary = text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.valid = result.boundary.node.is_valid();
+	return result;
+}
+
+dockit::HTMLCaretPosition HTMLLayout::move_caret_horizontal(int64_t p_offset, bool p_trailing_affinity,
+	int p_direction, int32_t p_visual_line_hint) const {
+	dockit::HTMLCaretPosition result;
+	if (!state->has_layout()) return result;
+	const dockit::HTMLVisualCaret visual = state->container->get_paint_recorder().move_text_caret_horizontal(
+		p_offset, p_trailing_affinity, p_direction, p_visual_line_hint);
+	if (!visual.valid) return result;
+	result.text_offset = visual.offset;
+	result.trailing_affinity = visual.trailing_affinity;
+	result.visual_line = visual.visual_line;
+	result.rect = visual.rect;
+	result.boundary = text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.valid = result.boundary.node.is_valid();
+	return result;
+}
+
+dockit::HTMLCaretPosition HTMLLayout::move_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
+	float p_target_x, int p_direction, int32_t p_visual_line_hint,
+	const std::function<bool(int64_t)>& p_is_navigable) const {
+	const dockit::HTMLVisualCaret visual = move_text_caret_vertical(p_offset, p_trailing_affinity,
+		p_target_x, p_direction, p_visual_line_hint, p_is_navigable);
+	if (!visual.valid) return {};
+	return resolve_caret(visual.offset, visual.trailing_affinity, visual.visual_line);
 }
 
 dockit::HTMLVisualCaret HTMLLayout::move_text_caret_vertical(int64_t p_offset, bool p_trailing_affinity,
@@ -2006,7 +2063,7 @@ void HTMLLayout::set_dom_selection_change_callback(const Callable& p_callback) {
 		});
 }
 
-dockit::HTMLBoundary HTMLLayout::text_boundary_at(int64_t p_offset) const {
+dockit::HTMLBoundary HTMLLayout::text_boundary_at(int64_t p_offset, bool p_prefer_following) const {
 	if (!state->has_layout()) return {};
 	const auto& recorder = state->container->get_paint_recorder();
 	const auto& spans = recorder.get_text_index_spans();
@@ -2016,15 +2073,32 @@ dockit::HTMLBoundary HTMLLayout::text_boundary_at(int64_t p_offset) const {
 		const auto point = state->dom->text_boundary(p_span.source.lock(), p_local);
 		return point.node.is_valid() && point.node->is_connected() ? point : dockit::HTMLBoundary();
 		};
-	if (at != spans.end() && p_offset >= at->from) {
+	if (at != spans.end() && p_offset > at->from && p_offset < at->to) {
 		if (const auto point = mapped(*at, p_offset - at->from); point.node.is_valid()) return point;
 	}
-	for (auto it = at; it != spans.begin();) {
-		--it;
-		if (const auto point = mapped(*it, it->to - it->from); point.node.is_valid()) return point;
+	auto previous = at;
+	if (at == spans.end()) {
+		if (!spans.empty()) previous = std::prev(spans.end());
 	}
-	for (auto it = at; it != spans.end(); ++it) {
-		if (const auto point = mapped(*it, 0); point.node.is_valid()) return point;
+	else if (at->to > p_offset && at != spans.begin()) {
+		previous = std::prev(at);
+	}
+	auto following = at;
+	while (following != spans.end() && following->from < p_offset) ++following;
+	const auto map_previous = [&]() {
+		return previous != spans.end() && previous->to <= p_offset
+			? mapped(*previous, previous->to - previous->from) : dockit::HTMLBoundary();
+	};
+	const auto map_following = [&]() {
+		return following != spans.end() ? mapped(*following, 0) : dockit::HTMLBoundary();
+	};
+	if (p_prefer_following) {
+		if (const auto point = map_following(); point.node.is_valid()) return point;
+		if (const auto point = map_previous(); point.node.is_valid()) return point;
+	}
+	else {
+		if (const auto point = map_previous(); point.node.is_valid()) return point;
+		if (const auto point = map_following(); point.node.is_valid()) return point;
 	}
 	return {};
 }
