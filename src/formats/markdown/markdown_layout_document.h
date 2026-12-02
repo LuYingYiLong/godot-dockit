@@ -57,12 +57,16 @@ struct MarkdownEditRevealRule {
 struct MarkdownSourceBlock {
 	uint64_t id = 0;
 	uint64_t content_hash = 0;
+	uint64_t source_text_hash = 0;
 	uint64_t edit_projection_hash = 0;
 	bool source_expanded = false;
 	bool direct_code_editing = false;
 	bool empty_edit_placeholder = false;
+	bool composition_affected = false;
+	int64_t committed_source_start = 0;
 	int64_t editable_source_offset = -1;
 	int64_t editable_rendered_offset = -1;
+	int32_t level = 0;
 	HTMLBoundary editable_boundary;
 	std::vector<TextProjectionSegment> projection_segments;
 	MarkdownBlockType type = MARKDOWN_BLOCK_PARAGRAPH;
@@ -163,6 +167,14 @@ class MarkdownLayoutDocument {
 	bool has_last_viewport_size = false;
 	bool previous_has_raw_html = false;
 	bool editable_mode = false;
+	std::optional<TextCompositionSession> edit_composition;
+	std::optional<godot::Vector2i> composition_reveal_selection;
+	bool composition_inserted = false;
+	int64_t composition_from = 0;
+	int64_t composition_to = 0;
+	int64_t composition_display_offset(int64_t p_offset, bool p_after = false) const;
+	void append_composition_text(godot::String& r_html, std::vector<int64_t>& r_sources,
+		const godot::String& p_text, const std::vector<int64_t>& p_sources, int64_t p_empty_offset = -1);
 	std::optional<godot::Vector2i> edit_selection;
 	std::optional<std::pair<int64_t, int64_t>> source_editing_range;
 	bool edit_marker_latching = false;
@@ -192,6 +204,7 @@ class MarkdownLayoutDocument {
 	bool record_edit_reveal_rule(const MarkdownEditRevealRule& p_rule);
 	void append_blockquote_prefixes(godot::String& r_text, std::vector<int64_t>& r_sources, int64_t p_source_offset);
 	godot::String render_blockquote_prefixes_at(int64_t p_source_offset);
+	godot::String render_empty_edit_line(int64_t p_source_offset);
 
 	godot::String render_inline(const godot::String& p_text, const MarkdownParseOptions& p_options,
 		const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid,
@@ -202,6 +215,7 @@ class MarkdownLayoutDocument {
 		int32_t p_prefix_block_count, const MarkdownThemeCache& p_theme);
 
 public:
+	void set_edit_composition(std::optional<TextCompositionSession> p_composition); // 保存临时候选及开始输入时的语法标记状态
 	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; edit_projection_index_valid = false; } // 设置需要展开源码的选区
 	void set_source_editing_range(std::optional<std::pair<int64_t, int64_t>> p_range) { source_editing_range = p_range; edit_projection_index_valid = false; } // 设置显式切换为源码编辑的块范围
 	bool update_edit_selection(std::optional<godot::Vector2i> p_selection); // 更新源码选区并检查显隐状态是否变化

@@ -460,6 +460,9 @@ Dictionary MarkdownLabelCanvas::get_edit_context() const {
 	result["caret"] = editor.caret.offset;
 	result["selection_start"] = editor.start();
 	result["selection_end"] = editor.end();
+	result["source_mode"] = active_source_edit_range.has_value();
+	result["empty_body"] = false;
+	result["nesting_depth"] = 0;
 	const MarkdownTableCaretContext table = table_context_at(cached_blocks, editor.caret);
 	if (table.block) {
 		result["kind"] = "table_cell";
@@ -471,9 +474,19 @@ Dictionary MarkdownLabelCanvas::get_edit_context() const {
 		const MarkdownTableCellSource& cell = table.block->table_cell_sources[table.row][table.column];
 		result["cell_start"] = cell.start;
 		result["cell_end"] = cell.end;
+		result["body_start"] = cell.start;
+		result["body_end"] = cell.end;
+		result["empty_body"] = cell.start == cell.end;
+		result["block_identity"] = String::num_int64(int(table.block->type)) + ":" + String::num_int64(table.block->source_start);
 		return result;
 	}
 	result["kind"] = "source";
+	const MarkdownLineContext line = line_context_at(editor.text, editor.caret);
+	const int64_t body_start = line.end - line.body.length();
+	result["body_start"] = body_start;
+	result["body_end"] = line.end;
+	result["empty_body"] = line.body.strip_edges().is_empty();
+	result["nesting_depth"] = int64_t(line.quote ? String(line.base_prefix).count(">") : 0) + int64_t(line.list_item);
 	for (size_t index = 0; index < cached_blocks.size(); ++index) {
 		const MarkdownBlock& block = cached_blocks[index];
 		const auto range = markdown_block_source_range(block, index, cached_blocks, source_line_starts, editor.text.length());
@@ -481,6 +494,7 @@ Dictionary MarkdownLabelCanvas::get_edit_context() const {
 			result["block_type"] = int(block.type);
 			result["block_start"] = range.first;
 			result["block_end"] = range.second;
+			result["block_identity"] = String::num_int64(int(block.type)) + ":" + String::num_int64(range.first);
 			break;
 		}
 	}
@@ -625,6 +639,8 @@ void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 }
 
 void MarkdownLabelCanvas::sync_edit_selection(bool p_reveal_caret) {
+	layout_document.set_edit_composition(editor.has_preedit()
+		? std::optional<dockit::TextCompositionSession>(editor.composition) : std::nullopt);
 	const Rect2 before = !p_reveal_caret && !edit_dragging ? edit_caret_rect() : Rect2();
 	const double old_scroll = label && label->get_v_scroll_bar() ? label->get_v_scroll_bar()->get_value() : 0.0;
 	const std::optional<Vector2i> selection = label && label->is_editable() && edit_active
@@ -1089,6 +1105,26 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			}
 			if (code == KEY_BACKSPACE && !shortcut && editor.anchor == editor.caret) {
 				const MarkdownLineContext line = line_context_at(editor.text, editor.caret);
+				const int64_t body_start = line.end - line.body.length();
+				if (line.list_item && editor.caret == body_start) {
+					if (line.body.strip_edges().is_empty()) {
+						editor.select(line.start, body_start);
+						apply_edit(editor.replace(line.base_prefix));
+						edit_preferred_x.reset(); accept_event(); return true;
+					}
+					if (line.start > 0) {
+						const MarkdownLineContext previous = line_context_at(editor.text, line.start - 1);
+						if (previous.list_item && previous.base_prefix == line.base_prefix &&
+							previous.ordered_list == line.ordered_list && previous.task == line.task) {
+							editor.select(line.start - 1, body_start);
+							apply_edit(editor.replace(" "));
+							edit_preferred_x.reset(); accept_event(); return true;
+						}
+					}
+					editor.select(line.start, body_start);
+					apply_edit(editor.replace(line.base_prefix));
+					edit_preferred_x.reset(); accept_event(); return true;
+				}
 				if (line.quote && !line.list_item && line.body.strip_edges().is_empty()) {
 					const int64_t last_quote = line.base_prefix.rfind(">");
 					if (last_quote >= 0) {

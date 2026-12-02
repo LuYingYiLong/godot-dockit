@@ -24,11 +24,12 @@ func _canvas(p_node: Node) -> Control:
 	return null
 
 
-func _key(p_code: Key, p_shift: bool = false) -> void:
+func _key(p_code: Key, p_shift: bool = false, p_unicode: int = 0) -> void:
 	var event: InputEventKey = InputEventKey.new()
 	event.pressed = true
 	event.keycode = p_code
 	event.shift_pressed = p_shift
+	event.unicode = p_unicode
 	root.push_input(event, true)
 
 
@@ -279,6 +280,95 @@ func _run() -> void:
 	_check(label.set_active_block_source_editing(true) == OK, "Explicit paragraph source mode could not be enabled")
 	label.insert_text_at_caret("X")
 	_check(label.get_rendered_html().contains("XPlain paragraph"), "Inserting at a block's first source position closed explicit source mode")
+
+	label.set_active_block_source_editing(false)
+	label.text = ""
+	await process_frame
+	label.select_source(0, 0)
+	if canvas != null:
+		canvas.grab_focus()
+	_key(KEY_NONE, false, 35)
+	_key(KEY_NONE, false, 35)
+	await process_frame
+	_check(label.get_rendered_html().contains("<p>##</p>"), "An unfinished heading marker disappeared before the space trigger")
+	_key(KEY_SPACE, false, 32)
+	await process_frame
+	await process_frame
+	_check(label.text == "## " and label.get_rendered_html().contains("<h2"), "Typing the heading trigger did not create an empty rendered heading")
+	_check(label.get_source_selection() == Vector2i(3, 3), "The caret was lost after an empty heading was created")
+	var empty_heading_line: HTMLElement = label.get_html_layout().get_body().query_selector(".dockit-empty-edit-line")
+	_check(empty_heading_line != null and empty_heading_line.get_bounding_rect().has_area(), "An empty heading did not keep a caret line box")
+	_key(KEY_BACKSPACE)
+	await process_frame
+	_check(label.text == "##" and label.get_rendered_html().contains("<p>##</p>"), "Backspace after heading conversion did not restore the literal marker")
+	label.undo()
+	await process_frame
+	_check(label.text == "## " and label.get_rendered_html().contains("<h2"), "Undo did not restore the empty heading and caret")
+	label.redo()
+	await process_frame
+	_check(label.text == "##" and label.get_rendered_html().contains("<p>##</p>"), "Redo did not restore the literal marker state")
+
+	label.text = ""
+	await process_frame
+	label.select_source(0, 0)
+	_key(KEY_NONE, false, 49)
+	_key(KEY_NONE, false, 46)
+	_key(KEY_SPACE, false, 32)
+	await process_frame
+	await process_frame
+	_check(label.text == "1. " and label.get_rendered_html().contains("<ol"), "Typing an ordered list trigger did not create an empty list item")
+	var empty_list_line: HTMLElement = label.get_html_layout().get_body().query_selector("ol .dockit-empty-edit-line")
+	_check(empty_list_line != null and empty_list_line.get_bounding_rect().has_area(), "An empty list item did not keep a caret line box")
+	_check(label.get_source_selection() == Vector2i(3, 3), "The caret was lost after an empty list item was created")
+	_key(KEY_BACKSPACE)
+	await process_frame
+	_check(label.text.is_empty() and not label.get_rendered_html().contains("<ol"), "Backspace at an empty list item did not leave the list")
+	label.undo()
+	await process_frame
+	_check(label.text == "1. " and label.get_rendered_html().contains("<ol"), "Undo did not restore the empty ordered list item")
+	label.text = ""
+	await process_frame
+	label.select_source(0, 0)
+	_key(KEY_NONE, false, 45)
+	_key(KEY_SPACE, false, 32)
+	await process_frame
+	await process_frame
+	_check(label.text == "- " and label.get_rendered_html().contains("<ul"), "Typing the unordered list trigger did not create an empty rendered list item")
+	var empty_unordered_line: HTMLElement = label.get_html_layout().get_body().query_selector("ul .dockit-empty-edit-line")
+	_check(empty_unordered_line != null and empty_unordered_line.get_bounding_rect().has_area(), "An empty unordered list item did not keep a caret line box")
+	_key(KEY_BACKSPACE)
+	await process_frame
+	_check(label.text.is_empty() and not label.get_rendered_html().contains("<ul"), "Backspace at an empty unordered list item did not leave the list")
+	label.text = "- [ ] "
+	await process_frame
+	var empty_task_body_start: int = label.text.length()
+	label.select_source(empty_task_body_start, empty_task_body_start)
+	context = label.get_edit_context()
+	_check(context.get("empty_body") == true and context.get("body_start") == empty_task_body_start,
+		"An empty task item did not expose its body insertion point after the checkbox marker")
+	var empty_task_line: HTMLElement = label.get_html_layout().get_body().query_selector(".dockit-task-item .dockit-empty-edit-line")
+	_check(empty_task_line != null and empty_task_line.get_bounding_rect().has_area(), "An empty task item did not keep a caret line box")
+
+	label.text = ""
+	await process_frame
+	label.select_source(0, 0)
+	_key(KEY_NONE, false, 62)
+	_key(KEY_SPACE, false, 32)
+	await process_frame
+	await process_frame
+	_check(label.text == "> " and label.get_rendered_html().contains("<blockquote"), "Typing a quote trigger did not create an empty quote paragraph")
+	var empty_quote_line: HTMLElement = label.get_html_layout().get_body().query_selector("blockquote .dockit-empty-edit-line")
+	_check(empty_quote_line != null and empty_quote_line.get_bounding_rect().has_area(), "An empty quote paragraph did not keep a caret line box")
+	label.text = ""
+	await process_frame
+	label.select_source(0, 0)
+	_key(KEY_NONE, false, 62)
+	await process_frame
+	_check(label.get_rendered_html().contains("<p>&gt;</p>"), "An unfinished quote marker did not remain literal before its trigger")
+	_key(KEY_SPACE, false, 32)
+	await process_frame
+	await process_frame
+	_check(label.text == "> " and label.get_rendered_html().contains("<blockquote"), "Typing the quote trigger did not create an empty rendered quote")
 
 	if not _failures.is_empty():
 		quit(1)

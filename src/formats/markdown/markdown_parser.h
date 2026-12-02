@@ -102,9 +102,6 @@ struct MarkdownBlock {
 	bool code_source_offsets_mapped = false;
 	bool is_edit_placeholder = false;
 	bool is_blockquote_empty_line = false;
-	bool is_edit_composition = false;
-	int64_t composition_start = -1;
-	int64_t composition_end = -1;
 	std::vector<MarkdownCodeLineSource> code_lines;
 	std::vector<int64_t> code_text_source_offsets;
 	String anchor;

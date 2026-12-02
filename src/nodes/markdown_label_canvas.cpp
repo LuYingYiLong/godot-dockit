@@ -2373,23 +2373,24 @@ void MarkdownLabelCanvas::rebuild_layout() {
 	const int64_t anchor_source = layout_document.source_caret_at_rendered(selection_anchor, edit_anchor_source_prefer_following);
 	const int64_t caret_source = layout_document.source_caret_at_rendered(selection_caret, edit_caret_source_prefer_following);
 	std::vector<MarkdownBlock> projection_blocks;
+	std::vector<int64_t> committed_line_starts;
+	const std::vector<int64_t>* committed_line_starts_ptr = &source_line_starts;
+	layout_document.set_edit_composition(editing && editor.has_preedit()
+		? std::optional<dockit::TextCompositionSession>(editor.composition) : std::nullopt);
 	if (editing) {
-		std::vector<int64_t> committed_line_starts;
-		const std::vector<int64_t>* committed_line_starts_ptr = &source_line_starts;
 		if (editor.has_preedit() || editor.text != raw_text) {
 			committed_line_starts.push_back(0);
 			for (int64_t i = 0; i < editor.text.length(); ++i)
 				if (editor.text[i] == '\n') committed_line_starts.push_back(i + 1);
 			committed_line_starts_ptr = &committed_line_starts;
 		}
-		projection_blocks = dockit::MarkdownEditProjection::build(cached_blocks, editor.text, raw_text,
-			*committed_line_starts_ptr, source_line_starts,
-			editor.has_preedit() ? std::optional<dockit::TextCompositionSession>(editor.composition) : std::nullopt,
-			edit_active ? editor.display_caret() : -1);
+		projection_blocks = dockit::MarkdownEditProjection::build(cached_blocks, editor.text, *committed_line_starts_ptr,
+			edit_active ? editor.caret.offset : -1);
 	}
 	layout_document.set_source_editing_range(active_source_edit_range);
 	const std::vector<MarkdownBlock>& layout_blocks = editing ? projection_blocks : cached_blocks;
-	const Error error = layout_document.update(layout_blocks, raw_text, source_line_starts, options, theme_cache, label, mermaid_cache,
+	const Error error = layout_document.update(layout_blocks, editing ? editor.text : raw_text,
+		editing ? *committed_line_starts_ptr : source_line_starts, options, theme_cache, label, mermaid_cache,
 		Vector2i(std::max(1, int(width)), height), label ? label->get_resource_base_dir() : String("res://"),
 		label ? label->get_stylesheet() : Ref<CSSStyleSheet>());
 	if (error != OK) {

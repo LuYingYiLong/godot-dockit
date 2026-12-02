@@ -27,21 +27,18 @@ func _run() -> void:
 	label.select_source(nested_start + 3, nested_start + 3)
 	await process_frame
 	var html: String = label.get_rendered_html()
-	_check(html.count("&gt; ") == 2, "The nested quote row did not reveal exactly its two source prefixes")
+	_check(not html.contains("&gt; "), "Editing a nested quote exposed its hidden source prefixes")
 
 	var deep_start: int = label.text.rfind("duplicate")
 	label.select_source(deep_start + 2, deep_start + 2)
 	await process_frame
 	html = label.get_rendered_html()
-	_check(html.count("&gt; ") == 3, "The deepest quote row did not reveal all three source prefixes")
+	_check(not html.contains("&gt; "), "Editing a deep quote exposed its hidden source prefixes")
 
 	label.select_source(label.text.find("outer") + 2, deep_start + 2)
 	await process_frame
 	html = label.get_rendered_html()
-	var outer_text: int = html.find("outer alpha")
-	var first_prefix: int = html.find("&gt;")
-	_check(html.count("&gt; ") == 3 and (first_prefix < 0 or first_prefix > outer_text),
-		"A multi-line selection revealed quote prefixes outside the caret row")
+	_check(not html.contains("&gt; "), "A multi-line selection exposed hidden quote source prefixes")
 
 	label.select_source(nested_start, nested_start + "duplicate".length())
 	_check(label.get_selected_text() == "duplicate", "Nested quote selection mapped to the wrong source text")
@@ -57,7 +54,9 @@ func _run() -> void:
 	var blank_quote_start: int = label.text.find(">\n")
 	label.select_source(blank_quote_start + 1, blank_quote_start + 1)
 	await process_frame
-	_check(label.get_rendered_html().contains("&gt;"), "An empty quote row did not reveal its source prefix")
+	var blank_line: HTMLElement = label.get_html_layout().get_body().query_selector(".dockit-empty-edit-line")
+	_check(blank_line != null and blank_line.get_bounding_rect().has_area(), "An empty quote row did not keep its caret line box")
+	_check(not label.get_rendered_html().contains("&gt;"), "An empty editable quote row exposed its source prefix")
 
 	if not _failures.is_empty():
 		quit(1)

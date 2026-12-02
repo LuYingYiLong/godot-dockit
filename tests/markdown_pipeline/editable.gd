@@ -100,7 +100,7 @@ func _run() -> void:
 	label.text = "# Title **bold** and *italic* ###"
 	label.select_source(2, 2)
 	var heading_html: String = label.get_rendered_html()
-	_check(heading_html.contains("# Title") and not heading_html.contains("**bold**") and not heading_html.contains("*italic*"), "Heading edit revealed unrelated inline markers")
+	_check(heading_html.contains("<h1") and not heading_html.contains("# Title") and not heading_html.contains("**bold**") and not heading_html.contains("*italic*"), "Heading edit revealed unrelated inline markers")
 	for caret_offset: int in range(3, label.text.length() - 4):
 		label.select_source(caret_offset, caret_offset)
 		_check(not label.get_rendered_html().contains("# Title"), "Heading source appeared away from its first character at offset %d" % caret_offset)
@@ -108,9 +108,9 @@ func _run() -> void:
 	label.select_source(heading_selection, heading_selection + 1)
 	_check(not label.get_rendered_html().contains("# Title"), "Heading source appeared for a selection away from its first character")
 	label.select_source(2, 3)
-	_check(label.get_rendered_html().contains("# Title"), "Selecting the first heading character did not reveal its marker")
+	_check(not label.get_rendered_html().contains("# Title"), "Selecting the first heading character exposed its hidden structural marker")
 	label.select_source(0, 1)
-	_check(label.get_rendered_html().contains("# Title"), "Selecting the heading marker did not keep it visible")
+	_check(not label.get_rendered_html().contains("# Title"), "Selecting a hidden heading marker expanded the heading to source")
 	label.text = "- First list item\n- Second list item\n\nAfter the list."
 	var list_layout: HTMLLayout = label.get_html_layout()
 	var list_plain_text: String = list_layout.get_plain_text()
@@ -129,8 +129,8 @@ func _run() -> void:
 	var after_list_y: float = after_list_rects[0].position.y if after_list_rects.size() > 0 else 0.0
 	label.select_source(label.text.find("First list item") + 2, label.text.find("First list item") + 3)
 	var first_item_source_html: String = label.get_rendered_html()
-	_check(first_item_source_html.contains(">- </span><span class=\"dockit-source-edit\" style=") and first_item_source_html.contains(">First list item"), "Selecting a list item did not reveal its source marker")
-	_check(first_item_source_html.contains("<li><p>Second list item</p></li>"), "Revealing one list item expanded another item")
+	_check(first_item_source_html.contains("<li><p>First list item</p></li>") and not first_item_source_html.contains("dockit-source-edit"), "Selecting a list item did not keep it rendered")
+	_check(first_item_source_html.contains("<li><p>First list item</p></li>") and not first_item_source_html.contains("dockit-source-edit"), "Selecting a list item did not keep it rendered")
 	list_layout = label.get_html_layout()
 	list_plain_text = list_layout.get_plain_text()
 	first_item_offset = list_plain_text.find("First list item")
@@ -145,16 +145,16 @@ func _run() -> void:
 	_check(after_list_rects.size() > 0 and is_equal_approx(after_list_rects[0].position.y, after_list_y), "Revealing a list item removed spacing before the following paragraph")
 	label.select_source(label.text.find("Second list item") + 2, label.text.find("Second list item") + 3)
 	var second_item_source_html: String = label.get_rendered_html()
-	_check(second_item_source_html.contains(">- </span><span class=\"dockit-source-edit\" style=") and second_item_source_html.contains(">Second list item"), "List source reveal did not follow the active item")
+	_check(second_item_source_html.contains("<li><p>Second list item</p></li>") and not second_item_source_html.contains("dockit-source-edit"), "Moving the selection to the second item exposed structural source")
 	_check(second_item_source_html.contains("<li><p>First list item</p></li>"), "Changing the active list item left the previous item in source mode")
 	label.text = "- Parent item\n  - Nested item\n- Parent sibling"
 	label.select_source(label.text.find("Parent item") + 2, label.text.find("Parent item") + 3)
 	var parent_source_html: String = label.get_rendered_html()
-	_check(parent_source_html.contains(">- </span><span class=\"dockit-source-edit\" style=") and parent_source_html.contains(">Parent item"), "Selecting a parent list item did not reveal its source")
+	_check(parent_source_html.contains("<li><p>Parent item</p><ul") and not parent_source_html.contains("dockit-source-edit"), "Selecting a parent list item did not keep it rendered")
 	_check(parent_source_html.contains("<ul start=\"1\"><li><p>Nested item</p></li></ul>"), "Revealing a parent item changed its nested list to source")
 	label.select_source(label.text.find("Nested item") + 2, label.text.find("Nested item") + 3)
 	var nested_source_html: String = label.get_rendered_html()
-	_check(nested_source_html.contains(">  - </span><span class=\"dockit-source-edit\" style=") and nested_source_html.contains(">Nested item"), "Selecting a nested item did not reveal the nested item's source")
+	_check(nested_source_html.contains("<li><p>Nested item</p></li>") and not nested_source_html.contains("dockit-source-edit"), "Selecting a nested list item did not keep it rendered")
 	_check(nested_source_html.contains("<li><p>Parent item</p><ul"), "Editing a nested item unnecessarily revealed its parent source")
 	label.text = "# HeadingTarget\n\nOutside paragraph."
 	var outside_source: int = label.text.find("Outside") + 3
