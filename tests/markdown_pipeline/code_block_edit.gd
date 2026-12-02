@@ -168,6 +168,18 @@ func _run() -> void:
 	empty_pre_rect = empty_pre.get_bounding_rect() if empty_pre != null else Rect2()
 	_check(normal_pre_height > 0.0 and absf(empty_pre_rect.size.y - normal_pre_height) <= 1.5,
 		"The virtual empty code line did not preserve one actual code-font line height: %s vs %s" % [str(empty_pre_rect.size.y), str(normal_pre_height)])
+	var empty_code_line: HTMLElement = empty_layout.get_body().query_selector(".dockit-empty-code-line")
+	var empty_code_line_rect: Rect2 = empty_code_line.get_bounding_rect() if empty_code_line != null else Rect2()
+	if empty_pre != null and empty_code_line != null:
+		var code_padding_left: float = empty_layout.get_computed_style_property(empty_pre, "padding-left").to_float()
+		var code_padding_top: float = empty_layout.get_computed_style_property(empty_pre, "padding-top").to_float()
+		var code_border_left: float = empty_layout.get_computed_style_property(empty_pre, "border-left-width").to_float()
+		var code_border_top: float = empty_layout.get_computed_style_property(empty_pre, "border-top-width").to_float()
+		_check(empty_code_line_rect.size.x > 0.0 and empty_code_line_rect.position.x >=
+			empty_pre_rect.position.x + code_padding_left + code_border_left - 1.0,
+			"The empty code caret anchor collapsed to the panel edge and ignored its original horizontal padding")
+		_check(empty_code_line_rect.position.y >= empty_pre_rect.position.y + code_padding_top + code_border_top - 1.0,
+			"The empty code caret anchor ignored its original vertical padding")
 	if empty_pre != null:
 		var empty_canvas: Control = _canvas(empty_label)
 		var empty_position: Vector2 = empty_canvas.global_position + empty_pre_rect.get_center()

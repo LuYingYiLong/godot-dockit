@@ -914,7 +914,7 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				}
 				return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" +
 					render_blockquote_prefixes_at(empty_source_offset) +
-					"<span class=\"dockit-empty-code-line\" aria-hidden=\"true\" style=\"display:inline-block;width:0;height:1lh;line-height:1lh;vertical-align:top\"></span>" +
+				"<span class=\"dockit-empty-code-line\" aria-hidden=\"true\" style=\"display:inline-block;width:1px;height:1lh;line-height:1lh;vertical-align:top\"></span>" +
 					insertion_point + "</code></pre>";
 			}
 			return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" +
@@ -1562,13 +1562,13 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	if (layout_error == OK) {
 		last_viewport_size = p_viewport;
 		has_last_viewport_size = true;
-		rebuild_source_map(p_source, line_starts, source_map_prefix_blocks);
+		rebuild_source_map(p_source, line_starts, source_map_prefix_blocks, p_theme);
 	}
 	return layout_error;
 }
 
 void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const std::vector<int64_t>& p_line_starts,
-	int32_t p_prefix_block_count) {
+	int32_t p_prefix_block_count, const MarkdownThemeCache& p_theme) {
 	if (p_line_starts.empty()) return;
 	source_node_maps.clear();
 	source_special_caret_boundaries.clear();
@@ -1820,6 +1820,10 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 	if (editable_mode && layout.is_valid()) {
 		for (MarkdownSourceBlock& block : source_blocks) {
 			if (block.editable_source_offset < 0 || block.element.is_null() || !block.bounds.has_area()) continue;
+			// 空代码行在下面按内部行框注册，不能提前把带 padding 的 pre 外框作为光标
+			if (block.direct_code_editing && !block.element->query_selector_all(".dockit-empty-code-line").is_empty()) {
+				continue;
+			}
 			HTMLBoundary boundary{ block.element, 0 };
 			const int64_t rendered = layout->document_text_offset(boundary);
 			if (rendered < 0) continue;
@@ -1898,20 +1902,32 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			int64_t empty_code_index = 0;
 			for (TextProjectionSegment& segment : block.projection_segments) {
 				if (segment.kind != TextProjectionKind::EMPTY_INSERTION_POINT || segment.source_start < 0 ||
-					segment.projection_start < 0 || empty_code_index >= empty_code_lines.size()) continue;
+					empty_code_index >= empty_code_lines.size()) continue;
 				Ref<HTMLElement> empty_line = empty_code_lines[empty_code_index++];
 				if (empty_line.is_null()) continue;
 				HTMLBoundary boundary{ empty_line, 0 };
 				const int64_t rendered = layout->document_text_offset(boundary);
 				if (rendered < 0) continue;
+				segment.projection_start = rendered;
+				segment.projection_end = rendered;
 				source_special_caret_boundaries.try_emplace(segment.source_start, boundary);
 				rendered_special_caret_sources.try_emplace(rendered, segment.source_start);
 				special_rendered_caret_offsets.insert(rendered);
 				special_boundary_sources[boundary.node.ptr()].try_emplace(boundary.offset, segment.source_start);
-				Rect2 hit_bounds = empty_line->get_bounding_rect();
+				Rect2 empty_line_rect = empty_line->get_bounding_rect();
+				Rect2 hit_bounds = empty_line_rect;
 				Ref<HTMLElement> ancestor = empty_line;
 				while (ancestor.is_valid() && ancestor->get_tag_name() != "pre") ancestor = ancestor->get_parent();
-				if (ancestor.is_valid() && ancestor->get_bounding_rect().has_area()) hit_bounds = ancestor->get_bounding_rect();
+				if (ancestor.is_valid() && ancestor->get_bounding_rect().has_area()) {
+					hit_bounds = ancestor->get_bounding_rect();
+					if (!empty_line_rect.has_area()) {
+						const float left = layout->get_computed_style_property(ancestor, "border-left-width").to_float() +
+							layout->get_computed_style_property(ancestor, "padding-left").to_float();
+						const float top = layout->get_computed_style_property(ancestor, "border-top-width").to_float() +
+							layout->get_computed_style_property(ancestor, "padding-top").to_float();
+						empty_line_rect.position = hit_bounds.position + Vector2(left, top);
+					}
+				}
 				if (!hit_bounds.has_area()) continue;
 				HTMLVisualCaret stop;
 				stop.offset = rendered;
@@ -1919,8 +1935,13 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 				stop.has_boundary = true;
 				stop.trailing_affinity = true;
 				stop.visual_line = -1;
-				stop.rect = Rect2(empty_line->get_bounding_rect().position, Vector2(1.0f,
-					std::max(1.0f, empty_line->get_bounding_rect().size.y)));
+				const float line_box_height = std::max(1.0f, empty_line_rect.size.y);
+				const float font_height = p_theme.font.code_block.is_valid()
+					? p_theme.font.code_block->get_height(p_theme.font_size.code_block)
+					: float(p_theme.font_size.code_block);
+				const float caret_height = std::min(line_box_height, std::max(1.0f, font_height));
+				const float leading = std::max(0.0f, (line_box_height - caret_height) * 0.5f);
+				stop.rect = Rect2(empty_line_rect.position + Vector2(0.0f, leading), Vector2(1.0f, caret_height));
 				stop.hit_bounds = hit_bounds;
 				stop.valid = true;
 				editable_stops.push_back(stop);

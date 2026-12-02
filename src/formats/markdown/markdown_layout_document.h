@@ -199,7 +199,7 @@ class MarkdownLayoutDocument {
 	godot::String render_block(const MarkdownBlock& p_block, const MarkdownParseOptions& p_options,
 		const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid, int32_t p_source_line_offset = 0);
 	void rebuild_source_map(const godot::String& p_source, const std::vector<int64_t>& p_line_starts,
-		int32_t p_prefix_block_count);
+		int32_t p_prefix_block_count, const MarkdownThemeCache& p_theme);
 
 public:
 	void set_edit_selection(std::optional<godot::Vector2i> p_selection) { edit_selection = p_selection; edit_projection_index_valid = false; } // 设置需要展开源码的选区
