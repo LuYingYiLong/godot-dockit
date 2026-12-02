@@ -1366,7 +1366,7 @@ int32_t MarkdownLabelCanvas::get_layout_height() const {
 
 MarkdownParseOptions MarkdownLabelCanvas::get_parse_options() const {
 	const bool source_mode = label && (label->is_editable() || label->is_source_markup_selection_enabled());
-	return label != nullptr ? MarkdownParseOptions{ !source_mode && label->is_parsing_latex(), label->is_parsing_gfm(), !source_mode && label->is_parsing_html(), !source_mode && label->is_parsing_mermaid(), label->get_soft_break_mode() == MarkdownLabel::SOFT_BREAK_LINE_BREAK, source_mode } : MarkdownParseOptions();
+	return label != nullptr ? MarkdownParseOptions{ !source_mode && label->is_parsing_latex(), label->is_parsing_gfm(), !source_mode && label->is_parsing_html(), !source_mode && label->is_parsing_mermaid(), label->get_soft_break_mode() == MarkdownLabel::SOFT_BREAK_LINE_BREAK, source_mode, label->is_editable() } : MarkdownParseOptions();
 }
 
 void MarkdownLabelCanvas::parse_current_text_incremental() {

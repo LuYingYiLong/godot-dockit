@@ -434,7 +434,8 @@ bool MarkdownLabel::is_editable() const {
 void MarkdownLabel::insert_text_at_caret(const String& p_text) {
 	if (!editable) return;
 	ensure_controls(); canvas->close_edit_ime();
-	canvas->apply_edit(canvas->editor.replace(p_text));
+	canvas->rebuild_layout();
+	canvas->apply_edit(canvas->insert_edit_text(p_text));
 }
 
 void MarkdownLabel::delete_selection() {
@@ -659,6 +660,31 @@ Error MarkdownLabelCanvas::set_active_block_source_editing(bool p_enabled) {
 		return OK;
 	}
 	return ERR_DOES_NOT_EXIST;
+}
+
+bool MarkdownLabelCanvas::insert_edit_text(const String& p_text, int32_t p_merge_kind) {
+	const MarkdownLineContext line = line_context_at(editor.text, editor.start());
+	const String prefix = editor.text.substr(line.start, editor.start() - line.start) + p_text;
+	const MarkdownLineContext candidate = line_context_at(prefix, prefix.length());
+	const MarkdownBlock* code = direct_fenced_code_block_at(cached_blocks, editor.start());
+	const bool inside_code = code && editor.start() >= code->code_content_start;
+	// 围栏补全是一次源码事务，输入第三个标记时同时插入正文空行与闭合围栏
+	if (!inside_code && !active_source_edit_range && !p_text.is_empty() && !p_text.contains("\n") &&
+		editor.end() <= line.end && (candidate.body == "```" || candidate.body == "~~~")) {
+		String content_prefix = candidate.base_prefix;
+		if (candidate.list_item) content_prefix += String(" ").repeat(std::max<int64_t>(0,
+			candidate.continuation_prefix.length() - candidate.base_prefix.length()));
+		const String insertion = p_text + String("\n") + content_prefix + String("\n") + content_prefix + candidate.body +
+			(editor.end() < line.end ? String("\n") : String());
+		const int64_t body_start = editor.start() + p_text.length() + 1 + content_prefix.length();
+		const Vector2i before(editor.anchor, editor.caret);
+		editor.break_merge();
+		const bool changed = editor.replace(insertion, 0, before);
+		editor.select(body_start, body_start);
+		editor.update_last_edit_after_selection(body_start, body_start);
+		return changed;
+	}
+	return editor.replace(p_text, p_merge_kind);
 }
 
 void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
@@ -927,7 +953,11 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 	const bool extend = key->is_shift_pressed();
 	if (!active_source_edit_range && !editor.has_preedit() && editor.anchor == editor.caret) {
 		if (const MarkdownBlock* code_block = direct_fenced_code_block_at(cached_blocks, editor.caret)) {
-			const int64_t visible_caret = clamp_direct_code_caret(*code_block, editor.caret);
+			// 尚未闭合的起始围栏仍在源码输入阶段，不能把光标强制夹到代码正文
+			const MarkdownLineContext caret_line = line_context_at(editor.text, editor.caret);
+			const int64_t visible_caret = !code_block->is_fenced_code_closed &&
+				code_block->code_fence_open_start >= caret_line.start && code_block->code_fence_open_start <= caret_line.end
+				? editor.caret.offset : clamp_direct_code_caret(*code_block, editor.caret);
 			if (visible_caret != editor.caret) {
 				editor.select(visible_caret, visible_caret);
 				sync_edit_selection(false);
@@ -1123,7 +1153,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 	if (text_input) {
 		const String inserted = String::chr(unicode);
 		const bool composition_commit = editor.has_preedit() || editor.composition.awaiting_commit_event;
-		const bool changed = composition_commit ? editor.commit_composition_text(inserted) : editor.replace(inserted, 1);
+		const bool changed = composition_commit ? editor.commit_composition_text(inserted) : insert_edit_text(inserted, 1);
 		apply_edit(changed); edit_preferred_x.reset();
 		accept_event(); return true;
 	}
@@ -1282,9 +1312,13 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			current_line = std::max(0, int32_t(std::distance(source_line_starts.begin(), line_it)) - 1);
 		}
 		if (editor.anchor == editor.caret) {
-			if (!active_source_edit_range && editor.caret == line.end) {
+			if (!active_source_edit_range) {
 				String fence;
-				if (read_fence_opener(line.body, fence)) {
+				const MarkdownLineContext opener = line_context_at(editor.text.substr(0, editor.caret), editor.caret);
+				const MarkdownBlock* current_code = direct_fenced_code_block_at(cached_blocks, editor.caret);
+				const bool on_opening_line = current_code && current_code->code_fence_open_start >= line.start &&
+					current_code->code_fence_open_start <= line.end;
+				if ((!current_code || on_opening_line) && read_fence_opener(opener.body, fence)) {
 					String content_prefix = line.base_prefix;
 					if (line.list_item) content_prefix += String(" ").repeat(std::max<int64_t>(0,
 						line.continuation_prefix.length() - line.base_prefix.length()));
@@ -1311,11 +1345,12 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					sync_edit_selection();
 					edit_preferred_x.reset(); accept_event(); return true;
 				}
-				const String insertion = "\n" + content_prefix + "\n" + content_prefix + fence;
+				const String insertion = "\n" + content_prefix + "\n" + content_prefix + fence +
+					(editor.caret < line.end ? String("\n") : String());
 				const Vector2i before(editor.anchor, editor.caret);
 				editor.break_merge();
 				const bool changed = editor.replace(insertion, 0, before);
-				const int64_t body_start = line.end + 1 + content_prefix.length();
+				const int64_t body_start = before.y + 1 + content_prefix.length();
 				editor.select(body_start, body_start);
 				editor.update_last_edit_after_selection(body_start, body_start);
 				apply_edit(changed);
@@ -1330,9 +1365,10 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 							const int64_t body_start = code_block->code_content_start;
 							const Vector2i before(editor.anchor, editor.caret);
 							editor.break_merge();
-							const bool changed = editor.replace("\n", 0, before);
-							editor.select(body_start, body_start);
-							editor.update_last_edit_after_selection(body_start, body_start);
+							// 零正文源码仍显示一条空行，Enter 要增加第二条可编辑行
+							const bool changed = editor.replace("\n\n", 0, before);
+							editor.select(body_start + 1, body_start + 1);
+							editor.update_last_edit_after_selection(body_start + 1, body_start + 1);
 							apply_edit(changed);
 							edit_preferred_x.reset(); accept_event(); return true;
 						}

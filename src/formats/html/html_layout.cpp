@@ -1915,7 +1915,7 @@ dockit::HTMLCaretPosition HTMLLayout::resolve_caret(int64_t p_offset, bool p_tra
 	result.trailing_affinity = visual.trailing_affinity;
 	result.visual_line = visual.visual_line;
 	result.rect = visual.rect;
-	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.prefer_following_boundary);
 	result.valid = result.boundary.node.is_valid();
 	return result;
 }
@@ -1949,7 +1949,7 @@ dockit::HTMLCaretPosition HTMLLayout::hit_test_caret(const Vector2& p_position) 
 	result.trailing_affinity = visual.trailing_affinity;
 	result.visual_line = visual.visual_line;
 	result.rect = visual.rect;
-	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.prefer_following_boundary);
 	result.valid = result.boundary.node.is_valid();
 	return result;
 }
@@ -1965,7 +1965,7 @@ dockit::HTMLCaretPosition HTMLLayout::move_caret_horizontal(int64_t p_offset, bo
 	result.trailing_affinity = visual.trailing_affinity;
 	result.visual_line = visual.visual_line;
 	result.rect = visual.rect;
-	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.trailing_affinity);
+	result.boundary = visual.has_boundary ? visual.boundary : text_boundary_at(visual.offset, visual.prefer_following_boundary);
 	result.valid = result.boundary.node.is_valid();
 	return result;
 }

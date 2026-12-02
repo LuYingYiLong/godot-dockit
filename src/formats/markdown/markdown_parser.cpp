@@ -458,7 +458,7 @@ namespace {
 		return columns;
 	}
 
-	static std::optional<ListMarker> read_list_marker(const String& p_line, bool p_gfm) {
+	static std::optional<ListMarker> read_list_marker(const String& p_line, bool p_gfm, bool p_defer_empty_marker) {
 		ListMarker item;
 		const String trimmed = trim_left_indent(p_line);
 		if (trimmed.is_empty()) {
@@ -478,6 +478,11 @@ namespace {
 			item.marker = trimmed[end++];
 		}
 		else {
+			return std::nullopt;
+		}
+		// In the live editor, a bare marker is still an unfinished token. Wait for
+		// the user to type its delimiter whitespace before creating a list item.
+		if (p_defer_empty_marker && end == trimmed.length()) {
 			return std::nullopt;
 		}
 		if (end < trimmed.length() && trimmed[end] != ' ' && trimmed[end] != '\t') {
@@ -532,7 +537,7 @@ namespace {
 	// when a list contains raw HTML, preserving the list's marker and source ranges.
 	static std::optional<MarkdownBlock> parse_structured_list(const std::vector<String>& p_lines, int32_t p_start,
 		int32_t p_limit, const MarkdownParseOptions& p_options, int32_t& r_scan_end) {
-		const auto first = read_list_marker(p_lines[p_start], p_options.parse_gfm);
+		const auto first = read_list_marker(p_lines[p_start], p_options.parse_gfm, p_options.defer_empty_list_markers);
 		if (!first) {
 			return std::nullopt;
 		}
@@ -545,7 +550,7 @@ namespace {
 		bool contains_html = false;
 		bool contains_continuation = false;
 		while (index < p_limit) {
-			const auto marker = read_list_marker(p_lines[index], p_options.parse_gfm);
+			const auto marker = read_list_marker(p_lines[index], p_options.parse_gfm, p_options.defer_empty_list_markers);
 			if (!marker || marker->indent != first->indent || marker->marker != first->marker || marker->type != first->type) {
 				break;
 			}

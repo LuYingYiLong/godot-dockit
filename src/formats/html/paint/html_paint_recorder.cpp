@@ -1599,6 +1599,7 @@ void fragment() {
 					HTMLVisualCaret caret;
 					caret.offset = p_offset;
 					caret.trailing_affinity = p_trailing_affinity;
+					caret.prefer_following_boundary = p_offset < end;
 					caret.rect = rect;
 					caret.valid = true;
 					const float top = layout_bounds.has_area() ? layout_bounds.position.y : rect.position.y;

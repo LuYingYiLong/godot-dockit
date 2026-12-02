@@ -57,6 +57,7 @@ private:
 	double edit_caret_blink_elapsed = 0.0;
 	bool process_edit_input(const Ref<InputEvent>& p_event);
 	void apply_edit(bool p_text_changed, bool p_reveal_caret = true);
+	bool insert_edit_text(const String& p_text, int32_t p_merge_kind = 0);
 	void sync_edit_selection(bool p_reveal_caret = true);
 	void reset_edit_caret_blink();
 	Rect2 edit_caret_rect() const;

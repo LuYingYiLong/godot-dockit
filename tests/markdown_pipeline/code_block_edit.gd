@@ -124,23 +124,48 @@ func _run() -> void:
 	label.select_source(value_end, value_end)
 	_key(KEY_DELETE)
 	_check(label.text == protected_source, "Delete at the last code character removed the closing fence boundary")
+	var one_line_height: float = label.get_html_layout().get_body().query_selector("pre").get_bounding_rect().size.y
+	_key(KEY_ENTER)
+	var two_line_height: float = label.get_html_layout().get_body().query_selector("pre").get_bounding_rect().size.y
+	_check(two_line_height > one_line_height + 5.0, "Enter at the code-body end did not immediately create another visual line")
+	var new_line_caret: int = label.get_source_selection().y
+	_key(KEY_UP)
+	_check(label.get_source_selection().y < new_line_caret, "Up could not leave a newly inserted empty code line")
+	_key(KEY_DOWN)
+	_check(label.get_source_selection().y == new_line_caret, "Down could not navigate back to the trailing empty code line")
+	label.text = "Before\n\n```\n\n```\n\nAfter"
+	await process_frame
+	label.select_source(0, 0)
+	_canvas(label).grab_focus()
+	_key(KEY_DOWN)
+	_check(label.get_source_selection().y == label.text.find("```\n") + 4,
+		"Down from the preceding paragraph did not enter an empty code block")
+	_key(KEY_DOWN)
+	_check(label.get_source_selection().y == label.text.find("After"),
+		"Down could not leave an empty code block for the following paragraph: %s" % str(label.get_source_selection()))
+	_key(KEY_UP)
+	_check(label.get_source_selection().y == label.text.find("```\n") + 4,
+		"Up from the following paragraph did not enter an empty code block: %s" % str(label.get_source_selection()))
 
 	label.text = "```gdscript\n```"
 	await process_frame
 	var empty_caret: int = label.text.find("\n") + 1
 	label.select_source(empty_caret, empty_caret)
 	_canvas(label).grab_focus()
+	var empty_height: float = label.get_html_layout().get_body().query_selector("pre").get_bounding_rect().size.y
 	_key(KEY_ENTER)
 	await process_frame
-	_check(label.text == "```gdscript\n\n```", "Enter in an empty fenced block did not create a code-body line")
-	_check(label.get_source_selection() == Vector2i(empty_caret, empty_caret), "Enter in an empty fenced block left the caret on the hidden closing fence")
+	_check(label.text == "```gdscript\n\n\n```", "Enter in an empty fenced block did not create a second code-body line")
+	_check(label.get_source_selection() == Vector2i(empty_caret + 1, empty_caret + 1), "Enter in an empty fenced block did not move the caret to the new line")
+	_check(label.get_html_layout().get_body().query_selector("pre").get_bounding_rect().size.y > empty_height + 5.0,
+		"Enter in an empty fenced block did not immediately increase its visual line count")
 	label.undo()
 	await process_frame
 	_check(label.text == "```gdscript\n```", "Undo did not remove the line created in an empty code block")
 	_check(label.get_source_selection() == Vector2i(empty_caret, empty_caret), "Undo did not restore the empty code block caret")
 	label.redo()
 	await process_frame
-	_check(label.text == "```gdscript\n\n```", "Redo did not restore the empty code-body line")
+	_check(label.text == "```gdscript\n\n\n```", "Redo did not restore the second empty code-body line")
 
 	label.visible = false
 	var empty_label: MarkdownLabel = MarkdownLabel.new()

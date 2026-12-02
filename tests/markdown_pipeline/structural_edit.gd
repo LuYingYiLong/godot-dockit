@@ -98,9 +98,25 @@ func _run() -> void:
 	_check(label.text == "|1|\n", "Enter in a Markdown table source row inserted more than one newline")
 	label.insert_text_at_caret("|--|")
 	_key(KEY_ENTER)
-	_check(label.text == "|1|\n|--|\n|  |\n", "Enter after a table separator did not create a new empty row")
+	_check(label.text == "|1|\n|--|\n|  |", "Enter after a table separator did not create a new empty row")
 	label.insert_text_at_caret("Math")
 	_check(label.get_rendered_html().contains("<table"), "Contiguous table rows did not become a rendered Markdown table")
+	label.text = ""
+	await process_frame
+	label.select_source(0, 0)
+	label.insert_text_at_caret("1.")
+	_check(not label.get_rendered_html().contains("<ol"), "A bare ordered-list marker was rendered before its delimiter space")
+	label.insert_text_at_caret(" ")
+	_check(label.get_rendered_html().contains("<ol"), "An ordered list did not activate after its delimiter space")
+	label.insert_text_at_caret("item")
+	_check(label.get_rendered_html().contains("item"), "An ordered list item lost text typed after its delimiter")
+	label.text = ""
+	await process_frame
+	label.select_source(0, 0)
+	label.insert_text_at_caret("-")
+	_check(not label.get_rendered_html().contains("<ul"), "A bare unordered-list marker was rendered before its delimiter space")
+	label.insert_text_at_caret(" ")
+	_check(label.get_rendered_html().contains("<ul"), "An unordered list did not activate after its delimiter space")
 	label.text = source
 	await process_frame
 	var beta_start: int = label.text.find("Two")
@@ -218,10 +234,35 @@ func _run() -> void:
 		"An unfinished code fence hid following content before Enter confirmed it")
 	_key(KEY_ENTER)
 	_check(label.text == "Before\n\n```gdscript\n\n```\nAfter",
-		"Enter after a fenced-code opener did not insert an empty body and matching close before following content")
+		"Enter after a fenced-code opener did not insert an empty body and matching close before following content: " + label.text.c_escape())
 	var empty_fence_caret: int = "Before\n\n```gdscript\n".length()
 	_check(label.get_source_selection() == Vector2i(empty_fence_caret, empty_fence_caret),
 		"Creating a fenced code block did not place the caret in its body")
+	label.text = "Before\n\nAfter"
+	await process_frame
+	label.select_source("Before\n\n".length(), "Before\n\n".length())
+	_key(KEY_NONE, false, 96)
+	_key(KEY_NONE, false, 96)
+	_check(not label.get_rendered_html().contains("<pre"), "Two backticks created a code block prematurely")
+	_key(KEY_NONE, false, 96)
+	_check(label.text == "Before\n\n```\n\n```\nAfter",
+		"Typing a third backtick did not immediately create a complete empty fenced block")
+	_check(label.get_source_selection() == Vector2i("Before\n\n```\n".length(), "Before\n\n```\n".length()),
+		"A bare fenced code block did not place the caret in its body")
+	_check(label.get_rendered_html().contains("<pre") and label.get_rendered_html().contains("After"),
+		"Auto-completed code block swallowed the following paragraph")
+	label.undo()
+	_check(label.text == "Before\n\n``After", "Undo did not revert fence completion as a single transaction")
+	label.redo()
+	_check(label.text == "Before\n\n```\n\n```\nAfter", "Redo did not restore the completed fence")
+	label.text = ""
+	await process_frame
+	label.select_source(0, 0)
+	label.insert_text_at_caret("~~~")
+	_check(label.text == "~~~\n\n~~~" and label.get_source_selection() == Vector2i(4, 4),
+		"Tilde fence completion did not preserve an empty code body and its caret")
+	label.insert_text_at_caret("```")
+	_check(label.text == "~~~\n```\n~~~", "Typing fence characters inside code recursively completed another block")
 	label.text = "# Heading\n\nExisting paragraph"
 	await process_frame
 	label.select_source("# Heading".length(), "# Heading".length())

@@ -17,6 +17,8 @@ namespace dockit {
 		godot::Rect2 hit_bounds;
 		bool has_boundary = false;
 		bool trailing_affinity = false;
+		// DOM 边界归属由当前文字片段决定，不能用双向文字的光标亲和性推断
+		bool prefer_following_boundary = true;
 		int32_t visual_line = -1;
 		godot::Rect2 rect;
 		bool valid = false;

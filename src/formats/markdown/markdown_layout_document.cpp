@@ -1027,7 +1027,7 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				if (edit_composition && composition_from == empty_source_offset)
 					return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" + render_empty_edit_line(empty_source_offset) + "</code></pre>";
 				String insertion_point;
-				if (empty_source_offset >= 0 && !source_mapping_contexts.empty()) {
+				if (empty_source_offset >= 0) {
 					TextProjectionSegment insertion;
 					insertion.source_start = empty_source_offset;
 					insertion.source_end = empty_source_offset;
@@ -1039,8 +1039,12 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				"<span class=\"dockit-empty-code-line\" aria-hidden=\"true\" style=\"display:inline-block;width:1px;height:1lh;line-height:1lh;vertical-align:top\"></span>" +
 					insertion_point + "</code></pre>";
 			}
-			return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" +
-				mapped_code(p_block.text, code_offsets, empty_source_offset) + "</code></pre>";
+			String code_body = mapped_code(p_block.text, code_offsets, empty_source_offset);
+			// pre 末尾的换行不会自行形成可导航的空行，需要保留无字符的行框和源码插入点
+			if (editable_mode && p_block.text.ends_with("\n") && code_offsets && !code_offsets->empty()) {
+				code_body += render_empty_edit_line(code_offsets->back() + 1);
+			}
+			return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" + code_body + "</code></pre>";
 		}
 		case MARKDOWN_BLOCK_LATEX: {
 			if (p_options.literal_extensions) return "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
