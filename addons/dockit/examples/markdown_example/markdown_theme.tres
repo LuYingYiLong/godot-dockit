@@ -32,13 +32,12 @@ variation_transform = Transform2D(1, 0.3, 0, 1, 0, 0)
 font_names = PackedStringArray("Sans-Serif")
 subpixel_positioning = 0
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_yrhcw"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_jkt6g"]
 content_margin_left = 16.0
 content_margin_top = 16.0
 content_margin_right = 8.0
 content_margin_bottom = 16.0
 bg_color = Color(0, 0, 0, 0.19607843)
-draw_center = false
 border_width_left = 2
 border_color = Color(0.45840496, 0.45840508, 0.45840478, 1)
 
@@ -153,7 +152,7 @@ MarkdownLabel/fonts/h6_font = SubResource("SystemFont_4g44v")
 MarkdownLabel/fonts/italic_font = SubResource("FontVariation_tmptv")
 MarkdownLabel/fonts/table_header_font = SubResource("SystemFont_4g44v")
 MarkdownLabel/fonts/text_font = SubResource("SystemFont_yrhcw")
-MarkdownLabel/styles/blockquote_nested = SubResource("StyleBoxFlat_yrhcw")
+MarkdownLabel/styles/blockquote_nested = SubResource("StyleBoxFlat_jkt6g")
 MarkdownLabel/styles/blockquote_panel = SubResource("StyleBoxFlat_1df28")
 MarkdownLabel/styles/code_block_panel = SubResource("StyleBoxFlat_px6ft")
 MarkdownLabel/styles/highlight = SubResource("StyleBoxFlat_mmiqc")

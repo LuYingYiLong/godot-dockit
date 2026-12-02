@@ -60,12 +60,22 @@ struct MarkdownCodeLineSource {
 	int64_t source_indent_end = -1;
 };
 
+struct MarkdownBlockQuoteLineSource {
+	String prefix;
+	int64_t prefix_start = -1;
+	int64_t prefix_end = -1;
+	int64_t content_start = -1;
+	int64_t line_end = -1;
+};
+
 struct MarkdownBlock {
 	MarkdownBlockType type = MARKDOWN_BLOCK_PARAGRAPH;
 	String text;
 	String argument;
 	PackedStringArray items;
 	std::vector<MarkdownFootnoteDefinition> footnotes;
+	std::vector<int64_t> text_source_offsets;
+	std::vector<MarkdownBlockQuoteLineSource> blockquote_lines;
 	std::vector<PackedStringArray> rows;
 	std::vector<std::vector<MarkdownTableCellSource>> table_cell_sources;
 	std::vector<int32_t> column_alignments;
@@ -89,7 +99,9 @@ struct MarkdownBlock {
 	bool is_fenced_code = false;
 	bool is_fenced_code_closed = false;
 	bool code_source_offsets_absolute = false;
+	bool code_source_offsets_mapped = false;
 	bool is_edit_placeholder = false;
+	bool is_blockquote_empty_line = false;
 	bool is_edit_composition = false;
 	int64_t composition_start = -1;
 	int64_t composition_end = -1;
@@ -320,6 +332,12 @@ std::vector<MarkdownBlock> parse_markdown_blocks(
 	int32_t p_max_lines = INT_MAX,
 	const MarkdownParseOptions& p_options = {}
 );																								// 按指定选项解析 Markdown 并返回块列表
+
+std::vector<MarkdownBlock> parse_markdown_blocks_with_sources(
+	const String& p_text,
+	const MarkdownParseOptions& p_options,
+	const std::vector<int64_t>& p_source_offsets
+);																								// 使用逐字符源码偏移解析递归内容
 
 // 内联跨度解析结果
 struct MarkdownInlineSpanParseResult {

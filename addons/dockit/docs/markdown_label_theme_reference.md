@@ -92,7 +92,7 @@ Add these items under **Font Sizes** in the Theme editor. In a `.tres` Theme res
 | `inline_code` | StyleBox | Inline code background |
 | `code_block_panel` | StyleBox | Code block background and border |
 | `blockquote_panel` | StyleBox | Blockquote panel with a colored left border |
-| `blockquote_nested` | StyleBox | Transparent panel for nested blockquotes |
+| `blockquote_nested` | StyleBox | StyleBox applied to nested blockquotes; its color, border, and fill depend on the assigned resource |
 | `search_result` | StyleBox | Search match background |
 | `highlight` | StyleBox | Background of highlighted text |
 | `separator` | StyleBox | Horizontal separator style |

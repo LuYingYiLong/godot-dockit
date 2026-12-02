@@ -1087,6 +1087,18 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					return true;
 				}
 			}
+			if (code == KEY_BACKSPACE && !shortcut && editor.anchor == editor.caret) {
+				const MarkdownLineContext line = line_context_at(editor.text, editor.caret);
+				if (line.quote && !line.list_item && line.body.strip_edges().is_empty()) {
+					const int64_t last_quote = line.base_prefix.rfind(">");
+					if (last_quote >= 0) {
+						const String reduced_prefix = line.base_prefix.substr(0, last_quote);
+						editor.select(line.start, line.start + line.base_prefix.length());
+						apply_edit(editor.replace(reduced_prefix));
+						edit_preferred_x.reset(); accept_event(); return true;
+					}
+				}
+			}
 			const Vector2i before(editor.anchor, editor.caret);
 			if (editor.start() == editor.end()) {
 				editor.anchor = dockit::TextEditPosition{ editor.caret.offset, editor.get_revision(), dockit::TextPositionAffinity::BEFORE };

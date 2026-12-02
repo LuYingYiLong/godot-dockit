@@ -155,6 +155,19 @@ func _run() -> void:
 	var empty_pre_rect: Rect2 = empty_pre.get_bounding_rect() if empty_pre != null else Rect2()
 	_check(empty_pre != null and empty_pre_rect.size.y > 0.0,
 		"An empty code block did not create DOM geometry for its caret stop")
+	empty_label.text = "```gdscript\nM\n```"
+	await process_frame
+	await process_frame
+	var normal_pre: HTMLElement = empty_label.get_html_layout().get_body().query_selector("pre")
+	var normal_pre_height: float = normal_pre.get_bounding_rect().size.y if normal_pre != null else 0.0
+	empty_label.text = "```gdscript\n```"
+	await process_frame
+	await process_frame
+	empty_layout = empty_label.get_html_layout()
+	empty_pre = empty_layout.get_body().query_selector("pre")
+	empty_pre_rect = empty_pre.get_bounding_rect() if empty_pre != null else Rect2()
+	_check(normal_pre_height > 0.0 and absf(empty_pre_rect.size.y - normal_pre_height) <= 1.5,
+		"The virtual empty code line did not preserve one actual code-font line height: %s vs %s" % [str(empty_pre_rect.size.y), str(normal_pre_height)])
 	if empty_pre != null:
 		var empty_canvas: Control = _canvas(empty_label)
 		var empty_position: Vector2 = empty_canvas.global_position + empty_pre_rect.get_center()
@@ -172,6 +185,34 @@ func _run() -> void:
 		var empty_body_start: int = empty_label.text.find("\n") + 1
 		_check(empty_label.get_source_selection() == Vector2i(empty_body_start, empty_body_start),
 			"Clicking an empty code block did not place the caret in its body: got %s, expected %d at %s" % [str(empty_label.get_source_selection()), empty_body_start, str(empty_pre_rect)])
+	empty_label.text = "> ```gdscript\n> M\n> ```"
+	await process_frame
+	await process_frame
+	var nested_pre: HTMLElement = empty_label.get_html_layout().get_body().query_selector("pre")
+	var nested_pre_height: float = nested_pre.get_bounding_rect().size.y if nested_pre != null else 0.0
+	empty_label.text = "> ```gdscript\n> ```"
+	await process_frame
+	await process_frame
+	var nested_empty_pre: HTMLElement = empty_label.get_html_layout().get_body().query_selector("pre")
+	var nested_empty_rect: Rect2 = nested_empty_pre.get_bounding_rect() if nested_empty_pre != null else Rect2()
+	_check(nested_pre_height > 0.0 and absf(nested_empty_rect.size.y - nested_pre_height) <= 1.5,
+		"An empty fenced code block inside a quote did not preserve a code-font line height")
+	var nested_empty_canvas: Control = _canvas(empty_label)
+	var nested_empty_position: Vector2 = nested_empty_canvas.global_position + nested_empty_rect.get_center()
+	var nested_empty_down: InputEventMouseButton = InputEventMouseButton.new()
+	nested_empty_down.button_index = MOUSE_BUTTON_LEFT
+	nested_empty_down.pressed = true
+	nested_empty_down.position = nested_empty_position
+	nested_empty_down.global_position = nested_empty_position
+	root.push_input(nested_empty_down, true)
+	var nested_empty_up: InputEventMouseButton = InputEventMouseButton.new()
+	nested_empty_up.button_index = MOUSE_BUTTON_LEFT
+	nested_empty_up.position = nested_empty_position
+	nested_empty_up.global_position = nested_empty_position
+	root.push_input(nested_empty_up, true)
+	var nested_empty_body_start: int = empty_label.text.rfind("> ```") + 2
+	_check(empty_label.get_source_selection() == Vector2i(nested_empty_body_start, nested_empty_body_start),
+		"Clicking an empty fenced code block inside a quote did not map its virtual line to the code body")
 	label.visible = true
 
 	label.size = Vector2(360.0, 180.0)

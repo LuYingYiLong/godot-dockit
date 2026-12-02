@@ -82,7 +82,7 @@ namespace {
 
 	static void mark_nested_code_source_offsets_relative(std::vector<MarkdownBlock>& p_blocks) {
 		for (MarkdownBlock& block : p_blocks) {
-			if (block.type == MARKDOWN_BLOCK_CODE) block.code_source_offsets_absolute = false;
+			if (block.type == MARKDOWN_BLOCK_CODE && !block.code_source_offsets_mapped) block.code_source_offsets_absolute = false;
 			mark_nested_code_source_offsets_relative(block.children);
 			for (MarkdownListItem& item : block.list_items) mark_nested_code_source_offsets_relative(item.children);
 		}
@@ -298,6 +298,14 @@ namespace {
 
 		r_content = trimmed_left.substr(pos);
 		return true;
+	}
+
+	static int32_t blockquote_prefix_length(const String& p_line) {
+		const int32_t indent = get_indent(p_line);
+		if (indent >= p_line.length() || p_line[indent] != '>') return -1;
+		int32_t end = indent + 1;
+		if (end < p_line.length() && (p_line[end] == ' ' || p_line[end] == '\t')) ++end;
+		return end;
 	}
 
 	static int32_t get_blockquote_depth(const String& p_line) {
@@ -649,6 +657,7 @@ uint64_t compute_block_hash(const MarkdownBlock& p_block) {
 	if (p_block.type == MARKDOWN_BLOCK_CODE) {
 		to_hash += p_block.end_line > 0 ? "|closed" : "|open";
 		to_hash += p_block.code_source_offsets_absolute ? "|absolute-code-map" : "|relative-code-map";
+		to_hash += p_block.code_source_offsets_mapped ? "|mapped-code-context" : "|local-code-context";
 		if (p_block.code_source_start >= 0) {
 			to_hash += "|body" + String::num_int64(p_block.code_content_start - p_block.code_source_start) + ":" +
 				String::num_int64(p_block.code_content_end - p_block.code_source_start);
@@ -680,6 +689,9 @@ uint64_t compute_block_hash(const MarkdownBlock& p_block) {
 	for (int32_t i = 0; i < static_cast<int32_t>(p_block.item_levels.size()); i++) {
 		to_hash += "|l" + String::num_int64(p_block.item_levels[i]);
 	}
+	for (const MarkdownBlockQuoteLineSource& line : p_block.blockquote_lines)
+		to_hash += "|q" + line.prefix + ":" + String::num_int64(line.content_start - line.prefix_start) + ":" +
+			String::num_int64(line.line_end - line.prefix_start);
 	for (const MarkdownBlock& child : p_block.children) {
 		to_hash += "|c" + String::num_uint64(compute_block_hash(child));
 	}
@@ -1406,7 +1418,8 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 }
 
 static MarkdownParseResult parse_markdown_document_from_offset(const String& p_text, int64_t p_start_offset,
-	const MarkdownParserState* p_initial_state, int32_t p_max_lines, const MarkdownParseOptions& p_options) {
+	const MarkdownParserState* p_initial_state, int32_t p_max_lines, const MarkdownParseOptions& p_options,
+	const std::vector<int64_t>* p_source_offsets = nullptr) {
 	std::vector<String> lines;
 	std::vector<String> html_source_lines;
 	std::vector<int64_t> source_line_starts;
@@ -1437,6 +1450,11 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 	bool code_fence_closed = false;
 	std::vector<String> blockquote_lines;
 	std::vector<int32_t> blockquote_depths;
+	std::vector<MarkdownBlockQuoteLineSource> blockquote_line_sources;
+	std::vector<int64_t> blockquote_text_source_offsets;
+	std::vector<int64_t> blockquote_source_line_starts;
+	std::vector<int32_t> blockquote_prefix_lengths;
+	std::vector<String> blockquote_source_lines;
 	int32_t blockquote_line = 0;
 	std::vector<String> task_items;
 	std::vector<bool> task_checked_vec;
@@ -1452,6 +1470,25 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 	int32_t index = 0;
 	int32_t latex_scan_boundary = 0;
 	int32_t html_list_scan_end = 0;
+	auto mapped_source_offset = [&](int64_t p_local_offset) -> int64_t {
+		if (p_source_offsets != nullptr && p_local_offset >= 0 && p_local_offset < int64_t(p_source_offsets->size()))
+			return (*p_source_offsets)[p_local_offset];
+		return p_local_offset;
+	};
+	auto mapped_source_end = [&](int64_t p_local_end) -> int64_t {
+		if (p_source_offsets == nullptr) return p_local_end;
+		if (p_local_end > 0 && p_local_end - 1 < int64_t(p_source_offsets->size()))
+			return (*p_source_offsets)[p_local_end - 1] + 1;
+		return p_source_offsets->empty() ? 0 : p_source_offsets->back() + 1;
+	};
+		auto mapped_source_point = [&](int64_t p_local_offset) -> int64_t {
+			if (p_source_offsets != nullptr && p_local_offset >= int64_t(p_source_offsets->size()))
+				return mapped_source_end(p_local_offset);
+			return mapped_source_offset(p_local_offset);
+		};
+		auto mapped_source_boundary = [&](int64_t p_local_offset) -> int64_t {
+			return p_local_offset < 0 ? p_local_offset : mapped_source_end(p_local_offset);
+		};
 
 	auto flush_paragraph = [&]() {
 		if (!paragraph_accumulator.is_empty()) {
@@ -1471,25 +1508,53 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			block.type = MARKDOWN_BLOCK_BLOCKQUOTE;
 			String text;
 			for (int32_t i = 0; i < static_cast<int32_t>(blockquote_lines.size()); i++) {
-				if (i > 0 && (p_options.parse_html || !text.is_empty())) {
+				if (i > 0) {
 					text += "\n";
+					const int64_t local_line_end = blockquote_source_line_starts[i - 1] + blockquote_source_lines[i - 1].length();
+					blockquote_text_source_offsets.push_back(mapped_source_offset(local_line_end));
 				}
 				text += blockquote_lines[i];
+				const int64_t source_line_start = blockquote_source_line_starts[i];
+				const int32_t prefix_length = blockquote_prefix_lengths[i];
+				for (int64_t offset = 0; offset < blockquote_lines[i].length(); ++offset)
+					blockquote_text_source_offsets.push_back(mapped_source_offset(source_line_start + prefix_length + offset));
 			}
 			block.text = text;
+			block.text_source_offsets = blockquote_text_source_offsets;
+			block.blockquote_lines = blockquote_line_sources;
 			block.line = blockquote_line;
-			if (p_options.parse_html) {
-				block.end_line = blockquote_line + static_cast<int32_t>(blockquote_lines.size()) - 1;
+			block.end_line = blockquote_line + static_cast<int32_t>(blockquote_lines.size()) - 1;
+			if (!blockquote_line_sources.empty()) {
+				block.source_start = blockquote_line_sources.front().prefix_start;
+				block.source_end = blockquote_line_sources.back().line_end;
 			}
 			block.level = 1;
 			for (int32_t di = 0; di < static_cast<int32_t>(blockquote_depths.size()); di++) {
 				block.item_levels.push_back(blockquote_depths[di]);
 			}
-			block.children = parse_markdown_blocks(text, nullptr, INT_MAX, p_options);
-			mark_nested_code_source_offsets_relative(block.children);
+			block.children = parse_markdown_blocks_with_sources(text, p_options, blockquote_text_source_offsets);
+			for (size_t line_index = 0; line_index < blockquote_lines.size(); ++line_index) {
+				if (!blockquote_lines[line_index].strip_edges().is_empty()) continue;
+				MarkdownBlock empty_line;
+				empty_line.type = MARKDOWN_BLOCK_PARAGRAPH;
+				empty_line.line = static_cast<int32_t>(line_index) + 1;
+				empty_line.end_line = empty_line.line;
+				empty_line.source_start = blockquote_line_sources[line_index].content_start;
+				empty_line.source_end = blockquote_line_sources[line_index].line_end;
+				empty_line.is_edit_placeholder = true;
+				empty_line.is_blockquote_empty_line = true;
+				const auto position = std::lower_bound(block.children.begin(), block.children.end(), empty_line.line,
+					[](const MarkdownBlock& p_child, int32_t p_line) { return p_child.line < p_line; });
+				block.children.insert(position, std::move(empty_line));
+			}
 			blocks.push_back(block);
 			blockquote_lines.clear();
 			blockquote_depths.clear();
+			blockquote_line_sources.clear();
+			blockquote_text_source_offsets.clear();
+			blockquote_source_line_starts.clear();
+			blockquote_prefix_lengths.clear();
+			blockquote_source_lines.clear();
 			blockquote_line = 0;
 		}
 		};
@@ -1538,35 +1603,36 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			block.is_fenced_code = code_source_start >= 0;
 			block.is_fenced_code_closed = code_fence_closed;
 			block.code_source_offsets_absolute = code_source_start >= 0;
-			block.code_source_start = code_source_start;
-			block.code_source_end = code_source_end >= 0 ? code_source_end : p_text.length();
-			block.code_content_start = code_content_start;
-			block.code_content_end = code_content_end >= 0 ? code_content_end : p_text.length();
-			block.code_fence_open_start = code_fence_open_start;
-			block.code_fence_open_end = code_fence_open_end;
-			block.code_language_start = code_language_start;
-			block.code_language_end = code_language_end;
-			block.code_fence_close_start = code_fence_close_start;
-			block.code_fence_close_end = code_fence_close_end;
+			block.code_source_offsets_mapped = p_source_offsets != nullptr;
+			block.code_source_start = mapped_source_point(code_source_start);
+			block.code_source_end = mapped_source_boundary(code_source_end >= 0 ? code_source_end : p_text.length());
+			block.code_content_start = mapped_source_point(code_content_start);
+			block.code_content_end = mapped_source_boundary(code_content_end >= 0 ? code_content_end : p_text.length());
+			block.code_fence_open_start = mapped_source_point(code_fence_open_start);
+			block.code_fence_open_end = mapped_source_boundary(code_fence_open_end);
+			block.code_language_start = mapped_source_point(code_language_start);
+			block.code_language_end = mapped_source_boundary(code_language_end);
+			block.code_fence_close_start = mapped_source_point(code_fence_close_start);
+			block.code_fence_close_end = mapped_source_boundary(code_fence_close_end);
 			const int32_t fence_indent = std::min<int32_t>(state.fence_indent, 3);
 			for (size_t line_index = 0; line_index < code_lines.size(); ++line_index) {
 				if (line_index > 0) {
 					block.text += "\n";
-					block.code_text_source_offsets.push_back(code_line_source_starts[line_index] - 1);
+					block.code_text_source_offsets.push_back(mapped_source_point(code_line_source_starts[line_index] - 1));
 				}
 				const String& line = code_lines[line_index];
 				int32_t stripped_indent = 0;
 				while (stripped_indent < fence_indent && stripped_indent < line.length() && line[stripped_indent] == ' ') ++stripped_indent;
 				MarkdownCodeLineSource line_source;
-				line_source.source_start = code_line_source_starts[line_index];
-				line_source.source_end = line_source.source_start + line.length();
+				line_source.source_start = mapped_source_point(code_line_source_starts[line_index]);
+				line_source.source_end = mapped_source_end(code_line_source_starts[line_index] + line.length());
 				line_source.indent_start = line_source.source_start;
-				line_source.indent_end = line_source.source_start + stripped_indent;
-				line_source.source_indent_end = line_source.source_start + get_indent(line);
+				line_source.indent_end = mapped_source_end(code_line_source_starts[line_index] + stripped_indent);
+				line_source.source_indent_end = mapped_source_end(code_line_source_starts[line_index] + get_indent(line));
 				block.code_lines.push_back(line_source);
 				for (int32_t character = stripped_indent; character < line.length(); ++character) {
 					block.text += String::chr(line[character]);
-					block.code_text_source_offsets.push_back(line_source.source_start + character);
+					block.code_text_source_offsets.push_back(mapped_source_point(code_line_source_starts[line_index] + character));
 				}
 			}
 			blocks.push_back(block);
@@ -2011,6 +2077,19 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			int32_t bq_depth = get_blockquote_depth(line);
 			blockquote_depths.push_back(bq_depth);
 			blockquote_lines.push_back(blockquote_content);
+			const String& blockquote_source_line = p_options.parse_html ? html_source_lines[index] : line;
+			const int32_t prefix_length = blockquote_prefix_length(blockquote_source_line);
+			const int64_t local_source_line_start = source_line_starts[index];
+			MarkdownBlockQuoteLineSource quote_line;
+			quote_line.prefix = blockquote_source_line.substr(0, std::max<int32_t>(0, prefix_length));
+			quote_line.prefix_start = mapped_source_offset(local_source_line_start);
+			quote_line.prefix_end = mapped_source_end(local_source_line_start + std::max<int32_t>(0, prefix_length));
+			quote_line.content_start = quote_line.prefix_end;
+			quote_line.line_end = mapped_source_end(local_source_line_start + blockquote_source_line.length());
+			blockquote_line_sources.push_back(quote_line);
+			blockquote_source_line_starts.push_back(local_source_line_start);
+			blockquote_prefix_lengths.push_back(std::max<int32_t>(0, prefix_length));
+			blockquote_source_lines.push_back(blockquote_source_line);
 			index++;
 			continue;
 		}
@@ -2127,6 +2206,11 @@ MarkdownParseResult parse_markdown_document(const String& p_text, const Markdown
 
 std::vector<MarkdownBlock> parse_markdown_blocks(const String& p_text, const MarkdownParserState* p_initial_state, int32_t p_max_lines, const MarkdownParseOptions& p_options) {
 	return parse_markdown_document(p_text, p_initial_state, p_max_lines, p_options).blocks;
+}
+
+std::vector<MarkdownBlock> parse_markdown_blocks_with_sources(const String& p_text, const MarkdownParseOptions& p_options,
+	const std::vector<int64_t>& p_source_offsets) {
+	return parse_markdown_document_from_offset(p_text, 0, nullptr, INT_MAX, p_options, &p_source_offsets).blocks;
 }
 
 int32_t find_reparse_line(const std::vector<MarkdownBlock>& p_blocks, int32_t p_line_count, const MarkdownParserState& p_state, int32_t p_max_unstable_lines) {

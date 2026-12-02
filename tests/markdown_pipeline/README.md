@@ -38,7 +38,12 @@ and Tab/Enter cell navigation.
 
 Run `--script code_block_edit.gd` to check direct editing of top-level fenced
 code, character-to-source hit testing, multi-line indentation, undo/redo, Enter
-inside code, empty blocks, and protection of the hidden fence boundaries.
+inside code, empty block line metrics, and protection of the hidden fence boundaries.
+
+Run `--script blockquote_edit.gd` to check nested quote prefix reveal, caret-row
+behavior during multi-line selections, and source mapping through three quote levels.
+Run `--script blockquote_paint.gd` to check nested StyleBox colors in the rendered
+pixels.
 
 With HTMLLayout statistics enabled, `markdown_parse_count` counts parsed candidate
 groups, and `markdown_retained_node_count` / `markdown_rebuilt_node_count` count

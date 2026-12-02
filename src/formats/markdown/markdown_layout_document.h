@@ -39,6 +39,7 @@ struct MarkdownEditRevealRule {
 		MARKER_PAIR,
 		RANGE,
 		LIST_ITEM,
+		LINE_PREFIX,
 	};
 
 	Kind kind = RANGE;
@@ -109,6 +110,12 @@ struct MarkdownSourceCaretLookup {
 };
 
 class MarkdownLayoutDocument {
+	struct SourceMappingContext {
+		godot::String text;
+		std::vector<int64_t> offsets;
+		int64_t cursor = 0;
+	};
+
 	struct EditProjectionIndexEntry {
 		int64_t source_start = -1;
 		int64_t source_end = -1;
@@ -126,6 +133,9 @@ class MarkdownLayoutDocument {
 	std::vector<MarkdownSourceCaretBoundary> rendered_source_boundaries;
 	std::vector<MarkdownSourceCaretLookup> source_caret_lookup;
 	std::vector<EditProjectionIndexEntry> edit_projection_entries;
+	std::vector<SourceMappingContext> source_mapping_contexts;
+	std::vector<MarkdownBlockQuoteLineSource> active_blockquote_prefixes;
+	std::unordered_set<int64_t> rendered_blockquote_prefixes;
 	std::vector<int64_t> edit_projection_prefix_max_end;
 	std::vector<std::pair<int64_t, int64_t>> editable_blank_lines;
 	int64_t active_empty_source_line = -1;
@@ -180,6 +190,8 @@ class MarkdownLayoutDocument {
 	void rebuild_edit_projection_index();
 	int64_t active_empty_source_line_for(const std::optional<godot::Vector2i>& p_selection) const;
 	bool record_edit_reveal_rule(const MarkdownEditRevealRule& p_rule);
+	void append_blockquote_prefixes(godot::String& r_text, std::vector<int64_t>& r_sources, int64_t p_source_offset);
+	godot::String render_blockquote_prefixes_at(int64_t p_source_offset);
 
 	godot::String render_inline(const godot::String& p_text, const MarkdownParseOptions& p_options,
 		const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid,

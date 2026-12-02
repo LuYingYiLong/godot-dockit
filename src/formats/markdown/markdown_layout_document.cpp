@@ -185,6 +185,10 @@ bool MarkdownLayoutDocument::edit_reveal_rule_active(const MarkdownEditRevealRul
 			? contains_caret(from, p_rule.first_start, p_rule.first_end, true)
 			: overlaps_selection(from, to, p_rule.first_start, p_rule.second_end);
 	}
+	else if (p_rule.kind == MarkdownEditRevealRule::LINE_PREFIX) {
+		const int64_t caret = p_selection->y;
+		active = caret >= p_rule.first_start && caret <= p_rule.first_end;
+	}
 	else {
 		active = from == to
 			? contains_caret(from, p_rule.first_start, p_rule.first_end, p_rule.include_first_end)
@@ -213,6 +217,39 @@ bool MarkdownLayoutDocument::block_source_expanded(const MarkdownSourceBlock& p_
 bool MarkdownLayoutDocument::record_edit_reveal_rule(const MarkdownEditRevealRule& p_rule) {
 	if (collecting_edit_reveal_rules) collecting_edit_reveal_rules->push_back(p_rule);
 	return edit_reveal_rule_active(p_rule, edit_selection, true);
+}
+
+void MarkdownLayoutDocument::append_blockquote_prefixes(String& r_text, std::vector<int64_t>& r_sources,
+	int64_t p_source_offset) {
+	if (!editable_mode || !edit_selection || p_source_offset < 0) return;
+	for (const MarkdownBlockQuoteLineSource& prefix : active_blockquote_prefixes) {
+		if (prefix.prefix.is_empty() || prefix.content_start < 0 || prefix.line_end < p_source_offset ||
+			prefix.content_start > p_source_offset) continue;
+		if (rendered_blockquote_prefixes.find(prefix.prefix_start) != rendered_blockquote_prefixes.end()) continue;
+		MarkdownEditRevealRule rule;
+		rule.kind = MarkdownEditRevealRule::LINE_PREFIX;
+		rule.first_start = prefix.prefix_start;
+		rule.first_end = prefix.line_end;
+		if (edit_selection->y < rule.first_start || edit_selection->y > rule.first_end) continue;
+		rendered_blockquote_prefixes.insert(prefix.prefix_start);
+		for (int64_t i = 0; i < prefix.prefix.length(); ++i) {
+			const String encoded = escape(prefix.prefix.substr(i, 1));
+			r_text += encoded;
+			r_sources.insert(r_sources.end(), encoded.length(), prefix.prefix_start + i);
+		}
+	}
+}
+
+String MarkdownLayoutDocument::render_blockquote_prefixes_at(int64_t p_source_offset) {
+	String text;
+	std::vector<int64_t> sources;
+	append_blockquote_prefixes(text, sources, p_source_offset);
+	if (text.is_empty()) return text;
+	TextProjectionSegment marker;
+	marker.text = std::move(text);
+	marker.projection_sources = std::move(sources);
+	marker.kind = TextProjectionKind::HIDDEN_SOURCE;
+	return register_projection_segment(std::move(marker));
 }
 
 bool MarkdownLayoutDocument::update_edit_selection(std::optional<Vector2i> p_selection) {
@@ -349,6 +386,50 @@ int64_t MarkdownLayoutDocument::active_empty_source_line_for(const std::optional
 std::vector<int64_t> MarkdownLayoutDocument::resolve_sources(const String& p_text) {
 	std::vector<int64_t> offsets;
 	offsets.reserve(p_text.length());
+	if (!source_mapping_contexts.empty() && !p_text.is_empty()) {
+		SourceMappingContext& context = source_mapping_contexts.back();
+		int64_t exact = context.text.find(p_text, context.cursor);
+		if (exact < 0) exact = context.text.find(p_text);
+		if (exact >= 0 && exact + p_text.length() <= int64_t(context.offsets.size())) {
+			offsets.insert(offsets.end(), context.offsets.begin() + exact,
+				context.offsets.begin() + exact + p_text.length());
+			context.cursor = exact + p_text.length();
+			return offsets;
+		}
+		const int64_t initial_cursor = context.cursor;
+		int64_t local = 0;
+		bool mapped_all = true;
+		while (local < p_text.length()) {
+			const int64_t newline = p_text.find("\n", local);
+			const int64_t end = newline >= 0 ? newline : p_text.length();
+			const String line = p_text.substr(local, end - local);
+			if (line.is_empty()) {
+				if (newline >= 0) {
+					const int64_t context_newline = context.text.find("\n", context.cursor);
+					if (context_newline < 0 || context_newline >= int64_t(context.offsets.size())) { mapped_all = false; break; }
+					offsets.push_back(context.offsets[context_newline]);
+					context.cursor = context_newline + 1;
+				}
+			}
+			else {
+				const int64_t found = context.text.find(line, context.cursor);
+				if (found < 0 || found + line.length() > int64_t(context.offsets.size())) { mapped_all = false; break; }
+				offsets.insert(offsets.end(), context.offsets.begin() + found, context.offsets.begin() + found + line.length());
+				context.cursor = found + line.length();
+				if (newline >= 0) {
+					const int64_t context_newline = context.text.find("\n", context.cursor);
+					if (context_newline >= 0 && context_newline < int64_t(context.offsets.size())) {
+						offsets.push_back(context.offsets[context_newline]);
+						context.cursor = context_newline + 1;
+					}
+				}
+			}
+			local = end + 1;
+		}
+		if (mapped_all && offsets.size() == size_t(p_text.length())) return offsets;
+		context.cursor = initial_cursor;
+		offsets.clear();
+	}
 	const int64_t exact = mapping_source.find(p_text, mapping_cursor);
 	if (exact >= 0) {
 		for (int64_t i = 0; i < p_text.length(); ++i) offsets.push_back(exact + i);
@@ -384,13 +465,15 @@ String MarkdownLayoutDocument::mapped_code(const String& p_text, const std::vect
 	const std::vector<int64_t>& origins = p_source_offsets != nullptr && p_source_offsets->size() == size_t(p_text.length())
 		? *p_source_offsets : resolved_origins;
 	TextProjectionSegment chunk;
-	chunk.text = escape(p_text);
 	chunk.kind = TextProjectionKind::TEXT;
-	chunk.projection_sources.reserve(chunk.text.length());
+	chunk.projection_sources.reserve(p_text.length());
 	for (int64_t i = 0; i < p_text.length(); ++i) {
+		const int64_t source = i < int64_t(origins.size()) ? origins[i] : mapping_cursor;
+		append_blockquote_prefixes(chunk.text, chunk.projection_sources, source);
 		const char32_t c = p_text[i];
-		const int64_t length = c == '&' ? 5 : c == '"' ? 6 : (c == '<' || c == '>') ? 4 : 1;
-		chunk.projection_sources.insert(chunk.projection_sources.end(), length, origins[i]);
+		const String encoded = escape(p_text.substr(i, 1));
+		chunk.text += encoded;
+		chunk.projection_sources.insert(chunk.projection_sources.end(), encoded.length(), source);
 	}
 	return register_projection_segment(std::move(chunk));
 }
@@ -514,6 +597,7 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 	for (const auto& span : parsed.spans) {
 		const int64_t point = span.source_offsets.empty() || origins.empty() ? mapping_cursor
 			: origins[CLAMP<int64_t>(span.source_offsets.front(), 0, origins.size() - 1)];
+		append_blockquote_prefixes(output, chunk.projection_sources, point);
 		const MarkdownInlineSourceMarker* footnote_marker = span.source_open_markers.empty() ? nullptr : &span.source_open_markers.front();
 		const bool reveal_footnote_source = span.footnote_ref && footnote_marker != nullptr && marker_is_active(*footnote_marker);
 		bool reveal_image_source = false;
@@ -631,6 +715,17 @@ String MarkdownLayoutDocument::render_inline(const String& p_text, const Markdow
 
 String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const MarkdownParseOptions& p_options,
 	const MarkdownThemeCache& p_theme, MermaidRenderCache& p_mermaid, int32_t p_source_line_offset) {
+	if (source_mapping_contexts.empty() && active_blockquote_prefixes.empty()) rendered_blockquote_prefixes.clear();
+	const auto source_offset_for_context = [&](int64_t p_local_offset) {
+		if (source_mapping_contexts.empty()) return p_local_offset;
+		const auto& offsets = source_mapping_contexts.back().offsets;
+		return p_local_offset >= 0 && p_local_offset < int64_t(offsets.size()) ? offsets[p_local_offset] : p_local_offset;
+	};
+	const auto source_end_for_context = [&](int64_t p_local_end) {
+		if (source_mapping_contexts.empty()) return p_local_end;
+		const auto& offsets = source_mapping_contexts.back().offsets;
+		return p_local_end > 0 && p_local_end - 1 < int64_t(offsets.size()) ? offsets[p_local_end - 1] + 1 : p_local_end;
+	};
 	const auto inline_html = [&](const String& p_text) { return render_inline(p_text, p_options, p_theme, p_mermaid); };
 	const auto inline_html_with_sources = [&](const String& p_text, const std::vector<int64_t>& p_source_offsets) {
 		return render_inline(p_text, p_options, p_theme, p_mermaid, &p_source_offsets);
@@ -664,11 +759,27 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 	}
 	switch (p_block.type) {
 		case MARKDOWN_BLOCK_PARAGRAPH:
-			if (p_block.is_edit_placeholder && p_block.source_start >= 0) {
+			if (p_block.is_blockquote_empty_line) {
+				return "<p class=\"dockit-empty-quote-line\" style=\"display:block;min-height:1lh;margin:0;padding:0;border:0;white-space:pre\">" +
+					render_blockquote_prefixes_at(p_block.source_start) +
+					"<span aria-hidden=\"true\" style=\"display:inline-block;width:0;height:1lh;line-height:1lh;vertical-align:top\"></span></p>";
+			}
+			if (p_block.is_edit_placeholder) {
 				return "<p class=\"dockit-empty-edit-paragraph\" style=\"display:block;white-space:pre;min-height:1em;margin:0;padding:0;border:0\"></p>";
 			}
 			return "<p>" + inline_html(p_block.text) + "</p>";
-		case MARKDOWN_BLOCK_HTML: return p_options.parse_html ? p_block.text : "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
+		case MARKDOWN_BLOCK_HTML: {
+			if (!p_options.parse_html) return "<div style=\"white-space:pre-wrap\">" + mapped_code(p_block.text) + "</div>";
+			TextProjectionSegment html_source;
+			html_source.text = p_block.text;
+			html_source.kind = TextProjectionKind::TEXT;
+			html_source.projection_sources = resolve_sources(p_block.text);
+			if (!html_source.projection_sources.empty()) {
+				html_source.source_start = *std::min_element(html_source.projection_sources.begin(), html_source.projection_sources.end());
+				html_source.source_end = *std::max_element(html_source.projection_sources.begin(), html_source.projection_sources.end()) + 1;
+			}
+			return register_projection_segment(std::move(html_source));
+		}
 		case MARKDOWN_BLOCK_HEADING: {
 			const String tag = "h" + String::num_int64(CLAMP(p_block.level, 1, 6));
 			String opening_marker;
@@ -762,7 +873,11 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 						std::vector<int64_t> offsets;
 						if (row < int(p_block.table_cell_sources.size()) && col < int(p_block.table_cell_sources[row].size())) {
 							const MarkdownTableCellSource& source = p_block.table_cell_sources[row][col];
-							for (int64_t offset = source.start; offset < source.end; ++offset) offsets.push_back(offset);
+							if (!source_mapping_contexts.empty() && source.start >= 0 && source.end <= int64_t(source_mapping_contexts.back().offsets.size())) {
+								const auto& mapped = source_mapping_contexts.back().offsets;
+								offsets.insert(offsets.end(), mapped.begin() + source.start, mapped.begin() + source.end);
+							}
+							else for (int64_t offset = source.start; offset < source.end; ++offset) offsets.push_back(offset);
 						}
 						if (offsets.size() == size_t(p_block.rows[row][col].length())) html += inline_html_with_sources(p_block.rows[row][col], offsets);
 						else html += inline_html(p_block.rows[row][col]);
@@ -785,10 +900,22 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				}
 			}
 			const std::vector<int64_t>* code_offsets = p_block.code_source_offsets_absolute ? &p_block.code_text_source_offsets : nullptr;
-			const int64_t empty_source_offset = p_block.code_source_offsets_absolute ? p_block.code_content_start : -1;
-			if (p_block.text.is_empty() && empty_source_offset >= 0) {
-				return "<pre style=\"display:block;min-height:1em;margin:0 0 10px\"><code class=\"language-" +
-					escape(p_block.argument) + "\"></code></pre>";
+			const bool empty_fenced_code = p_block.text.is_empty() && p_block.is_fenced_code && p_block.code_content_start >= 0;
+			const int64_t empty_source_offset = empty_fenced_code && p_block.code_source_offsets_absolute
+				? p_block.code_content_start : -1;
+			if (empty_fenced_code) {
+				String insertion_point;
+				if (empty_source_offset >= 0 && !source_mapping_contexts.empty()) {
+					TextProjectionSegment insertion;
+					insertion.source_start = empty_source_offset;
+					insertion.source_end = empty_source_offset;
+					insertion.kind = TextProjectionKind::EMPTY_INSERTION_POINT;
+					insertion_point = register_projection_segment(std::move(insertion));
+				}
+				return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" +
+					render_blockquote_prefixes_at(empty_source_offset) +
+					"<span class=\"dockit-empty-code-line\" aria-hidden=\"true\" style=\"display:inline-block;width:0;height:1lh;line-height:1lh;vertical-align:top\"></span>" +
+					insertion_point + "</code></pre>";
 			}
 			return "<pre><code class=\"language-" + escape(p_block.argument) + "\">" +
 				mapped_code(p_block.text, code_offsets, empty_source_offset) + "</code></pre>";
@@ -807,7 +934,22 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 			String html = "<blockquote>";
 			const auto children = p_block.children.empty() ? parse_markdown_document(p_block.text, nullptr, INT_MAX, p_options).blocks : p_block.children;
 			const int32_t child_line_offset = p_source_line_offset + p_block.line - 1;
+			const size_t prefix_count = active_blockquote_prefixes.size();
+			for (const MarkdownBlockQuoteLineSource& line : p_block.blockquote_lines) {
+				MarkdownEditRevealRule rule;
+				rule.kind = MarkdownEditRevealRule::LINE_PREFIX;
+				rule.first_start = line.prefix_start;
+				rule.first_end = line.line_end;
+				record_edit_reveal_rule(rule);
+				active_blockquote_prefixes.push_back(line);
+			}
+			const bool has_source_context = p_block.text_source_offsets.size() == size_t(p_block.text.length());
+			if (has_source_context) {
+				source_mapping_contexts.push_back({ p_block.text, p_block.text_source_offsets, 0 });
+			}
 			for (const auto& child : children) html += render_block(child, p_options, p_theme, p_mermaid, child_line_offset);
+			if (has_source_context) source_mapping_contexts.pop_back();
+			active_blockquote_prefixes.resize(prefix_count);
 			return html + "</blockquote>";
 		}
 		case MARKDOWN_BLOCK_ORDERED_LIST:
@@ -942,13 +1084,13 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				if (p_definition.source_start < 0 || p_definition.source_end < p_definition.source_start) return false;
 				MarkdownEditRevealRule rule;
 				rule.kind = MarkdownEditRevealRule::RANGE;
-				rule.first_start = p_definition.source_start;
-				rule.first_end = p_definition.source_end;
+				rule.first_start = source_offset_for_context(p_definition.source_start);
+				rule.first_end = source_end_for_context(p_definition.source_end);
 				return record_edit_reveal_rule(rule);
 			};
 			const auto append_definition = [&](const MarkdownFootnoteDefinition& p_definition, int p_number, bool p_has_reference) {
-				const int64_t source_start = CLAMP<int64_t>(p_definition.source_start, 0, mapping_source.length());
-				const int64_t source_end = CLAMP<int64_t>(p_definition.source_end, source_start, mapping_source.length());
+				const int64_t source_start = CLAMP<int64_t>(source_offset_for_context(p_definition.source_start), 0, mapping_source.length());
+				const int64_t source_end = CLAMP<int64_t>(source_end_for_context(p_definition.source_end), source_start, mapping_source.length());
 				const bool source_active = definition_is_source_active(p_definition);
 				if (!p_has_reference && !source_active) return;
 				html += "<li id=\"dockit-note-" + escape(p_definition.id) + "\">";
@@ -971,14 +1113,18 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				if (p_has_reference) {
 					TextProjectionSegment backref_chunk;
 					backref_chunk.text = "<a class=\"dockit-footnote-backref\" href=\"#dockit-ref-" + escape(p_definition.id) + "\">" + String::num_int64(p_number) + ".</a> ";
-					backref_chunk.source_start = p_definition.marker_start >= 0 ? p_definition.marker_start : source_start;
+					backref_chunk.source_start = p_definition.marker_start >= 0
+						? source_offset_for_context(p_definition.marker_start) : source_start;
 					backref_chunk.source_end = backref_chunk.source_start;
 					backref_chunk.projection_sources.assign(backref_chunk.text.length(), backref_chunk.source_start);
 					backref_chunk.kind = TextProjectionKind::OBJECT;
 					html += register_projection_segment(std::move(backref_chunk));
 				}
 				mapping_cursor = source_start;
-				html += inline_html_with_sources(p_definition.text, p_definition.text_source_offsets) + "</li>";
+				std::vector<int64_t> definition_offsets;
+				definition_offsets.reserve(p_definition.text_source_offsets.size());
+				for (const int64_t offset : p_definition.text_source_offsets) definition_offsets.push_back(source_offset_for_context(offset));
+				html += inline_html_with_sources(p_definition.text, definition_offsets) + "</li>";
 				mapping_cursor = source_end;
 			};
 			for (int number = 1; number <= footnotes.size(); ++number) {
@@ -1213,11 +1359,7 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 			block.edit_projection_hash = projection_hash;
 			block.inline_images = std::move(generated_inline_images);
 			block.html_sources.assign(block.html.length(), block.source_start);
-			if (p_blocks[i].type == MARKDOWN_BLOCK_HTML && p_options.parse_html && !block.source_expanded) {
-				const auto origins = resolve_sources(p_blocks[i].text);
-				block.html_sources = origins;
-			}
-			else resolve_projection_segments(block.html, block.source_start, block.html_sources, block.projection_segments);
+			resolve_projection_segments(block.html, block.source_start, block.html_sources, block.projection_segments);
 			if (block.empty_edit_placeholder || (block.direct_code_editing && p_blocks[i].text.is_empty())) {
 				TextProjectionSegment insertion;
 				insertion.source_start = block.editable_source_offset;
@@ -1748,6 +1890,40 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 				after.trailing_affinity = true;
 				after.rect.position.x = image.bounds.get_end().x;
 				editable_stops.push_back(after);
+			}
+		}
+		for (MarkdownSourceBlock& block : source_blocks) {
+			if (block.element.is_null()) continue;
+			const TypedArray<HTMLElement> empty_code_lines = block.element->query_selector_all(".dockit-empty-code-line");
+			int64_t empty_code_index = 0;
+			for (TextProjectionSegment& segment : block.projection_segments) {
+				if (segment.kind != TextProjectionKind::EMPTY_INSERTION_POINT || segment.source_start < 0 ||
+					segment.projection_start < 0 || empty_code_index >= empty_code_lines.size()) continue;
+				Ref<HTMLElement> empty_line = empty_code_lines[empty_code_index++];
+				if (empty_line.is_null()) continue;
+				HTMLBoundary boundary{ empty_line, 0 };
+				const int64_t rendered = layout->document_text_offset(boundary);
+				if (rendered < 0) continue;
+				source_special_caret_boundaries.try_emplace(segment.source_start, boundary);
+				rendered_special_caret_sources.try_emplace(rendered, segment.source_start);
+				special_rendered_caret_offsets.insert(rendered);
+				special_boundary_sources[boundary.node.ptr()].try_emplace(boundary.offset, segment.source_start);
+				Rect2 hit_bounds = empty_line->get_bounding_rect();
+				Ref<HTMLElement> ancestor = empty_line;
+				while (ancestor.is_valid() && ancestor->get_tag_name() != "pre") ancestor = ancestor->get_parent();
+				if (ancestor.is_valid() && ancestor->get_bounding_rect().has_area()) hit_bounds = ancestor->get_bounding_rect();
+				if (!hit_bounds.has_area()) continue;
+				HTMLVisualCaret stop;
+				stop.offset = rendered;
+				stop.boundary = boundary;
+				stop.has_boundary = true;
+				stop.trailing_affinity = true;
+				stop.visual_line = -1;
+				stop.rect = Rect2(empty_line->get_bounding_rect().position, Vector2(1.0f,
+					std::max(1.0f, empty_line->get_bounding_rect().size.y)));
+				stop.hit_bounds = hit_bounds;
+				stop.valid = true;
+				editable_stops.push_back(stop);
 			}
 		}
 	}

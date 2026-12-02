@@ -116,6 +116,28 @@ func _run() -> void:
 	_key(KEY_ENTER)
 	_check(label.text.contains("> Quoted text\n> "), "Enter did not continue a block quote")
 	label.undo()
+	label.text = "> > Nested quote"
+	await process_frame
+	var nested_quote_end: int = label.text.length()
+	label.select_source(nested_quote_end, nested_quote_end)
+	_key(KEY_ENTER)
+	_check(label.text == "> > Nested quote\n> > ", "Enter did not continue the current nested quote depth")
+	label.undo()
+	label.text = "> > \n"
+	await process_frame
+	var empty_quote_caret: int = label.text.find("\n")
+	label.select_source(empty_quote_caret, empty_quote_caret)
+	_canvas(label).grab_focus()
+	_key(KEY_BACKSPACE)
+	_check(label.text == "> \n", "Backspace did not reduce an empty nested quote by exactly one level")
+	_key(KEY_BACKSPACE)
+	_check(label.text == "\n", "Backspace did not remove the last empty quote level")
+	label.undo()
+	_check(label.text == "> \n", "Undo did not restore the last removed quote level")
+	label.undo()
+	_check(label.text == "> > \n", "Undo did not restore the original nested quote")
+	label.text = "- [x] Completed\n\n> Quoted text\n\n1. Ordered"
+	await process_frame
 	var ordered_end: int = label.text.find("Ordered") + "Ordered".length()
 	label.select_source(ordered_end, ordered_end)
 	_key(KEY_ENTER)
