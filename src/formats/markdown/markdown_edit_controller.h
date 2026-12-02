@@ -27,6 +27,10 @@ namespace dockit {
 		uint64_t revision = 0;
 		TextChangeMap last_change_map;
 		int merge_kind = 0;
+		int action_depth = 0;
+		size_t action_history_start = 0;
+		godot::String action_text_before;
+		godot::Vector2i action_selection_before;
 	public:
 		godot::String text;
 		TextCompositionSession composition;
@@ -47,6 +51,8 @@ namespace dockit {
 		bool has_preedit() const { return composition.active && !composition.preedit.is_empty(); } // 检查是否正在显示输入法预编辑文本
 		void update_last_edit_after_selection(int64_t p_anchor, int64_t p_caret); // 更新最后一次编辑的重做选区
 		void break_merge() { merge_kind = 0; } // 终止连续编辑合并
+		void begin_action(); // 开始可合并为单条撤销记录的编辑操作
+		void end_action(); // 结束编辑操作并合并撤销记录
 		bool replace(const godot::String& p_text, int p_kind = 0, std::optional<godot::Vector2i> p_before = {}); // 替换选区并保存撤销事务
 		bool move_range(int64_t p_target); // 将当前选区移动到目标位置并记录单个事务
 		bool undo(); // 撤销源码修改及选区

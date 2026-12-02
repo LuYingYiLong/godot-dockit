@@ -89,6 +89,8 @@ namespace {
 }
 // MarkdownLabel
 void MarkdownLabel::_bind_methods() {
+	GDVIRTUAL_BIND(_filter_edit_request, "request");
+	GDVIRTUAL_BIND(_handle_edit_command, "command", "arguments");
 	ClassDB::bind_method(D_METHOD("append_text", "delta"), &MarkdownLabel::append_text);
 	ClassDB::bind_method(D_METHOD("finish_stream"), &MarkdownLabel::finish_stream);
 	ClassDB::bind_method(D_METHOD("clear"), &MarkdownLabel::clear);
@@ -157,10 +159,18 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_extra_font_size"), &MarkdownLabel::get_extra_font_size);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "extra_font_size", PROPERTY_HINT_RANGE, "0,16"), "set_extra_font_size", "get_extra_font_size");
 
-	ClassDB::bind_method(D_METHOD("set_editable", "enabled"), &MarkdownLabel::set_editable);
-	ClassDB::bind_method(D_METHOD("is_editable"), &MarkdownLabel::is_editable);
 	ClassDB::bind_method(D_METHOD("insert_text_at_caret", "text"), &MarkdownLabel::insert_text_at_caret);
 	ClassDB::bind_method(D_METHOD("delete_selection"), &MarkdownLabel::delete_selection);
+	ClassDB::bind_method(D_METHOD("replace_source_range", "from", "to", "text"), &MarkdownLabel::replace_source_range);
+	ClassDB::bind_method(D_METHOD("begin_edit_action"), &MarkdownLabel::begin_edit_action);
+	ClassDB::bind_method(D_METHOD("end_edit_action"), &MarkdownLabel::end_edit_action);
+	ClassDB::bind_method(D_METHOD("get_caret_source_offset"), &MarkdownLabel::get_caret_source_offset);
+	ClassDB::bind_method(D_METHOD("set_caret_source_offset", "offset"), &MarkdownLabel::set_caret_source_offset);
+	ClassDB::bind_method(D_METHOD("get_caret_rect"), &MarkdownLabel::get_caret_rect);
+	ClassDB::bind_method(D_METHOD("ensure_caret_visible"), &MarkdownLabel::ensure_caret_visible);
+	ClassDB::bind_method(D_METHOD("get_edit_revision"), &MarkdownLabel::get_edit_revision);
+	ClassDB::bind_method(D_METHOD("is_composing"), &MarkdownLabel::is_composing);
+	ClassDB::bind_method(D_METHOD("execute_named_edit_command", "command", "arguments"), &MarkdownLabel::execute_named_edit_command, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("undo"), &MarkdownLabel::undo);
 	ClassDB::bind_method(D_METHOD("redo"), &MarkdownLabel::redo);
 	ClassDB::bind_method(D_METHOD("has_undo"), &MarkdownLabel::has_undo);
@@ -173,10 +183,6 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("can_execute_edit_command", "command"), &MarkdownLabel::can_execute_edit_command);
 	ClassDB::bind_method(D_METHOD("set_active_block_source_editing", "enabled"), &MarkdownLabel::set_active_block_source_editing);
 
-	ADD_GROUP("Editing", "");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "editable"), "set_editable", "is_editable");
-	ADD_GROUP("", "");
-
 	ClassDB::bind_method(D_METHOD("set_selection_enabled", "enabled"), &MarkdownLabel::set_selection_enabled);
 	ClassDB::bind_method(D_METHOD("is_selection_enabled"), &MarkdownLabel::is_selection_enabled);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "selection_enabled"), "set_selection_enabled", "is_selection_enabled");
@@ -188,6 +194,10 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_drag_and_drop_selection_enabled", "enabled"), &MarkdownLabel::set_drag_and_drop_selection_enabled);
 	ClassDB::bind_method(D_METHOD("is_drag_and_drop_selection_enabled"), &MarkdownLabel::is_drag_and_drop_selection_enabled);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "drag_and_drop_selection_enabled"), "set_drag_and_drop_selection_enabled", "is_drag_and_drop_selection_enabled");
+
+	ClassDB::bind_method(D_METHOD("set_editable", "enabled"), &MarkdownLabel::set_editable);
+	ClassDB::bind_method(D_METHOD("is_editable"), &MarkdownLabel::is_editable);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "editable"), "set_editable", "is_editable");
 
 	ClassDB::bind_method(D_METHOD("set_context_menu_enabled", "enabled"), &MarkdownLabel::set_context_menu_enabled);
 	ClassDB::bind_method(D_METHOD("is_context_menu_enabled"), &MarkdownLabel::is_context_menu_enabled);
@@ -256,6 +266,14 @@ void MarkdownLabel::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("link_pressed", PropertyInfo(Variant::STRING, "uri")));
 	ADD_SIGNAL(MethodInfo("text_changed"));
 	ADD_SIGNAL(MethodInfo("text_edited"));
+	ADD_SIGNAL(MethodInfo("caret_changed", PropertyInfo(Variant::INT, "offset")));
+	ADD_SIGNAL(MethodInfo("selection_changed", PropertyInfo(Variant::INT, "anchor"), PropertyInfo(Variant::INT, "caret")));
+	ADD_SIGNAL(MethodInfo("edit_context_changed", PropertyInfo(Variant::DICTIONARY, "context")));
+	ADD_SIGNAL(MethodInfo("undo_redo_state_changed", PropertyInfo(Variant::BOOL, "can_undo"), PropertyInfo(Variant::BOOL, "can_redo")));
+	ADD_SIGNAL(MethodInfo("edit_committed", PropertyInfo(Variant::OBJECT, "change", PROPERTY_HINT_RESOURCE_TYPE, "MarkdownEditChange")));
+	ADD_SIGNAL(MethodInfo("composition_started"));
+	ADD_SIGNAL(MethodInfo("composition_updated", PropertyInfo(Variant::STRING, "text"), PropertyInfo(Variant::VECTOR2I, "selection")));
+	ADD_SIGNAL(MethodInfo("composition_ended", PropertyInfo(Variant::BOOL, "canceled")));
 	ADD_SIGNAL(MethodInfo("render_warning", PropertyInfo(Variant::STRING, "message"), PropertyInfo(Variant::INT, "line")));
 	ADD_SIGNAL(MethodInfo("extra_font_size_changed", PropertyInfo(Variant::INT, "font_size")));
 

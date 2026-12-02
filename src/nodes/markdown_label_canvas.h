@@ -57,7 +57,11 @@ private:
 	double edit_caret_blink_elapsed = 0.0;
 	bool process_edit_input(const Ref<InputEvent>& p_event);
 	void apply_edit(bool p_text_changed, bool p_reveal_caret = true);
-	bool insert_edit_text(const String& p_text, int32_t p_merge_kind = 0);
+	void flush_edit_action_notifications();
+	void publish_edit_state();
+	bool insert_edit_text(const String& p_text, int32_t p_merge_kind = 0, const String& p_source = "typing");
+	bool replace_edit_range(int64_t p_from, int64_t p_to, const String& p_text, int32_t p_merge_kind = 0,
+		std::optional<Vector2i> p_before = {}, const String& p_source = "api");
 	void sync_edit_selection(bool p_reveal_caret = true);
 	void reset_edit_caret_blink();
 	Rect2 edit_caret_rect() const;
@@ -69,6 +73,18 @@ private:
 	void flush_edit_ime_update();
 	void draw_edit_caret();
 	String raw_text;
+	Dictionary pending_edit_change;
+	bool pending_edit_changed = false;
+	String edit_action_text_before;
+	Vector2i edit_action_selection_before;
+	Dictionary edit_action_context_before;
+	uint64_t edit_action_revision_before = 0;
+	uint64_t next_edit_token = 1;
+	Vector2i notified_edit_selection;
+	Dictionary notified_edit_context;
+	bool notified_can_undo = false;
+	bool notified_can_redo = false;
+	bool edit_state_notified = false;
 	String plain_text;
 	std::vector<MarkdownCanvasItem> items;
 	std::vector<MarkdownCanvasLine> lines;

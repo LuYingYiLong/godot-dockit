@@ -43,6 +43,25 @@ text = "Edit preview"
 layout_mode = 2
 text = "Reset"
 
+[node name="UndoButton" type="Button" parent="PanelContainer/VBoxContainer/PanelContainer/HBoxContainer"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Undo"
+disabled = true
+
+[node name="RedoButton" type="Button" parent="PanelContainer/VBoxContainer/PanelContainer/HBoxContainer"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Redo"
+disabled = true
+
+[node name="EditStatusLabel" type="Label" parent="PanelContainer/VBoxContainer/PanelContainer/HBoxContainer"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_alignment = 2
+text = "Read mode"
+
 [node name="HSplitContainer" type="HSplitContainer" parent="PanelContainer/VBoxContainer" unique_id=1003486597]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -75,7 +94,14 @@ one_shot = true
 
 [connection signal="toggled" from="PanelContainer/VBoxContainer/PanelContainer/HBoxContainer/EditCheckButton" to="." method="_on_edit_check_button_toggled"]
 [connection signal="pressed" from="PanelContainer/VBoxContainer/PanelContainer/HBoxContainer/ResetButton" to="." method="_on_reset_button_pressed"]
+[connection signal="pressed" from="PanelContainer/VBoxContainer/PanelContainer/HBoxContainer/UndoButton" to="." method="_on_undo_button_pressed"]
+[connection signal="pressed" from="PanelContainer/VBoxContainer/PanelContainer/HBoxContainer/RedoButton" to="." method="_on_redo_button_pressed"]
 [connection signal="text_changed" from="PanelContainer/VBoxContainer/HSplitContainer/CodeEdit" to="." method="_on_code_edit_text_changed"]
 [connection signal="link_pressed" from="PanelContainer/VBoxContainer/HSplitContainer/MarkdownLabel" to="." method="_on_markdown_label_link_pressed"]
 [connection signal="text_edited" from="PanelContainer/VBoxContainer/HSplitContainer/MarkdownLabel" to="." method="_on_preview_text_edited"]
+[connection signal="caret_changed" from="PanelContainer/VBoxContainer/HSplitContainer/MarkdownLabel" to="." method="_on_markdown_edit_state_changed"]
+[connection signal="selection_changed" from="PanelContainer/VBoxContainer/HSplitContainer/MarkdownLabel" to="." method="_on_markdown_selection_changed"]
+[connection signal="edit_context_changed" from="PanelContainer/VBoxContainer/HSplitContainer/MarkdownLabel" to="." method="_on_markdown_context_changed"]
+[connection signal="undo_redo_state_changed" from="PanelContainer/VBoxContainer/HSplitContainer/MarkdownLabel" to="." method="_on_undo_redo_state_changed"]
+[connection signal="edit_committed" from="PanelContainer/VBoxContainer/HSplitContainer/MarkdownLabel" to="." method="_on_edit_committed"]
 [connection signal="timeout" from="PreviewTimer" to="." method="_on_preview_timer_timeout"]

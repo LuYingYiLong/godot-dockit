@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 17:52+0800\n"
+"POT-Creation-Date: 2026-12-02 20:11+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -700,6 +700,13 @@ msgstr "控件拥有键盘焦点时绘制的背景。"
 msgid "Base class for project scripts attached to an HTML label."
 msgstr "挂载到 HTML 控件的项目脚本基类。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Begins an explicit edit action. Nested actions are supported. Edits made before the matching "
+"[method end_edit_action] are grouped into one undo step and one [signal edit_committed] "
+"notification."
+msgstr "开始一个显式编辑操作。支持嵌套操作。调用配对的 [method end_edit_action] 前所做的修改会合并为一个撤销步骤，并只发出一次 [signal edit_committed]。"
+
 #. doc_classes/LatexLabel3D.xml
 msgid "Blends transparent texels."
 msgstr "对透明纹素进行混合。"
@@ -736,11 +743,24 @@ msgid ""
 "hooks are overridden, only this hook is called."
 msgstr "宿主文档完成布局后调用。可通过 [param document] 查询、创建和编辑实时 DOM 中的节点，并通过 [member label] 访问宿主。如果同时重写两个挂载钩子，只会调用此方法。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Called before a source edit is applied. Change the request's range or replacement text, or call "
+"[method MarkdownEditRequest.cancel] to reject it. The request is frozen after this callback "
+"returns. Do not mutate the document from this callback."
+msgstr "在应用源码编辑前调用。可以修改请求的范围或替换文本，也可以调用 [method MarkdownEditRequest.cancel] 拒绝请求。回调返回后请求会被冻结。不要在此回调中修改文档。"
+
 #. doc_classes/HTMLComponent.xml
 msgid ""
 "Called before releasing this component on reload or document teardown. Release event listeners "
 "here."
 msgstr "组件重载或文档销毁前调用。在此移除事件监听器"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Called by [method execute_named_edit_command]. Return [code]true[/code] when the command was "
+"handled; otherwise MarkdownLabel tries its built-in command names."
+msgstr "由 [method execute_named_edit_command] 调用。处理了命令时返回 [code]true[/code]，否则 MarkdownLabel 会尝试执行内置命令。"
 
 #. doc_classes/HTMLComponent.xml
 msgid ""
@@ -2748,6 +2768,13 @@ msgid ""
 " text_changed]. External text assignment and IME preedit do not emit this signal."
 msgstr "用户编辑、编辑 API 调用、撤销或重做修改源码后发出，同时发出 [signal text_changed]，外部文本赋值和 IME 预编辑不发出此信号"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Emitted after an edit action changes the source. [param change] contains the aggregate "
+"replacement and an [code]operations[/code] array with the individual filtered edits. IME preedit "
+"updates do not emit this signal."
+msgstr "编辑操作修改源码后发出。[param change] 包含合并后的替换内容，以及记录各个过滤后编辑的 [code]operations[/code] 数组。IME 预编辑更新不会发出此信号。"
+
 #. doc_classes/HTMLPrintLayout.xml
 msgid ""
 "Emitted after layout and remote resource requests have finished. Check [method get_error] and "
@@ -2781,6 +2808,15 @@ msgid ""
 msgstr ""
 "脚本、Escape 或点击对话框外部发起关闭请求时同步发出。在回调内调用 [method HTMLDialogCloseRequest.prevent_default] 可以保持对话框打开。调用"
 " [method close] 或提交 [code]method=\"dialog\"[/code] 表单会直接关闭对话框。"
+
+#. doc_classes/MarkdownEditChange.xml
+msgid ""
+"Emitted through [signal MarkdownLabel.edit_committed]. Retrieve a deep copy of the change data "
+"with [method get_data]. A grouped action reports one aggregate replacement and preserves each "
+"original edit in its operations array."
+msgstr ""
+"通过 [signal MarkdownLabel.edit_committed] 发出。使用 [method get_data] 获取变更数据的深拷贝。合并操作会报告一次整体替换，并在 "
+"operations 数组中保留每次原始编辑。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid "Emitted when [member extra_font_size] changes, either programmatically or via Ctrl+MouseWheel."
@@ -2837,6 +2873,18 @@ msgstr ""
 "已启用的 [code]<button type=\"button\">[/code] 通过鼠标点击、Enter、空格键或 [method activate_element] "
 "激活时发出。在同一个按钮的不同后代上按下和松开也可以激活按钮。信号传入 [HTMLButtonElement] 句柄。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid "Emitted when an input method begins a preedit composition."
+msgstr "输入法开始预编辑组合时发出。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Emitted when an input method composition commits or is canceled."
+msgstr "输入法组合提交或取消时发出。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Emitted when either directional source selection endpoint changes."
+msgstr "源码选区的任一方向端点发生变化时发出。"
+
 # | msgid "" "Emitted when the Markdown text changes via [method set_markdown_text], [method
 # | append_text], " "[method clear], or [method load_markdown_file]."
 #. doc_classes/MarkdownLabel.xml
@@ -2850,15 +2898,35 @@ msgstr ""
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
+"Emitted when the Markdown edit context at the caret changes. The dictionary has the same fields "
+"as [method get_edit_context]."
+msgstr "光标所在的 Markdown 编辑上下文发生变化时发出。字典字段与 [method get_edit_context] 相同。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
 "Emitted when the Markdown parser encounters a warning, such as a broken image or an unrecognized "
 "block type."
 msgstr "Markdown 解析器遇到警告时发出，例如图片无法加载或遇到无法识别的块类型。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Emitted when the availability of undo or redo changes."
+msgstr "撤销或重做的可用状态发生变化时发出。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Emitted when the committed source caret offset changes."
+msgstr "已提交的源码光标偏移发生变化时发出。"
 
 #. doc_classes/MermaidLabel.xml
 msgid ""
 "Emitted when the current diagram finishes rendering. Inspect [method get_texture] and [method "
 "get_render_error] for the result."
 msgstr "当前图表完成渲染时发出。通过 [method get_texture] 和 [method get_render_error] 查看结果。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Emitted when the input method updates its temporary preedit text or selection. The selection "
+"endpoints are relative to the preedit text."
+msgstr "输入法更新临时预编辑文本或选区时发出。选区端点相对于预编辑文本。"
 
 #. doc_classes/HTMLLabel.xml
 msgid ""
@@ -2942,23 +3010,54 @@ msgstr "启用累计布局统计，默认关闭。切换统计开关不会清空
 # | "inserts a newline without automatic list continuation. Tab keeps focus navigation. Deletion "
 # | "changes only selected source characters. Turning editing off cancels unconfirmed IME text and "
 # | "preserves committed edits and undo history. No files are saved automatically."
+# | msgid "" "Enables direct Markdown editing. Paragraphs and ATX headings stay rendered, and only
+# | inline " "syntax delimiters associated with the caret or selection are shown. Lists reveal one
+# | source item " "at a time. Tables and block quotes stay rendered while editing. Table cells have
+# | source-aware " "caret navigation with Tab and Enter; use [method set_active_block_source_editing]
+# to
+# | edit a " "table's full Markdown source. Images, fenced code blocks, and footnote definitions still
+# | expand " "to source while active. Editing uses source character offsets, supports keyboard input,
+# | IME, " "clipboard operations, text drag and drop, and undo/redo. Selection is always available.
+# | LaTeX, " "Mermaid, and HTML rendering are temporarily disabled without changing their stored
+# | properties; " "HTML and formulas remain literal text and Mermaid remains a code block. Enter
+# | continues lists, " "block quotes, fenced code indentation, and footnote definitions; an empty list
+# | item exits the " "list. Tab indents a line or moves to the next table cell, and Shift+Tab outdents
+# a
+# | line or moves " "to the previous cell. Deletion changes only selected source characters. Turning
+# | editing off " "cancels unconfirmed IME text and preserves committed edits and undo history. No
+# files
+# | are saved " "automatically."
 #. doc_classes/MarkdownLabel.xml
-#| msgid "" "Enables direct Markdown editing. Paragraphs and ATX headings stay rendered, and only
-#| inline " "syntax delimiters associated with the caret or selection are shown. Lists reveal one
-#| source item " "at a time. Tables and block quotes stay rendered while editing. Table cells have
-#| source-aware " "caret navigation with Tab and Enter; use [method set_active_block_source_editing] to
-#| edit a " "table's full Markdown source. Images, fenced code blocks, and footnote definitions still
-#| expand " "to source while active. Editing uses source character offsets, supports keyboard input,
-#| IME, " "clipboard operations, text drag and drop, and undo/redo. Selection is always available.
-#| LaTeX, " "Mermaid, and HTML rendering are temporarily disabled without changing their stored
-#| properties; " "HTML and formulas remain literal text and Mermaid remains a code block. Enter
-#| continues lists, " "block quotes, fenced code indentation, and footnote definitions; an empty list
-#| item exits the " "list. Tab indents a line or moves to the next table cell, and Shift+Tab outdents a
-#| line or moves " "to the previous cell. Deletion changes only selected source characters. Turning
-#| editing off " "cancels unconfirmed IME text and preserves committed edits and undo history. No files
-#| are saved " "automatically."
-msgid "Enables direct Markdown editing. Headings, lists, block quotes, tables, and fenced code blocks remain rendered while their structural markers stay hidden; inline syntax markers follow the existing caret and selection rules. Empty headings, list items, quote lines, and code bodies retain a usable caret line. Table cells support source-aware caret navigation with Tab and Enter; use [method set_active_block_source_editing] to edit a table's full Markdown source. Other complex objects, including images and footnotes, use their existing source-reveal behavior. IME candidates inherit the insertion position's rendered style without expanding the block to source. Candidate text remains literal and marker visibility stays fixed until confirmation or cancellation. Editing uses source character offsets, supports keyboard input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is always available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter continues lists, block quotes, fenced code indentation, and footnote definitions; an empty list item exits the list. Typing a structural marker such as [code]## [/code], [code]- [/code], [code]1. [/code], or [code]> [/code] creates the corresponding empty rendered block; Backspace at its empty body restores or removes the marker according to the block type. Tab indents a line or moves to the next table cell, and Shift+Tab outdents a line or moves to the previous cell. Deletion changes only selected source characters. Turning editing off cancels unconfirmed IME text and preserves committed edits and undo history. No files are saved automatically."
-msgstr "启用 Markdown 直接编辑。标题、列表、引用块、表格和围栏代码块保持渲染，同时隐藏结构标记；行内语法标记遵循现有的光标和选区规则。空标题、列表项、引用行和代码正文会保留可用的光标行。表格单元格支持基于源码位置的光标导航，可使用 Tab 和 Enter；调用 [method set_active_block_source_editing] 可切换为编辑整个表格源码。图像和脚注等其他复杂对象继续使用现有的源码显示行为。IME 候选文字继承插入位置的渲染样式，不会将块展开为源码。候选文字按字面显示，语法标记的显隐状态保持不变，直到提交或取消。编辑使用源码字符偏移，支持键盘输入、IME、剪贴板、文本拖放和撤销重做。始终允许选择文本。临时禁用 LaTeX、Mermaid 和 HTML 渲染但不修改已保存的属性值；HTML 与公式按原文显示，Mermaid 作为普通代码块显示。Enter 会续写列表、引用块、围栏代码缩进和脚注定义；空列表项会退出列表。输入 [code]## [/code]、[code]- [/code]、[code]1. [/code] 或 [code]> [/code] 等结构标记时，会创建相应的空渲染块；在空正文处按 Backspace 会根据块类型恢复或移除标记。Tab 缩进当前行或移动到下一个表格单元格，Shift+Tab 取消缩进或移至上一个单元格。删除只修改选中的源码字符。关闭编辑时会取消未确认的 IME 预编辑内容，并保留已提交修改及撤销历史。不会自动保存文件。"
+msgid ""
+"Enables direct Markdown editing. Headings, lists, block quotes, tables, and fenced code blocks "
+"remain rendered while their structural markers stay hidden; inline syntax markers follow the "
+"existing caret and selection rules. Empty headings, list items, quote lines, and code bodies "
+"retain a usable caret line. Table cells support source-aware caret navigation with Tab and Enter;"
+" use [method set_active_block_source_editing] to edit a table's full Markdown source. Other "
+"complex objects, including images and footnotes, use their existing source-reveal behavior. IME "
+"candidates inherit the insertion position's rendered style without expanding the block to source."
+" Candidate text remains literal and marker visibility stays fixed until confirmation or "
+"cancellation. Editing uses source character offsets, supports keyboard input, IME, clipboard "
+"operations, text drag and drop, and undo/redo. Selection is always available. LaTeX, Mermaid, and"
+" HTML rendering are temporarily disabled without changing their stored properties; HTML and "
+"formulas remain literal text and Mermaid remains a code block. Enter continues lists, block "
+"quotes, fenced code indentation, and footnote definitions; an empty list item exits the list. "
+"Typing a structural marker such as [code]## [/code], [code]- [/code], [code]1. [/code], or "
+"[code]> [/code] creates the corresponding empty rendered block; Backspace at its empty body "
+"restores or removes the marker according to the block type. Tab indents a line or moves to the "
+"next table cell, and Shift+Tab outdents a line or moves to the previous cell. Deletion changes "
+"only selected source characters. Turning editing off cancels unconfirmed IME text and preserves "
+"committed edits and undo history. No files are saved automatically."
+msgstr ""
+"启用 Markdown "
+"直接编辑。标题、列表、引用块、表格和围栏代码块保持渲染，同时隐藏结构标记；行内语法标记遵循现有的光标和选区规则。空标题、列表项、引用行和代码正文会保留可用的光标行。表格单元格支持基于源码位置的光标导航，可使用"
+" Tab 和 Enter；调用 [method set_active_block_source_editing] "
+"可切换为编辑整个表格源码。图像和脚注等其他复杂对象继续使用现有的源码显示行为。IME "
+"候选文字继承插入位置的渲染样式，不会将块展开为源码。候选文字按字面显示，语法标记的显隐状态保持不变，直到提交或取消。编辑使用源码字符偏移，支持键盘输入、IME、剪贴板、文本拖放和撤销重做。始终允许选择文本。临时禁用"
+" LaTeX、Mermaid 和 HTML 渲染但不修改已保存的属性值；HTML 与公式按原文显示，Mermaid 作为普通代码块显示。Enter "
+"会续写列表、引用块、围栏代码缩进和脚注定义；空列表项会退出列表。输入 [code]## [/code]、[code]- [/code]、[code]1. [/code] 或 [code]> "
+"[/code] 等结构标记时，会创建相应的空渲染块；在空正文处按 Backspace 会根据块类型恢复或移除标记。Tab 缩进当前行或移动到下一个表格单元格，Shift+Tab "
+"取消缩进或移至上一个单元格。删除只修改选中的源码字符。关闭编辑时会取消未确认的 IME 预编辑内容，并保留已提交修改及撤销历史。不会自动保存文件。"
 
 #. doc_classes/HTMLLabel.xml
 msgid ""
@@ -2998,6 +3097,12 @@ msgid ""
 msgstr ""
 "将 canvas 像素缓冲区编码为 base64 数据 URL。支持 PNG、JPEG 和 WebP；不支持的 MIME 类型会回退为 PNG。有损格式的质量会限制在 "
 "[code]0.0[/code] 到 [code]1.0[/code]。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Ends the current explicit edit action. Calls without a matching [method begin_edit_action] do "
+"nothing."
+msgstr "结束当前显式编辑操作。没有对应 [method begin_edit_action] 的调用不会产生效果。"
 
 #. doc_classes/MermaidLabel.xml
 msgid ""
@@ -3411,6 +3516,10 @@ msgid ""
 "inside the control bounds."
 msgstr "设为 [constant TextServer.AUTOWRAP_OFF] 以外的值时，渲染后的 Markdown 文本会在控件范围内换行。"
 
+#. doc_classes/MarkdownEditChange.xml
+msgid "Immutable description of a committed MarkdownLabel edit"
+msgstr "已提交的 MarkdownLabel 编辑的不可变描述"
+
 #. doc_classes/LatexDocument.xml
 msgid "Imported LaTeX document."
 msgstr "导入的 LaTeX 文档。"
@@ -3640,6 +3749,18 @@ msgstr ""
 "deferred_layout_enabled] 配置流式输出。默认会合并流式更新。最后一次追加后调用 [method finish_stream]，刷新待处理的更新。\n"
 "在 [constant Node.NOTIFICATION_ENTER_TREE] 通知时，节点会创建内部滚动、边距和绘制节点。请勿手动添加子节点。"
 
+# | msgid "" "MarkdownLabel passes this object to [_filter_edit_request] before applying an edit. The
+# | range " "uses Godot String character offsets and is half-open. The request is frozen after the
+# | callback " "returns. Canceling it or changing the document revision rejects the edit."
+#. doc_classes/MarkdownEditRequest.xml
+msgid ""
+"MarkdownLabel passes this object to [method MarkdownLabel._filter_edit_request] before applying "
+"an edit. The range uses Godot String character offsets and is half-open. The request is frozen "
+"after the callback returns. Canceling it or changing the document revision rejects the edit."
+msgstr ""
+"MarkdownLabel 在应用编辑前会将此对象传给 [method MarkdownLabel._filter_edit_request]。范围使用 Godot String "
+"字符偏移，并采用左闭右开区间。回调返回后请求会被冻结。取消请求或修改文档版本都会拒绝此次编辑。"
+
 #. doc_classes/MarkdownLabel.xml
 msgid ""
 "Marks the layout as dirty and triggers a redraw. Call this after changing theme properties to "
@@ -3743,6 +3864,12 @@ msgstr "在此标签的导航历史记录中移动 [param delta] 项。目标超
 msgid "Moves the anchor and focus to the same boundary. Passing [code]null[/code] clears the selection."
 msgstr "将锚点和焦点移动到同一位置。传入 [code]null[/code] 清除选区。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Moves the caret to a source character offset, clamped to the document bounds, and clears the "
+"selection."
+msgstr "将光标移动到源码字符偏移处，偏移会限制在文档范围内，并清除选区。"
+
 #. doc_classes/HTMLCanvasRenderingContext2D.xml
 msgid "Moves the current path point."
 msgstr "移动当前路径的当前点。"
@@ -3762,6 +3889,10 @@ msgid ""
 "Moves the selected contents to a detached fragment and collapses the range. Fully selected nodes "
 "retain their handles."
 msgstr "将选中内容移动到分离片段并折叠范围。完整选中的节点保留句柄。"
+
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Mutable preflight request for a MarkdownLabel source edit"
+msgstr "MarkdownLabel 源码编辑的可变预检请求"
 
 #. doc_classes/HTMLSlotElement.xml
 msgid ""
@@ -4247,6 +4378,10 @@ msgstr ""
 "重复注册相同回调、事件类型和 [code]capture[/code] 标志不会产生额外效果。在文档节点注册可接收所有后代的事件，这是支持的事件委托方式。\n"
 "节点分离后监听器仍会保留，并在节点重新接入时继续生效。节点通过 [method HTMLElement.remove] 移除、文档被替换或所属布局被清空时，监听器会被丢弃。"
 
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Rejects the pending edit. This has no effect after the request is frozen."
+msgstr "拒绝待处理的编辑。请求被冻结后调用无效。"
+
 #. doc_classes/HTMLLayout.xml
 msgid "Releases the document, layout, and drawing resources, and clears the last error."
 msgstr "释放文档、布局及绘制资源，并清除上次错误。"
@@ -4422,6 +4557,18 @@ msgstr ""
 #. doc_classes/HTMLElement.xml
 msgid "Replaces the element with parsed markup and retains this handle as a detached element."
 msgstr "用解析后的标记替换当前元素，保留分离后的元素句柄。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Replaces the half-open source range [code][from, to)[/code] with [param text] as one undoable "
+"edit. Offsets count Godot String characters and line endings are normalized to LF. The [method "
+"_filter_edit_request] callback can modify or cancel the request. Returns [constant OK] on change,"
+" [constant ERR_UNCONFIGURED] when editing is disabled, [constant ERR_INVALID_PARAMETER] for an "
+"invalid range, or [constant ERR_SKIP] when no change was applied."
+msgstr ""
+"将左闭右开源码范围 [code][from, to)[/code] 替换为 [param text]，并记录为一次可撤销编辑。偏移按 Godot String 字符计数，换行会统一为 "
+"LF。[method _filter_edit_request] 回调可以修改或取消请求。修改成功时返回 [constant OK]；编辑未启用时返回 [constant "
+"ERR_UNCONFIGURED]；范围无效时返回 [constant ERR_INVALID_PARAMETER]；未应用任何修改时返回 [constant ERR_SKIP]。"
 
 # | msgid "A detached document fragment."
 #. doc_classes/RSTReferenceIndex.xml
@@ -5106,6 +5253,18 @@ msgstr "返回完整缓冲图像的副本。"
 msgid "Returns a copy of the requested pixel rectangle. Pixels outside the canvas are transparent."
 msgstr "返回指定像素矩形的副本。canvas 外部的像素为透明。"
 
+#. doc_classes/MarkdownEditChange.xml
+msgid ""
+"Returns a deep copy of the edit data. The dictionary includes [code]source[/code], "
+"[code]from[/code], [code]removed[/code], [code]inserted[/code], [code]revision_before[/code], "
+"[code]revision_after[/code], [code]selection_before[/code], [code]selection_after[/code], "
+"[code]context_before[/code], [code]context_after[/code], and [code]operations[/code]. Each "
+"operation contains the same per-edit fields plus a request [code]token[/code]."
+msgstr ""
+"返回编辑数据的深拷贝。字典包含 "
+"[code]source[/code]、[code]from[/code]、[code]removed[/code]、[code]inserted[/code]、[code]revision_before[/code]、[code]revision_after[/code]、[code]selection_before[/code]、[code]selection_after[/code]、[code]context_before[/code]、[code]context_after[/code]"
+" 和 [code]operations[/code]。每个操作包含相同的单次编辑字段，以及请求 [code]token[/code]。"
+
 #. doc_classes/HTMLElement.xml
 msgid ""
 "Returns a detached copy in the same layout with a new handle. Attributes are copied as written, "
@@ -5131,6 +5290,10 @@ msgstr "返回选中内容的分离副本，保留部分选中元素的外壳。
 #. doc_classes/HTMLPrintLayout.xml
 msgid "Returns a message for the most recent layout or export error."
 msgstr "返回最近一次布局或导出错误的消息。"
+
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Returns a monotonically increasing identifier for this edit request."
+msgstr "返回此编辑请求递增且唯一的标识符。"
 
 #. doc_classes/HTMLDocumentFragment.xml
 msgid ""
@@ -5628,6 +5791,18 @@ msgstr "返回快照记录的结束偏移。"
 msgid "Returns the captured start offset."
 msgstr "返回快照记录的起始偏移。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns the caret rectangle in this [MarkdownLabel]'s local coordinates. The rectangle is empty "
+"if the caret has no rendered geometry."
+msgstr "返回此 [MarkdownLabel] 本地坐标系中的光标矩形。如果光标没有对应的渲染几何体，则返回空矩形。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns the caret's source character offset. During IME preedit, this is the committed source "
+"insertion position."
+msgstr "返回光标的源码字符偏移。IME 预编辑期间，此值表示已提交源码中的插入位置。"
+
 #. doc_classes/HTMLElement.xml
 msgid ""
 "Returns the class names in attribute order. Class names are case-sensitive and appear once in the"
@@ -5762,6 +5937,12 @@ msgid ""
 "pseudo-elements are excluded."
 msgstr "按文档顺序返回直接子元素，跳过文本节点、注释和 CSS 生成的伪元素。"
 
+#. doc_classes/MarkdownEditRequest.xml
+msgid ""
+"Returns the directional source selection before the edit, with [code]anchor[/code] and "
+"[code]caret[/code] integer entries."
+msgstr "返回编辑前的有向源码选区，字典中包含整数项 [code]anchor[/code] 和 [code]caret[/code]。"
+
 #. doc_classes/TeXRender.xml
 msgid ""
 "Returns the distance from the top of the layout to its baseline in pixels, measured using the "
@@ -5870,6 +6051,11 @@ msgstr "返回上次排版更新的错误信息。排版成功时返回空字符
 #. doc_classes/TeXRender.xml
 msgid "Returns the error message from the last parse attempt, or an empty string on success."
 msgstr "返回上次解析的错误信息。解析成功时返回空字符串。"
+
+# | msgid "Returns the offset of the selection's anchor."
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Returns the exclusive end offset of the source range to replace."
+msgstr "返回待替换源码范围的右侧排除端点。"
 
 #. doc_classes/HTMLTableElement.xml
 msgid "Returns the existing caption or creates it."
@@ -5983,6 +6169,10 @@ msgstr "返回导入的源文本，保留原有换行。"
 #. doc_classes/RSTDocument.xml
 msgid "Returns the imported source text."
 msgstr "返回导入的源文本。"
+
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Returns the inclusive start offset of the source range to replace."
+msgstr "返回待替换源码范围的起始端点。"
 
 #. doc_classes/HTMLLabel.xml
 msgid "Returns the indexed document text used for selection and search."
@@ -6151,6 +6341,12 @@ msgstr "返回增量解析使用的最大未稳定行数。默认值为 [code]32
 msgid "Returns the media type of the current output, such as [code]image/png[/code]."
 msgstr "返回当前输出的媒体类型，例如 [code]image/png[/code]。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Returns the monotonically increasing revision of the editable source. A [MarkdownEditRequest] is "
+"rejected if its revision becomes stale during filtering."
+msgstr "返回可编辑源码持续递增的版本号。如果 [MarkdownEditRequest] 在过滤期间变为过期请求，则会被拒绝。"
+
 #. doc_classes/HTMLPrintLayout.xml
 msgid ""
 "Returns the most recent Godot error code, or [constant OK] when the layout and last export "
@@ -6238,6 +6434,14 @@ msgstr "按树顺序返回 [HTMLOptionElement] 选项句柄的快照。"
 #. doc_classes/HTMLLabel.xml
 msgid "Returns the ordered selection endpoints as offsets into [method get_plain_text]."
 msgstr "返回按从小到大排列的选区端点，以 [method get_plain_text] 的字符偏移表示。"
+
+# | msgid "" "Inserts an element at [code]beforebegin[/code], [code]afterbegin[/code],
+# | [code]beforeend[/code], " "or [code]afterend[/code]."
+#. doc_classes/MarkdownEditRequest.xml
+msgid ""
+"Returns the origin label, such as [code]typing[/code], [code]paste[/code], "
+"[code]ime_commit[/code], or [code]api[/code]."
+msgstr "返回来源标记，例如 [code]typing[/code]、[code]paste[/code]、[code]ime_commit[/code] 或 [code]api[/code]。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
@@ -6327,6 +6531,10 @@ msgstr "返回用于解析跨文档目标的引用索引；未分配时返回 [c
 #. doc_classes/RestructuredtextLabel.xml
 msgid "Returns the rendered content height in pixels."
 msgstr "返回渲染内容的高度，单位为像素。"
+
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Returns the replacement text, normalized to LF before the filter callback."
+msgstr "返回替换文本。调用过滤回调前，换行已统一为 LF。"
 
 #. doc_classes/HTMLLayout.xml
 msgid "Returns the root element of the live document."
@@ -6420,6 +6628,11 @@ msgid ""
 "Returns the source line that corresponds to a vertical content offset in pixels. Use this to "
 "synchronize a Markdown preview with an editor."
 msgstr "返回与内容纵向像素偏移对应的源码行，可用于同步 Markdown 预览与编辑器。"
+
+# | msgid "Returns the source text in the selection's live range."
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Returns the source revision when the request was created."
+msgstr "返回创建请求时的源码版本号。"
 
 #. doc_classes/HTMLSelection.xml
 msgid "Returns the source text in the selection's live range."
@@ -6537,6 +6750,11 @@ msgstr "返回双击文本选择使用的词边界算法。"
 msgid "Returns this rule's index within its parent rule list, or [code]-1[/code] for an invalid handle."
 msgstr "返回此规则在父规则列表中的索引；句柄无效时返回 [code]-1[/code]。"
 
+# | msgid "Whether [method cancel] has been called on this handle."
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Returns whether [method cancel] was called before the request was frozen."
+msgstr "返回请求被冻结前是否调用过 [method cancel]。"
+
 #. doc_classes/HTMLNode.xml
 msgid "Returns whether [param node] is this node or one of its descendants."
 msgstr "返回 [param node] 是否是自身或其后代节点。"
@@ -6554,6 +6772,10 @@ msgid ""
 "Returns whether a source edit can be undone. History survives toggling [member editable], but "
 "external document replacement, clearing, loading, or appending resets it."
 msgstr "返回是否存在可撤销的源码编辑，切换 [member editable] 保留历史，外部替换、清空、加载或追加文档会清除历史"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Returns whether an IME composition is active or awaiting its committed text event."
+msgstr "返回 IME 组合是否正在进行，或是否正在等待其已提交文本事件。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid "Returns whether an undone source edit can be redone. A new edit clears the redo branch."
@@ -6673,6 +6895,10 @@ msgstr "返回当前元素是否匹配选择器。[code]:scope[/code] 指当前�
 msgid "Returns whether this reader holds an open document."
 msgstr "返回此读取器是否已打开文档。"
 
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Returns whether this request has finished filtering and can no longer be changed."
+msgstr "返回此请求是否已完成过滤且不能再修改。"
+
 # | msgid "Returns whether the handle still refers to the associated stylesheet."
 #. doc_classes/CSSRule.xml
 msgid "Returns whether this rule handle still points to the current stylesheet revision."
@@ -6713,6 +6939,19 @@ msgstr "以弧度旋转当前变换。"
 msgid "Rule type: [code]style[/code], [code]at[/code], or [code]declaration-list[/code]."
 msgstr "规则类型：[code]style[/code]、[code]at[/code] 或 [code]declaration-list[/code]。"
 
+#. doc_classes/MarkdownLabel.xml
+msgid ""
+"Runs a named editing command. The [method _handle_edit_command] virtual callback can handle "
+"application-specific commands. Built-in names include [code]table_insert_row_above[/code], "
+"[code]table_insert_row_below[/code], [code]table_delete_row[/code], "
+"[code]table_insert_column_left[/code], [code]table_insert_column_right[/code], and "
+"[code]table_delete_column[/code]. Returns [constant OK] if handled, or an error if editing is "
+"disabled or the command is unknown."
+msgstr ""
+"执行指定名称的编辑命令。[method _handle_edit_command] 虚函数回调可处理应用自定义命令。内置名称包括 "
+"[code]table_insert_row_above[/code]、[code]table_insert_row_below[/code]、[code]table_delete_row[/code]、[code]table_insert_column_left[/code]、[code]table_insert_column_right[/code]"
+" 和 [code]table_delete_column[/code]。命令已处理时返回 [constant OK]；编辑未启用或命令未知时返回错误。"
+
 #. doc_classes/LatexLabel3D.xml
 msgid "Sampling filter for the formula texture."
 msgstr "公式纹理的采样滤镜。"
@@ -6749,6 +6988,10 @@ msgstr ""
 "[code]start[/code]、[code]center[/code]、[code]end[/code] 和 [code]nearest[/code]。行为接受 "
 "[code]auto[/code]、[code]instant[/code] 或 [code]smooth[/code]。三个选项分别默认为 "
 "[code]start[/code]、[code]nearest[/code] 和 [code]auto[/code]。"
+
+#. doc_classes/MarkdownLabel.xml
+msgid "Scrolls the internal viewport as needed to reveal the editing caret."
+msgstr "必要时滚动内部视口，使编辑光标显示在可视区域内。"
 
 #. doc_classes/HTMLLabel.xml
 msgid ""
@@ -7091,6 +7334,12 @@ msgstr "设置终点。如果终点位于起点之前或属于不同树根，两
 msgid "Sets the generated source fingerprint."
 msgstr "设置生成索引所用的源指纹。"
 
+#. doc_classes/MarkdownEditRequest.xml
+msgid ""
+"Sets the half-open source range. An invalid range causes the edit to be rejected after the "
+"callback returns."
+msgstr "设置左闭右开的源码范围。范围无效时，回调返回后此次编辑会被拒绝。"
+
 #. doc_classes/HTMLLabel.xml
 msgid ""
 "Sets the horizontal and vertical scroll offset in pixels, clamped to the scrollable range. If a "
@@ -7135,6 +7384,10 @@ msgstr "设置原始 [code].rst[/code] 源文件路径。"
 #. doc_classes/RSTDocument.xml
 msgid "Sets the reference index used to resolve cross-document targets."
 msgstr "设置用于解析跨文档目标的引用索引。"
+
+#. doc_classes/MarkdownEditRequest.xml
+msgid "Sets the replacement text. Line endings are normalized to LF after the callback returns."
+msgstr "设置替换文本。回调返回后，换行会统一为 LF。"
 
 #. doc_classes/RestructuredtextLabel.xml
 msgid ""

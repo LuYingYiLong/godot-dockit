@@ -118,6 +118,9 @@ Keep editing to try different Markdown, LaTeX, and Mermaid syntax.
 @onready var _code_edit: CodeEdit = %CodeEdit
 @onready var _markdown_label: MarkdownLabel = %MarkdownLabel
 @onready var _preview_timer: Timer = %PreviewTimer
+@onready var _undo_button: Button = %UndoButton
+@onready var _redo_button: Button = %RedoButton
+@onready var _edit_status_label: Label = %EditStatusLabel
 
 
 var _code_scroll_bar: VScrollBar
@@ -125,6 +128,7 @@ var _preview_scroll_bar: VScrollBar
 var _preview_theme: Theme
 var _updating_preview: bool
 var _syncing_scroll: bool
+var _last_edit_source: String
 
 
 func _ready() -> void:
@@ -138,6 +142,7 @@ func _ready() -> void:
 	_code_edit.caret_blink = true
 	_code_edit.text = DEFAULT_MARKDOWN
 	_update_preview()
+	_update_edit_status()
 
 
 func _on_code_edit_text_changed() -> void:
@@ -219,6 +224,7 @@ func _on_edit_check_button_toggled(enabled: bool) -> void:
 	if _markdown_label.text != _code_edit.text:
 		_update_preview()
 	_markdown_label.editable = enabled
+	_update_edit_status()
 
 
 func _on_preview_text_edited() -> void:
@@ -236,3 +242,53 @@ func _on_preview_text_edited() -> void:
 func _on_reset_button_pressed() -> void:
 	_code_edit.text = DEFAULT_MARKDOWN
 	_update_preview()
+	_update_edit_status()
+
+
+func _on_undo_button_pressed() -> void:
+	_markdown_label.undo()
+
+
+func _on_redo_button_pressed() -> void:
+	_markdown_label.redo()
+
+
+func _on_markdown_edit_state_changed(_offset: int) -> void:
+	_update_edit_status()
+
+
+func _on_markdown_selection_changed(_anchor: int, _caret: int) -> void:
+	_update_edit_status()
+
+
+func _on_markdown_context_changed(_context: Dictionary) -> void:
+	_update_edit_status()
+
+
+func _on_undo_redo_state_changed(can_undo: bool, can_redo: bool) -> void:
+	_undo_button.disabled = not _markdown_label.editable or not can_undo
+	_redo_button.disabled = not _markdown_label.editable or not can_redo
+
+
+func _on_edit_committed(change: MarkdownEditChange) -> void:
+	_last_edit_source = str(change.get_data().get("source", ""))
+	_update_edit_status()
+
+
+func _update_edit_status() -> void:
+	if not _markdown_label.editable:
+		_edit_status_label.text = "Read mode"
+		_undo_button.disabled = true
+		_redo_button.disabled = true
+		return
+	var selection: Vector2i = _markdown_label.get_source_selection()
+	var offset: int = mini(selection.y, _markdown_label.text.length())
+	var prefix: String = _markdown_label.text.substr(0, offset)
+	var line: int = prefix.count("\n") + 1
+	var column: int = prefix.length() - prefix.rfind("\n") - 1
+	var context: Dictionary = _markdown_label.get_edit_context()
+	var kind: String = str(context.get("kind", "source"))
+	var source_suffix: String = " · " + _last_edit_source if not _last_edit_source.is_empty() else ""
+	_edit_status_label.text = "Ln %d, Col %d · %s%s" % [line, column + 1, kind, source_suffix]
+	_undo_button.disabled = not _markdown_label.has_undo()
+	_redo_button.disabled = not _markdown_label.has_redo()

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Godot Dockit VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 17:52+0800\n"
+"POT-Creation-Date: 2026-12-02 20:11+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -150,11 +150,6 @@ msgstr "允许拖放选区"
 #. src/nodes/markdown_label.cpp
 msgid "Editable"
 msgstr "可编辑"
-
-# | msgid "Rendering"
-#. src/nodes/markdown_label.cpp
-msgid "Editing"
-msgstr "编辑"
 
 #. src/nodes/html_label.cpp
 msgid "Event Debug"

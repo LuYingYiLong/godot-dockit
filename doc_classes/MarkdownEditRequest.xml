@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="MarkdownEditRequest" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Mutable preflight request for a MarkdownLabel source edit
+	</brief_description>
+	<description>
+		MarkdownLabel passes this object to [method MarkdownLabel._filter_edit_request] before applying an edit. The range uses Godot String character offsets and is half-open. The request is frozen after the callback returns. Canceling it or changing the document revision rejects the edit.
+	</description>
+	<methods>
+		<method name="cancel">
+			<return type="void" />
+			<description>Rejects the pending edit. This has no effect after the request is frozen.</description>
+		</method>
+		<method name="get_before_selection" qualifiers="const">
+			<return type="Dictionary" />
+			<description>Returns the directional source selection before the edit, with [code]anchor[/code] and [code]caret[/code] integer entries.</description>
+		</method>
+		<method name="get_from" qualifiers="const">
+			<return type="int" />
+			<description>Returns the inclusive start offset of the source range to replace.</description>
+		</method>
+		<method name="get_revision" qualifiers="const">
+			<return type="int" />
+			<description>Returns the source revision when the request was created.</description>
+		</method>
+		<method name="get_source" qualifiers="const">
+			<return type="String" />
+			<description>Returns the origin label, such as [code]typing[/code], [code]paste[/code], [code]ime_commit[/code], or [code]api[/code].</description>
+		</method>
+		<method name="get_text" qualifiers="const">
+			<return type="String" />
+			<description>Returns the replacement text, normalized to LF before the filter callback.</description>
+		</method>
+		<method name="get_to" qualifiers="const">
+			<return type="int" />
+			<description>Returns the exclusive end offset of the source range to replace.</description>
+		</method>
+		<method name="get_token" qualifiers="const">
+			<return type="int" />
+			<description>Returns a monotonically increasing identifier for this edit request.</description>
+		</method>
+		<method name="is_canceled" qualifiers="const">
+			<return type="bool" />
+			<description>Returns whether [method cancel] was called before the request was frozen.</description>
+		</method>
+		<method name="is_frozen" qualifiers="const">
+			<return type="bool" />
+			<description>Returns whether this request has finished filtering and can no longer be changed.</description>
+		</method>
+		<method name="set_range">
+			<return type="void" />
+			<param index="0" name="from" type="int" />
+			<param index="1" name="to" type="int" />
+			<description>Sets the half-open source range. An invalid range causes the edit to be rejected after the callback returns.</description>
+		</method>
+		<method name="set_text">
+			<return type="void" />
+			<param index="0" name="text" type="String" />
+			<description>Sets the replacement text. Line endings are normalized to LF after the callback returns.</description>
+		</method>
+	</methods>
+</class>

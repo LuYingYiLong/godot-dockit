@@ -74,6 +74,37 @@ void MarkdownEditController::update_last_edit_after_selection(int64_t p_anchor, 
 		std::clamp<int64_t>(p_anchor, 0, text.length()),
 		std::clamp<int64_t>(p_caret, 0, text.length()));
 }
+
+void MarkdownEditController::begin_action() {
+	if (action_depth++ > 0) return;
+	action_history_start = history_position;
+	action_text_before = text;
+	action_selection_before = Vector2i(anchor.offset, caret.offset);
+	break_merge();
+}
+
+void MarkdownEditController::end_action() {
+	if (action_depth <= 0 || --action_depth > 0) return;
+	if (history_position <= action_history_start) { action_text_before = String(); return; }
+	int64_t prefix = 0;
+	const int64_t common_limit = std::min(action_text_before.length(), text.length());
+	while (prefix < common_limit && action_text_before[prefix] == text[prefix]) ++prefix;
+	int64_t suffix = 0;
+	while (suffix < action_text_before.length() - prefix && suffix < text.length() - prefix &&
+		action_text_before[action_text_before.length() - suffix - 1] == text[text.length() - suffix - 1]) ++suffix;
+	Edit grouped{ prefix, action_text_before.substr(prefix, action_text_before.length() - prefix - suffix),
+		text.substr(prefix, text.length() - prefix - suffix), action_selection_before,
+		Vector2i(anchor.offset, caret.offset) };
+	grouped.transaction_offset = prefix;
+	grouped.transaction_removed = grouped.removed;
+	grouped.transaction_inserted = grouped.inserted;
+	history.resize(action_history_start);
+	history.push_back(std::move(grouped));
+	history_position = history.size();
+	last_edit_msec = Time::get_singleton()->get_ticks_msec();
+	break_merge();
+	action_text_before = String();
+}
 bool MarkdownEditController::replace(const String& p_text, int p_kind, std::optional<Vector2i> p_before) {
 	const String inserted = normalize(p_text);
 	const int64_t from = start();

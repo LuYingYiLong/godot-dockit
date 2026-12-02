@@ -435,7 +435,110 @@ void MarkdownLabel::insert_text_at_caret(const String& p_text) {
 	if (!editable) return;
 	ensure_controls(); canvas->close_edit_ime();
 	canvas->rebuild_layout();
-	canvas->apply_edit(canvas->insert_edit_text(p_text));
+	canvas->apply_edit(canvas->insert_edit_text(p_text, 0, "api"));
+}
+
+Error MarkdownLabel::replace_source_range(int64_t p_from, int64_t p_to, const String& p_text) {
+	if (!editable) return ERR_UNCONFIGURED;
+	if (edit_callback_active) return ERR_BUSY;
+	ensure_controls();
+	if (p_from < 0 || p_to < p_from || p_to > raw_text.length()) return ERR_INVALID_PARAMETER;
+	canvas->close_edit_ime();
+	const Vector2i previous_selection(canvas->editor.anchor.offset, canvas->editor.caret.offset);
+	canvas->editor.select(p_from, p_to);
+	canvas->rebuild_layout();
+	const bool changed = canvas->replace_edit_range(p_from, p_to, p_text, 0, {}, "api");
+	if (!changed) canvas->editor.select(previous_selection.x, previous_selection.y);
+	canvas->apply_edit(changed);
+	return changed ? OK : ERR_SKIP;
+}
+
+void MarkdownLabel::begin_edit_action() {
+	if (!editable) return;
+	ensure_controls();
+	if (edit_action_depth == 0) {
+		canvas->edit_action_text_before = canvas->editor.text;
+		canvas->edit_action_selection_before = Vector2i(canvas->editor.anchor.offset, canvas->editor.caret.offset);
+		canvas->edit_action_context_before = canvas->get_edit_context();
+		canvas->edit_action_revision_before = canvas->editor.get_revision();
+	}
+	++edit_action_depth;
+	canvas->editor.begin_action();
+}
+
+void MarkdownLabel::end_edit_action() {
+	if (edit_action_depth <= 0 || !canvas) return;
+	--edit_action_depth;
+	canvas->editor.end_action();
+	if (edit_action_depth != 0) return;
+	if (canvas->pending_edit_changed) {
+		const String& before = canvas->edit_action_text_before;
+		const String& after = canvas->editor.text;
+		int64_t prefix = 0;
+		const int64_t common_limit = std::min(before.length(), after.length());
+		while (prefix < common_limit && before[prefix] == after[prefix]) ++prefix;
+		int64_t suffix = 0;
+		while (suffix < before.length() - prefix && suffix < after.length() - prefix &&
+			before[before.length() - suffix - 1] == after[after.length() - suffix - 1]) ++suffix;
+		canvas->pending_edit_change["from"] = prefix;
+		canvas->pending_edit_change["removed"] = before.substr(prefix, before.length() - prefix - suffix);
+		canvas->pending_edit_change["inserted"] = after.substr(prefix, after.length() - prefix - suffix);
+		canvas->pending_edit_change["source"] = "action";
+		canvas->pending_edit_change["revision_before"] = int64_t(canvas->edit_action_revision_before);
+		canvas->pending_edit_change["revision_after"] = int64_t(canvas->editor.get_revision());
+		Dictionary selection_before;
+		selection_before["anchor"] = canvas->edit_action_selection_before.x;
+		selection_before["caret"] = canvas->edit_action_selection_before.y;
+		canvas->pending_edit_change["selection_before"] = selection_before;
+		canvas->pending_edit_change["context_before"] = canvas->edit_action_context_before;
+	}
+	canvas->edit_action_text_before = String();
+	canvas->edit_action_context_before.clear();
+	canvas->flush_edit_action_notifications();
+}
+int64_t MarkdownLabel::get_caret_source_offset() const { return canvas ? canvas->editor.caret.offset : 0; }
+void MarkdownLabel::set_caret_source_offset(int64_t p_offset) { select_source(p_offset, p_offset); }
+Rect2 MarkdownLabel::get_caret_rect() const {
+	if (!canvas) return Rect2();
+	const Transform2D label_transform = get_global_transform();
+	const Transform2D canvas_to_label = label_transform.affine_inverse() * canvas->get_global_transform();
+	const Rect2 rect = canvas->edit_caret_rect();
+	const Vector2 points[4] = {
+		canvas_to_label.xform(rect.position),
+		canvas_to_label.xform(Vector2(rect.get_end().x, rect.position.y)),
+		canvas_to_label.xform(rect.get_end()),
+		canvas_to_label.xform(Vector2(rect.position.x, rect.get_end().y)),
+	};
+	Vector2 minimum = points[0];
+	Vector2 maximum = points[0];
+	for (int i = 1; i < 4; ++i) {
+		minimum.x = std::min(minimum.x, points[i].x);
+		minimum.y = std::min(minimum.y, points[i].y);
+		maximum.x = std::max(maximum.x, points[i].x);
+		maximum.y = std::max(maximum.y, points[i].y);
+	}
+	return Rect2(minimum, maximum - minimum);
+}
+void MarkdownLabel::ensure_caret_visible() { if (canvas) canvas->sync_edit_selection(true); }
+uint64_t MarkdownLabel::get_edit_revision() const { return canvas ? canvas->editor.get_revision() : 0; }
+bool MarkdownLabel::is_composing() const { return canvas && (canvas->editor.has_preedit() || canvas->editor.composition.awaiting_commit_event); }
+
+Error MarkdownLabel::execute_named_edit_command(const StringName& p_command, const Dictionary& p_arguments) {
+	if (!editable || p_command.is_empty()) return ERR_INVALID_PARAMETER;
+	if (command_callback_active) return ERR_BUSY;
+	bool handled = false;
+	command_callback_active = true;
+	GDVIRTUAL_CALL(_handle_edit_command, p_command, p_arguments, handled);
+	command_callback_active = false;
+	if (handled) return OK;
+	const String command = String(p_command);
+	if (command == "table_insert_row_above") return execute_edit_command(EDIT_COMMAND_TABLE_INSERT_ROW_ABOVE);
+	if (command == "table_insert_row_below") return execute_edit_command(EDIT_COMMAND_TABLE_INSERT_ROW_BELOW);
+	if (command == "table_delete_row") return execute_edit_command(EDIT_COMMAND_TABLE_DELETE_ROW);
+	if (command == "table_insert_column_left") return execute_edit_command(EDIT_COMMAND_TABLE_INSERT_COLUMN_LEFT);
+	if (command == "table_insert_column_right") return execute_edit_command(EDIT_COMMAND_TABLE_INSERT_COLUMN_RIGHT);
+	if (command == "table_delete_column") return execute_edit_command(EDIT_COMMAND_TABLE_DELETE_COLUMN);
+	return ERR_UNAVAILABLE;
 }
 
 void MarkdownLabel::delete_selection() {
@@ -443,14 +546,62 @@ void MarkdownLabel::delete_selection() {
 }
 
 void MarkdownLabel::undo() {
-	if (editable && canvas) {
-		canvas->close_edit_ime(); canvas->apply_edit(canvas->editor.undo());
+	if (editable && canvas && edit_action_depth == 0) {
+		canvas->close_edit_ime();
+		const String old_text = canvas->editor.text;
+		const Vector2i old_selection(canvas->editor.anchor.offset, canvas->editor.caret.offset);
+		const Dictionary old_context = canvas->get_edit_context();
+		const uint64_t old_revision = canvas->editor.get_revision();
+		const bool changed = canvas->editor.undo();
+		if (changed) {
+			canvas->pending_edit_change["source"] = "undo";
+			canvas->pending_edit_change["revision_before"] = int64_t(old_revision);
+			canvas->pending_edit_change["revision_after"] = int64_t(canvas->editor.get_revision());
+			canvas->pending_edit_change["from"] = canvas->editor.last_change_offset;
+			canvas->pending_edit_change["removed"] = old_text.substr(canvas->editor.last_change_offset, canvas->editor.last_change_removed_length);
+			canvas->pending_edit_change["inserted"] = canvas->editor.last_change_inserted;
+			Dictionary before; before["anchor"] = old_selection.x; before["caret"] = old_selection.y;
+			canvas->pending_edit_change["selection_before"] = before;
+			Dictionary after; after["anchor"] = canvas->editor.anchor.offset; after["caret"] = canvas->editor.caret.offset;
+			canvas->pending_edit_change["selection_after"] = after;
+			canvas->pending_edit_change["context_before"] = old_context;
+			canvas->pending_edit_change["context_after"] = canvas->get_edit_context();
+			Dictionary operation = canvas->pending_edit_change.duplicate(true);
+			Array operations; operations.push_back(operation);
+			canvas->pending_edit_change["operations"] = operations;
+			canvas->pending_edit_changed = true;
+		}
+		canvas->apply_edit(changed);
 	}
 }
 
 void MarkdownLabel::redo() {
-	if (editable && canvas) {
-		canvas->close_edit_ime(); canvas->apply_edit(canvas->editor.redo());
+	if (editable && canvas && edit_action_depth == 0) {
+		canvas->close_edit_ime();
+		const String old_text = canvas->editor.text;
+		const Vector2i old_selection(canvas->editor.anchor.offset, canvas->editor.caret.offset);
+		const Dictionary old_context = canvas->get_edit_context();
+		const uint64_t old_revision = canvas->editor.get_revision();
+		const bool changed = canvas->editor.redo();
+		if (changed) {
+			canvas->pending_edit_change["source"] = "redo";
+			canvas->pending_edit_change["revision_before"] = int64_t(old_revision);
+			canvas->pending_edit_change["revision_after"] = int64_t(canvas->editor.get_revision());
+			canvas->pending_edit_change["from"] = canvas->editor.last_change_offset;
+			canvas->pending_edit_change["removed"] = old_text.substr(canvas->editor.last_change_offset, canvas->editor.last_change_removed_length);
+			canvas->pending_edit_change["inserted"] = canvas->editor.last_change_inserted;
+			Dictionary before; before["anchor"] = old_selection.x; before["caret"] = old_selection.y;
+			canvas->pending_edit_change["selection_before"] = before;
+			Dictionary after; after["anchor"] = canvas->editor.anchor.offset; after["caret"] = canvas->editor.caret.offset;
+			canvas->pending_edit_change["selection_after"] = after;
+			canvas->pending_edit_change["context_before"] = old_context;
+			canvas->pending_edit_change["context_after"] = canvas->get_edit_context();
+			Dictionary operation = canvas->pending_edit_change.duplicate(true);
+			Array operations; operations.push_back(operation);
+			canvas->pending_edit_change["operations"] = operations;
+			canvas->pending_edit_changed = true;
+		}
+		canvas->apply_edit(changed);
 	}
 }
 
@@ -628,7 +779,7 @@ Error MarkdownLabelCanvas::execute_edit_command(MarkdownLabel::EditCommand p_com
 	close_edit_ime();
 	editor.break_merge();
 	editor.select(block_start, block_end);
-	const bool changed = editor.replace(replacement);
+	const bool changed = replace_edit_range(editor.start(), editor.end(), replacement);
 	if (!changed) return ERR_INVALID_DATA;
 	editor.select(target_caret, target_caret);
 	apply_edit(true);
@@ -662,7 +813,7 @@ Error MarkdownLabelCanvas::set_active_block_source_editing(bool p_enabled) {
 	return ERR_DOES_NOT_EXIST;
 }
 
-bool MarkdownLabelCanvas::insert_edit_text(const String& p_text, int32_t p_merge_kind) {
+bool MarkdownLabelCanvas::insert_edit_text(const String& p_text, int32_t p_merge_kind, const String& p_source) {
 	const MarkdownLineContext line = line_context_at(editor.text, editor.start());
 	const String prefix = editor.text.substr(line.start, editor.start() - line.start) + p_text;
 	const MarkdownLineContext candidate = line_context_at(prefix, prefix.length());
@@ -679,12 +830,75 @@ bool MarkdownLabelCanvas::insert_edit_text(const String& p_text, int32_t p_merge
 		const int64_t body_start = editor.start() + p_text.length() + 1 + content_prefix.length();
 		const Vector2i before(editor.anchor, editor.caret);
 		editor.break_merge();
-		const bool changed = editor.replace(insertion, 0, before);
+		const bool changed = replace_edit_range(editor.start(), editor.end(), insertion, 0, before, "fence_completion");
 		editor.select(body_start, body_start);
 		editor.update_last_edit_after_selection(body_start, body_start);
 		return changed;
 	}
-	return editor.replace(p_text, p_merge_kind);
+	return replace_edit_range(editor.start(), editor.end(), p_text, p_merge_kind, {}, p_source);
+}
+
+bool MarkdownLabelCanvas::replace_edit_range(int64_t p_from, int64_t p_to, const String& p_text,
+	int32_t p_merge_kind, std::optional<Vector2i> p_before, const String& p_source) {
+	if (!label || label->edit_callback_active || p_from < 0 || p_to < p_from || p_to > editor.text.length()) return false;
+	Ref<MarkdownEditRequest> request;
+	request.instantiate();
+	request->from = p_from;
+	request->to = p_to;
+	request->text = dockit::MarkdownEditController::normalize(p_text);
+	request->revision = editor.get_revision();
+	request->token = next_edit_token++;
+	request->source = p_source;
+	request->before_selection["anchor"] = p_before ? p_before->x : editor.anchor.offset;
+	request->before_selection["caret"] = p_before ? p_before->y : editor.caret.offset;
+	const Dictionary old_context = get_edit_context();
+	label->edit_callback_active = true;
+	GDVIRTUAL_CALL_PTR(label, _filter_edit_request, request);
+	label->edit_callback_active = false;
+	if (request->canceled || request->revision != editor.get_revision() ||
+		request->from < 0 || request->to < request->from || request->to > editor.text.length()) {
+		request->frozen = true;
+		return false;
+	}
+	request->text = dockit::MarkdownEditController::normalize(request->text);
+	request->frozen = true;
+	const String removed = editor.text.substr(request->from, request->to - request->from);
+	if (removed == request->text) return false;
+	if (editor.start() != request->from || editor.end() != request->to)
+		editor.select(request->from, request->to);
+	const bool changed = editor.replace(request->text, p_merge_kind, p_before);
+	if (!changed) return false;
+	Dictionary transaction;
+	transaction["from"] = request->from;
+	transaction["removed"] = removed;
+	transaction["inserted"] = request->text;
+	transaction["source"] = p_source;
+	transaction["token"] = int64_t(request->token);
+	transaction["revision_before"] = int64_t(request->revision);
+	transaction["revision_after"] = int64_t(editor.get_revision());
+	transaction["selection_before"] = request->before_selection;
+	Dictionary after_selection;
+	after_selection["anchor"] = editor.anchor.offset;
+	after_selection["caret"] = editor.caret.offset;
+	transaction["selection_after"] = after_selection;
+	transaction["context_before"] = old_context;
+	transaction["context_after"] = get_edit_context();
+	if (pending_edit_change.is_empty()) {
+		pending_edit_change = transaction.duplicate(true);
+		Array operations;
+		operations.push_back(transaction.duplicate(true));
+		pending_edit_change["operations"] = operations;
+	}
+	else {
+		Array operations = pending_edit_change["operations"];
+		operations.push_back(transaction.duplicate(true));
+		pending_edit_change["operations"] = operations;
+		pending_edit_change["revision_after"] = transaction["revision_after"];
+		pending_edit_change["selection_after"] = transaction["selection_after"];
+		pending_edit_change["context_after"] = transaction["context_after"];
+	}
+	pending_edit_changed = true;
+	return true;
 }
 
 void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
@@ -717,9 +931,44 @@ void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 	edit_active = true;
 	mark_layout_dirty();
 	sync_edit_selection(p_reveal_caret);
-	// 回调可以替换整份文档，信号之后不再恢复旧的编辑状态
-	label->emit_signal("text_changed");
-	label->emit_signal("text_edited");
+	if (label->edit_action_depth > 0) return;
+	flush_edit_action_notifications();
+}
+
+void MarkdownLabelCanvas::flush_edit_action_notifications() {
+	if (!label) return;
+	const bool content_changed = pending_edit_changed;
+	Dictionary committed_change = pending_edit_change.duplicate(true);
+	pending_edit_changed = false;
+	pending_edit_change.clear();
+	if (content_changed) {
+		// 回调可以替换整份文档，信号之后不再恢复旧的编辑状态
+		label->emit_signal("text_changed");
+		label->emit_signal("text_edited");
+		Ref<MarkdownEditChange> change;
+		change.instantiate();
+		change->data = committed_change;
+		label->emit_signal("edit_committed", change);
+	}
+	publish_edit_state();
+}
+
+void MarkdownLabelCanvas::publish_edit_state() {
+	if (!label) return;
+	const Vector2i selection(editor.anchor.offset, editor.caret.offset);
+	const Dictionary context = get_edit_context();
+	if (!edit_state_notified || selection.y != notified_edit_selection.y) label->emit_signal("caret_changed", selection.y);
+	if (!edit_state_notified || selection != notified_edit_selection) label->emit_signal("selection_changed", selection.x, selection.y);
+	if (!edit_state_notified || context != notified_edit_context) label->emit_signal("edit_context_changed", context);
+	const bool can_undo = editor.has_undo();
+	const bool can_redo = editor.has_redo();
+	if (!edit_state_notified || can_undo != notified_can_undo || can_redo != notified_can_redo)
+		label->emit_signal("undo_redo_state_changed", can_undo, can_redo);
+	notified_edit_selection = selection;
+	notified_edit_context = context;
+	notified_can_undo = can_undo;
+	notified_can_redo = can_redo;
+	edit_state_notified = true;
 }
 
 void MarkdownLabelCanvas::sync_edit_selection(bool p_reveal_caret) {
@@ -767,6 +1016,7 @@ void MarkdownLabelCanvas::sync_edit_selection(bool p_reveal_caret) {
 	}
 	update_edit_ime(&after); queue_redraw();
 	if (has_focus()) set_process_internal(true);
+	if (label && label->edit_action_depth == 0) publish_edit_state();
 }
 
 Rect2 MarkdownLabelCanvas::edit_caret_rect() const {
@@ -799,6 +1049,7 @@ void MarkdownLabelCanvas::draw_edit_caret() {
 }
 
 void MarkdownLabelCanvas::close_edit_ime() {
+	const bool canceled_composition = editor.has_preedit() || editor.composition.awaiting_commit_event;
 	if (edit_ime_window) {
 		DisplayServer::get_singleton()->window_set_ime_active(false, *edit_ime_window);
 		DisplayServer::get_singleton()->window_set_ime_position(Vector2i(), *edit_ime_window);
@@ -808,6 +1059,7 @@ void MarkdownLabelCanvas::close_edit_ime() {
 	if (editor.has_preedit() || editor.composition.awaiting_commit_event) {
 		editor.cancel_composition();
 		mark_layout_dirty();
+		if (canceled_composition && label) label->emit_signal("composition_ended", true);
 	}
 }
 
@@ -865,7 +1117,9 @@ void MarkdownLabelCanvas::edit_ime_updated() {
 	const bool preedit_changed = editor.composition.preedit != next || (next.is_empty() && was_active);
 	const bool selection_changed = !next.is_empty() && editor.composition.selection != ime_selection;
 	if (!preedit_changed && !selection_changed) return;
+	if (!was_active && !next.is_empty()) label->emit_signal("composition_started");
 	editor.update_composition(next, ime_selection);
+	if (!next.is_empty() && (preedit_changed || selection_changed)) label->emit_signal("composition_updated", next, ime_selection);
 	if (preedit_changed) mark_layout_dirty();
 	if (edit_ime_sync_pending) return;
 	edit_ime_sync_pending = true;
@@ -980,7 +1234,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					const String insertion = "\n" + new_row;
 					const Vector2i before(editor.anchor, editor.caret);
 					editor.break_merge();
-					const bool changed = editor.replace(insertion, 0, before);
+					const bool changed = replace_edit_range(editor.start(), editor.end(), insertion, 0, before);
 					const int64_t cell_caret = line.end + 1 + 2;
 					editor.select(cell_caret, cell_caret);
 					editor.update_last_edit_after_selection(cell_caret, cell_caret);
@@ -1098,7 +1352,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 						return mapped;
 					};
 					editor.select(edit_start, edit_end);
-					const bool changed = editor.replace(replacement, 0, before);
+					const bool changed = replace_edit_range(editor.start(), editor.end(), replacement, 0, before);
 					const int64_t next_anchor = map_selection_offset(before.x);
 					const int64_t next_caret = map_selection_offset(before.y);
 					editor.select(next_anchor, next_caret);
@@ -1117,7 +1371,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			if (remove_count == 0) return false;
 			const int64_t old_caret = editor.caret;
 			editor.select(line.start, line.start + remove_count);
-			const bool changed = editor.replace(String());
+			const bool changed = replace_edit_range(editor.start(), editor.end(), String());
 			const int64_t target = std::max<int64_t>(line.start, old_caret - remove_count);
 			editor.select(target, target);
 			apply_edit(changed);
@@ -1125,7 +1379,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 		else {
 			const int64_t old_caret = editor.caret;
 			editor.select(line.start, line.start);
-			const bool changed = editor.replace("  ");
+			const bool changed = replace_edit_range(editor.start(), editor.end(), "  ");
 			editor.select(old_caret + 2, old_caret + 2);
 			apply_edit(changed);
 		}
@@ -1136,10 +1390,10 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 		if (key->is_action("ui_text_select_all", true)) { select_all(); accept_event(); return true; }
 		if (key->is_action("ui_copy", true) || key->is_action("ui_cut", true)) {
 			if (editor.anchor != editor.caret) DisplayServer::get_singleton()->clipboard_set(editor.selected());
-			if (key->is_action("ui_cut", true)) apply_edit(editor.replace(String()));
+			if (key->is_action("ui_cut", true)) apply_edit(replace_edit_range(editor.start(), editor.end(), String(), 0, {}, "cut"));
 			accept_event(); return true;
 		}
-		if (key->is_action("ui_paste", true)) { close_edit_ime(); apply_edit(editor.replace(DisplayServer::get_singleton()->clipboard_get())); accept_event(); return true; }
+		if (key->is_action("ui_paste", true)) { close_edit_ime(); apply_edit(replace_edit_range(editor.start(), editor.end(), DisplayServer::get_singleton()->clipboard_get(), 0, {}, "paste")); accept_event(); return true; }
 		if (key->is_action("ui_undo", true)) { label->undo(); accept_event(); return true; }
 		if (key->is_action("ui_redo", true)) { label->redo(); accept_event(); return true; }
 	}
@@ -1153,14 +1407,35 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 	if (text_input) {
 		const String inserted = String::chr(unicode);
 		const bool composition_commit = editor.has_preedit() || editor.composition.awaiting_commit_event;
-		const bool changed = composition_commit ? editor.commit_composition_text(inserted) : insert_edit_text(inserted, 1);
+		bool changed = false;
+		if (composition_commit) {
+			const dockit::TextEditRange replacement = editor.composition.replacement;
+			const Vector2i before(editor.anchor.offset, editor.caret.offset);
+			const int64_t from = std::min(replacement.anchor.offset, replacement.active.offset);
+			const int64_t to = std::max(replacement.anchor.offset, replacement.active.offset);
+			editor.select(from, to);
+			changed = replace_edit_range(from, to, inserted, 4, before, "ime_commit");
+			if (changed) {
+				if (label) label->emit_signal("composition_ended", false);
+			}
+			else {
+				editor.cancel_composition();
+				mark_layout_dirty();
+				if (label) label->emit_signal("composition_ended", true);
+			}
+		}
+		else changed = insert_edit_text(inserted, 1);
 		apply_edit(changed); edit_preferred_x.reset();
+		if (composition_commit && !changed) sync_edit_selection();
 		accept_event(); return true;
 	}
 	if ((code == KEY_ENTER || code == KEY_KP_ENTER) && editor.consume_composition_confirmation()) {
 		accept_event(); return true;
 	}
-	if (editor.composition.awaiting_commit_event) editor.cancel_composition();
+	if (editor.composition.awaiting_commit_event) {
+		editor.cancel_composition();
+		if (label) label->emit_signal("composition_ended", true);
+	}
 	int64_t next = editor.caret;
 	if (code == KEY_LEFT || code == KEY_RIGHT || code == KEY_BACKSPACE || code == KEY_DELETE) {
 		const int direction = code == KEY_LEFT || code == KEY_BACKSPACE ? -1 : 1;
@@ -1190,7 +1465,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					const int64_t newline_count = editor.text.ends_with("\n\n") ? 2 : 1;
 					const Vector2i before(editor.anchor, editor.caret);
 					editor.select(editor.caret - newline_count, editor.caret);
-					const bool changed = editor.replace(String(), 2, before);
+					const bool changed = replace_edit_range(editor.start(), editor.end(), String(), 2, before);
 					apply_edit(changed);
 					accept_event();
 					return true;
@@ -1203,7 +1478,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					close_edit_ime();
 					editor.break_merge();
 					editor.select(deletion.source_start, deletion.source_end);
-					const bool changed = editor.replace(deletion.replacement, 0, before);
+					const bool changed = replace_edit_range(editor.start(), editor.end(), deletion.replacement, 0, before);
 					if (changed) {
 						editor.select(deletion.caret, deletion.caret);
 						editor.update_last_edit_after_selection(deletion.caret, deletion.caret);
@@ -1220,7 +1495,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 				if (line.list_item && editor.caret == body_start) {
 					if (line.body.strip_edges().is_empty()) {
 						editor.select(line.start, body_start);
-						apply_edit(editor.replace(line.base_prefix));
+						apply_edit(replace_edit_range(editor.start(), editor.end(), line.base_prefix));
 						edit_preferred_x.reset(); accept_event(); return true;
 					}
 					if (line.start > 0) {
@@ -1228,12 +1503,12 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 						if (previous.list_item && previous.base_prefix == line.base_prefix &&
 							previous.ordered_list == line.ordered_list && previous.task == line.task) {
 							editor.select(line.start - 1, body_start);
-							apply_edit(editor.replace(" "));
+							apply_edit(replace_edit_range(editor.start(), editor.end(), " "));
 							edit_preferred_x.reset(); accept_event(); return true;
 						}
 					}
 					editor.select(line.start, body_start);
-					apply_edit(editor.replace(line.base_prefix));
+					apply_edit(replace_edit_range(editor.start(), editor.end(), line.base_prefix));
 					edit_preferred_x.reset(); accept_event(); return true;
 				}
 				if (line.quote && !line.list_item && line.body.strip_edges().is_empty()) {
@@ -1241,7 +1516,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					if (last_quote >= 0) {
 						const String reduced_prefix = line.base_prefix.substr(0, last_quote);
 						editor.select(line.start, line.start + line.base_prefix.length());
-						apply_edit(editor.replace(reduced_prefix));
+						apply_edit(replace_edit_range(editor.start(), editor.end(), reduced_prefix));
 						edit_preferred_x.reset(); accept_event(); return true;
 					}
 				}
@@ -1251,7 +1526,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 				editor.anchor = dockit::TextEditPosition{ editor.caret.offset, editor.get_revision(), dockit::TextPositionAffinity::BEFORE };
 				editor.caret = dockit::TextEditPosition{ next, editor.get_revision(), dockit::TextPositionAffinity::AFTER };
 			}
-			apply_edit(editor.replace(String(), code == KEY_BACKSPACE ? 2 : 3, before));
+			apply_edit(replace_edit_range(editor.start(), editor.end(), String(), code == KEY_BACKSPACE ? 2 : 3, before, "delete"));
 			edit_preferred_x.reset(); accept_event(); return true;
 		}
 		if (!extend && editor.anchor != editor.caret) {
@@ -1349,7 +1624,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					(editor.caret < line.end ? String("\n") : String());
 				const Vector2i before(editor.anchor, editor.caret);
 				editor.break_merge();
-				const bool changed = editor.replace(insertion, 0, before);
+					const bool changed = replace_edit_range(editor.start(), editor.end(), insertion, 0, before, "enter");
 				const int64_t body_start = before.y + 1 + content_prefix.length();
 				editor.select(body_start, body_start);
 				editor.update_last_edit_after_selection(body_start, body_start);
@@ -1366,7 +1641,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 							const Vector2i before(editor.anchor, editor.caret);
 							editor.break_merge();
 							// 零正文源码仍显示一条空行，Enter 要增加第二条可编辑行
-							const bool changed = editor.replace("\n\n", 0, before);
+							const bool changed = replace_edit_range(editor.start(), editor.end(), "\n\n", 0, before, "enter");
 							editor.select(body_start + 1, body_start + 1);
 							editor.update_last_edit_after_selection(body_start + 1, body_start + 1);
 							apply_edit(changed);
@@ -1374,7 +1649,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 						}
 						const MarkdownLineContext code_line = line_context_at(editor.text, editor.caret);
 						if (direct_fenced_code_line_at(cached_blocks, code_line.start)) {
-							apply_edit(editor.replace("\n" + leading_code_indent_at(editor.text, editor.caret)));
+							apply_edit(replace_edit_range(editor.start(), editor.end(), "\n" + leading_code_indent_at(editor.text, editor.caret), 0, {}, "enter"));
 							edit_preferred_x.reset(); accept_event(); return true;
 						}
 					}
@@ -1389,7 +1664,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 				if (in_footnote) break;
 			}
 			if (in_footnote) {
-				apply_edit(editor.replace("\n    "));
+				apply_edit(replace_edit_range(editor.start(), editor.end(), "\n    ", 0, {}, "enter"));
 				edit_preferred_x.reset(); accept_event(); return true;
 			}
 			if ((line.list_item || line.quote) && line.body.strip_edges().is_empty()) {
@@ -1399,7 +1674,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					if (last_quote >= 0) replacement = replacement.substr(0, last_quote);
 				}
 				editor.select(line.start, line.end);
-				apply_edit(editor.replace(replacement));
+				apply_edit(replace_edit_range(editor.start(), editor.end(), replacement, 0, {}, "enter"));
 				edit_preferred_x.reset(); accept_event(); return true;
 			}
 			if (line.list_item || line.quote) {
@@ -1408,7 +1683,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 					continuation = line.base_prefix + String::num_int64(line.list_number + 1) + String::chr(line.list_suffix) + " ";
 					if (line.task) continuation += "[ ] ";
 				}
-				apply_edit(editor.replace("\n" + continuation));
+				apply_edit(replace_edit_range(editor.start(), editor.end(), "\n" + continuation, 0, {}, "enter"));
 				edit_preferred_x.reset(); accept_event(); return true;
 			}
 			bool inside_code = false;
@@ -1418,21 +1693,21 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 				if (line_one_based > block.line && (block.end_line == 0 || line_one_based < block.end_line)) { inside_code = true; break; }
 			}
 			if (inside_code) {
-				apply_edit(editor.replace("\n" + line.base_prefix));
+				apply_edit(replace_edit_range(editor.start(), editor.end(), "\n" + line.base_prefix, 0, {}, "enter"));
 				edit_preferred_x.reset(); accept_event(); return true;
 			}
 		}
 		if (active_source_edit_range) {
-			apply_edit(editor.replace("\n"));
+			apply_edit(replace_edit_range(editor.start(), editor.end(), "\n", 0, {}, "enter"));
 			edit_preferred_x.reset(); accept_event(); return true;
 		}
 		if (extend) {
-			apply_edit(editor.replace("  \n"));
+			apply_edit(replace_edit_range(editor.start(), editor.end(), "  \n", 0, {}, "enter"));
 			edit_preferred_x.reset(); accept_event(); return true;
 		}
 		const String source_line = editor.text.substr(line.start, line.end - line.start);
 		if (line_has_table_pipe(source_line)) {
-			apply_edit(editor.replace("\n")); edit_preferred_x.reset(); accept_event(); return true;
+			apply_edit(replace_edit_range(editor.start(), editor.end(), "\n", 0, {}, "enter")); edit_preferred_x.reset(); accept_event(); return true;
 		}
 		const int32_t source_line_index = current_line;
 		const MarkdownBlock* heading = nullptr;
@@ -1443,7 +1718,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			}
 		}
 		const String insertion = heading != nullptr && editor.caret >= line.end ? "\n" : "\n\n";
-		apply_edit(editor.replace(insertion)); edit_preferred_x.reset(); accept_event(); return true;
+		apply_edit(replace_edit_range(editor.start(), editor.end(), insertion, 0, {}, "enter")); edit_preferred_x.reset(); accept_event(); return true;
 	}
 	else
 		return false;
@@ -1461,8 +1736,30 @@ void MarkdownLabelCanvas::_drop_data(const Vector2& p_position, const Variant& p
 	rebuild_layout();
 	const int64_t target = layout_document.source_at_point(p_position);
 	const bool moving = get_viewport()->gui_get_drag_data() == p_data && edit_drag_pending;
-	if (moving) apply_edit(editor.move_range(target));
-	else { editor.select(target, target); apply_edit(editor.replace(String(p_data))); }
+	if (moving) {
+		const int64_t from = editor.start();
+		const int64_t to = editor.end();
+		const Vector2i before(editor.anchor.offset, editor.caret.offset);
+		const String moving_text = editor.selected();
+		const int64_t clamped_target = std::clamp<int64_t>(target, 0, editor.text.length());
+		if (from != to && (clamped_target < from || clamped_target > to)) {
+			const int64_t affected_from = std::min(from, clamped_target);
+			const int64_t affected_to = std::max(to, clamped_target);
+			const String replacement = clamped_target < from
+				? moving_text + editor.text.substr(clamped_target, from - clamped_target)
+				: editor.text.substr(to, clamped_target - to) + moving_text;
+			editor.select(affected_from, affected_to);
+			const bool changed = replace_edit_range(affected_from, affected_to, replacement, 0, before, "drag_move");
+			if (changed) {
+				const int64_t destination = clamped_target < from ? clamped_target : clamped_target - moving_text.length();
+				editor.select(destination, destination + moving_text.length());
+				editor.update_last_edit_after_selection(destination, destination + moving_text.length());
+			}
+			else editor.select(before.x, before.y);
+			apply_edit(changed);
+		}
+	}
+	else { editor.select(target, target); apply_edit(replace_edit_range(editor.start(), editor.end(), String(p_data), 0, {}, "drag_drop")); }
 	edit_drag_pending = false; edit_dragging = false; edit_drag_update_pending = false;
 	grab_focus();
 }

@@ -483,6 +483,52 @@
 				Deletes only the selected source characters when [member editable] is enabled. Unselected markup is preserved.
 			</description>
 		</method>
+		<method name="begin_edit_action">
+			<return type="void" />
+			<description>Begins an explicit edit action. Nested actions are supported. Edits made before the matching [method end_edit_action] are grouped into one undo step and one [signal edit_committed] notification.</description>
+		</method>
+		<method name="end_edit_action">
+			<return type="void" />
+			<description>Ends the current explicit edit action. Calls without a matching [method begin_edit_action] do nothing.</description>
+		</method>
+		<method name="ensure_caret_visible">
+			<return type="void" />
+			<description>Scrolls the internal viewport as needed to reveal the editing caret.</description>
+		</method>
+		<method name="execute_named_edit_command">
+			<return type="int" enum="Error" />
+			<param index="0" name="command" type="StringName" />
+			<param index="1" name="arguments" type="Dictionary" default="{}" />
+			<description>Runs a named editing command. The [method _handle_edit_command] virtual callback can handle application-specific commands. Built-in names include [code]table_insert_row_above[/code], [code]table_insert_row_below[/code], [code]table_delete_row[/code], [code]table_insert_column_left[/code], [code]table_insert_column_right[/code], and [code]table_delete_column[/code]. Returns [constant OK] if handled, or an error if editing is disabled or the command is unknown.</description>
+		</method>
+		<method name="get_caret_rect" qualifiers="const">
+			<return type="Rect2" />
+			<description>Returns the caret rectangle in this [MarkdownLabel]'s local coordinates. The rectangle is empty if the caret has no rendered geometry.</description>
+		</method>
+		<method name="get_caret_source_offset" qualifiers="const">
+			<return type="int" />
+			<description>Returns the caret's source character offset. During IME preedit, this is the committed source insertion position.</description>
+		</method>
+		<method name="get_edit_revision" qualifiers="const">
+			<return type="int" />
+			<description>Returns the monotonically increasing revision of the editable source. A [MarkdownEditRequest] is rejected if its revision becomes stale during filtering.</description>
+		</method>
+		<method name="is_composing" qualifiers="const">
+			<return type="bool" />
+			<description>Returns whether an IME composition is active or awaiting its committed text event.</description>
+		</method>
+		<method name="replace_source_range">
+			<return type="int" enum="Error" />
+			<param index="0" name="from" type="int" />
+			<param index="1" name="to" type="int" />
+			<param index="2" name="text" type="String" />
+			<description>Replaces the half-open source range [code][from, to)[/code] with [param text] as one undoable edit. Offsets count Godot String characters and line endings are normalized to LF. The [method _filter_edit_request] callback can modify or cancel the request. Returns [constant OK] on change, [constant ERR_UNCONFIGURED] when editing is disabled, [constant ERR_INVALID_PARAMETER] for an invalid range, or [constant ERR_SKIP] when no change was applied.</description>
+		</method>
+		<method name="set_caret_source_offset">
+			<return type="void" />
+			<param index="0" name="offset" type="int" />
+			<description>Moves the caret to a source character offset, clamped to the document bounds, and clears the selection.</description>
+		</method>
 		<method name="undo">
 			<return type="void" />
 			<description>
@@ -533,6 +579,17 @@
 			<description>
 				Shows or hides the full source for the block containing the current caret. This provides an explicit source-editing fallback for a structurally rendered block such as a table. Returns [constant OK], [constant ERR_DOES_NOT_EXIST] if the caret is not inside a block, or [constant ERR_UNCONFIGURED] if editing is disabled.
 			</description>
+		</method>
+		<method name="_filter_edit_request" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="request" type="MarkdownEditRequest" />
+			<description>Called before a source edit is applied. Change the request's range or replacement text, or call [method MarkdownEditRequest.cancel] to reject it. The request is frozen after this callback returns. Do not mutate the document from this callback.</description>
+		</method>
+		<method name="_handle_edit_command" qualifiers="virtual">
+			<return type="bool" />
+			<param index="0" name="command" type="StringName" />
+			<param index="1" name="arguments" type="Dictionary" />
+			<description>Called by [method execute_named_edit_command]. Return [code]true[/code] when the command was handled; otherwise MarkdownLabel tries its built-in command names.</description>
 		</method>
 	</methods>
 	<members>
@@ -628,6 +685,40 @@
 		</member>
 	</members>
 	<signals>
+		<signal name="caret_changed">
+			<param index="0" name="offset" type="int" />
+			<description>Emitted when the committed source caret offset changes.</description>
+		</signal>
+		<signal name="selection_changed">
+			<param index="0" name="anchor" type="int" />
+			<param index="1" name="caret" type="int" />
+			<description>Emitted when either directional source selection endpoint changes.</description>
+		</signal>
+		<signal name="edit_context_changed">
+			<param index="0" name="context" type="Dictionary" />
+			<description>Emitted when the Markdown edit context at the caret changes. The dictionary has the same fields as [method get_edit_context].</description>
+		</signal>
+		<signal name="undo_redo_state_changed">
+			<param index="0" name="can_undo" type="bool" />
+			<param index="1" name="can_redo" type="bool" />
+			<description>Emitted when the availability of undo or redo changes.</description>
+		</signal>
+		<signal name="edit_committed">
+			<param index="0" name="change" type="MarkdownEditChange" />
+			<description>Emitted after an edit action changes the source. [param change] contains the aggregate replacement and an [code]operations[/code] array with the individual filtered edits. IME preedit updates do not emit this signal.</description>
+		</signal>
+		<signal name="composition_started">
+			<description>Emitted when an input method begins a preedit composition.</description>
+		</signal>
+		<signal name="composition_updated">
+			<param index="0" name="text" type="String" />
+			<param index="1" name="selection" type="Vector2i" />
+			<description>Emitted when the input method updates its temporary preedit text or selection. The selection endpoints are relative to the preedit text.</description>
+		</signal>
+		<signal name="composition_ended">
+			<param index="0" name="canceled" type="bool" />
+			<description>Emitted when an input method composition commits or is canceled.</description>
+		</signal>
 		<signal name="extra_font_size_changed">
 			<param index="0" name="font_size" type="int" />
 			<description>

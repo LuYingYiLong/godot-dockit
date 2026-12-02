@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="MarkdownEditChange" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Immutable description of a committed MarkdownLabel edit
+	</brief_description>
+	<description>
+		Emitted through [signal MarkdownLabel.edit_committed]. Retrieve a deep copy of the change data with [method get_data]. A grouped action reports one aggregate replacement and preserves each original edit in its operations array.
+	</description>
+	<methods>
+		<method name="get_data" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a deep copy of the edit data. The dictionary includes [code]source[/code], [code]from[/code], [code]removed[/code], [code]inserted[/code], [code]revision_before[/code], [code]revision_after[/code], [code]selection_before[/code], [code]selection_after[/code], [code]context_before[/code], [code]context_after[/code], and [code]operations[/code]. Each operation contains the same per-edit fields plus a request [code]token[/code].
+			</description>
+		</method>
+	</methods>
+</class>

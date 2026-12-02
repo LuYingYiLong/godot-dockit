@@ -727,5 +727,58 @@ func _run() -> void:
 	_check(not label.selection_enabled and label.html_interaction_enabled, "Mode exit did not restore stored behavior settings")
 	label.queue_free()
 	await process_frame
+	var edit_api_label: MarkdownLabel = MarkdownLabel.new()
+	edit_api_label.size = Vector2(480.0, 320.0)
+	edit_api_label.text = "abcdef"
+	edit_api_label.editable = true
+	root.add_child(edit_api_label)
+	await process_frame
+	var committed_changes: Array[Dictionary] = []
+	var caret_notifications: Array[int] = []
+	var selection_notifications: Array[Vector2i] = []
+	edit_api_label.edit_committed.connect(func(change: MarkdownEditChange) -> void: committed_changes.append(change.get_data()))
+	edit_api_label.caret_changed.connect(func(offset: int) -> void: caret_notifications.append(offset))
+	edit_api_label.selection_changed.connect(func(anchor: int, caret: int) -> void: selection_notifications.append(Vector2i(anchor, caret)))
+	edit_api_label.select_source(2, 4)
+	_check(edit_api_label.get_source_selection() == Vector2i(2, 4), "Editing API selection did not preserve direction")
+	_check(caret_notifications.size() > 0 and selection_notifications.size() > 0, "Caret or selection change signals were not emitted")
+	var revision_before: int = edit_api_label.get_edit_revision()
+	_check(edit_api_label.replace_source_range(2, 3, "X") == OK, "Source range replacement did not succeed")
+	_check(edit_api_label.text == "abXdef" and edit_api_label.get_edit_revision() > revision_before, "Source range replacement did not update text and revision")
+	_check(committed_changes.size() == 1 and committed_changes[0]["source"] == "api", "Single edit did not publish an API commit record")
+	_check(committed_changes.size() == 1 and committed_changes[0]["operations"].size() == 1, "Commit record did not include its operation")
+	edit_api_label.undo()
+	_check(edit_api_label.text == "abcdef", "Source range replacement did not undo")
+	edit_api_label.redo()
+	_check(edit_api_label.text == "abXdef", "Source range replacement did not redo")
+	committed_changes.clear()
+	edit_api_label.begin_edit_action()
+	_check(edit_api_label.replace_source_range(1, 2, "B") == OK, "First grouped source replacement failed")
+	_check(edit_api_label.replace_source_range(4, 5, "E") == OK, "Second grouped source replacement failed")
+	edit_api_label.end_edit_action()
+	_check(edit_api_label.text == "aBXdEf", "Grouped edit produced an unexpected source string")
+	_check(committed_changes.size() == 1 and committed_changes[0]["source"] == "action", "Grouped edit did not emit exactly one aggregate commit")
+	_check(committed_changes.size() == 1 and committed_changes[0]["operations"].size() == 2, "Grouped commit did not preserve its individual operations")
+	edit_api_label.undo()
+	_check(edit_api_label.text == "abXdef", "Grouped edits were not combined into one undo step")
+	edit_api_label.set_caret_source_offset(3)
+	edit_api_label.ensure_caret_visible()
+	_check(edit_api_label.get_caret_source_offset() == 3 and edit_api_label.get_caret_rect().size.y > 0.0, "Caret offset or geometry API returned an invalid result")
+	_check(not edit_api_label.is_composing(), "IME composition state was unexpectedly active")
+	edit_api_label.queue_free()
+	var probe_script: Script = load("res://edit_api_probe.gd") as Script
+	var probe: MarkdownLabel = probe_script.new() as MarkdownLabel
+	probe.size = Vector2(480.0, 320.0)
+	probe.text = "start"
+	probe.editable = true
+	root.add_child(probe)
+	await process_frame
+	_check(probe.replace_source_range(0, 5, "blocked") == ERR_SKIP and probe.text == "start", "Edit filter failed to cancel a request")
+	_check(probe.replace_source_range(0, 5, "rewrite") == OK and probe.text == "accepted", "Edit filter failed to rewrite replacement text")
+	probe.set_caret_source_offset(probe.text.length())
+	_check(probe.execute_named_edit_command(&"insert_custom", {"text": "!"}) == OK and probe.text == "accepted!", "Custom named edit command callback failed")
+	_check(probe.execute_named_edit_command(&"not_a_command") == ERR_UNAVAILABLE, "Unknown named command did not report ERR_UNAVAILABLE")
+	probe.queue_free()
+	await process_frame
 	print("Markdown editable regression: %d failures" % _failures.size())
 	quit(0 if _failures.is_empty() else 1)

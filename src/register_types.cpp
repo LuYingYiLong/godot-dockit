@@ -3,6 +3,7 @@
 #include "register_types.h"
 #include "utils/style_box_css_helper.h"
 #include "formats/markdown/markdown_formula_texture.h"
+#include "formats/markdown/markdown_edit_api.h"
 
 #include "editor/dockit_source_editor.h"
 #include "editor/css_syntax_highlighter.h"
@@ -99,6 +100,8 @@ void initialize_dockit_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(PDFTexture);
 		GDREGISTER_INTERNAL_CLASS(DockitTexLoader);
 		GDREGISTER_CLASS(MarkdownLabel);
+		GDREGISTER_CLASS(MarkdownEditRequest);
+		GDREGISTER_CLASS(MarkdownEditChange);
 		GDREGISTER_ABSTRACT_CLASS(HTMLEventTarget);
 		GDREGISTER_CLASS(HTMLListenerHandle);
 		GDREGISTER_ABSTRACT_CLASS(HTMLNode);

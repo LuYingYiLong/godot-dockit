@@ -4,11 +4,13 @@
 #include "formats/html/html_interaction_controller.h"
 #include "formats/html/text/html_text_selection.h"
 #include "formats/markdown/markdown_parser.h"
+#include "formats/markdown/markdown_edit_api.h"
 #include "formats/markdown/markdown_edit_controller.h"
 #include "formats/markdown/markdown_layout_document.h"
 #include "formats/mermaid/mermaid_render.h"
 
 #include <godot_cpp/classes/control.hpp>
+#include <godot_cpp/core/gdvirtual.gen.inc>
 #include <godot_cpp/classes/font.hpp>
 #include <godot_cpp/classes/h_scroll_bar.hpp>
 #include <godot_cpp/classes/http_request.hpp>
@@ -210,6 +212,9 @@ private:
 	bool deferred_layout_enabled = true;
 	int32_t max_unstable_lines = 32;
 	int32_t layout_flush_interval_msec = 33;
+	int32_t edit_action_depth = 0;
+	bool edit_callback_active = false;
+	bool command_callback_active = false;
 	bool fit_content = false;
 	bool scroll_active = true;
 	bool scroll_follow = false;
@@ -229,6 +234,8 @@ private:
 
 protected:
 	static void _bind_methods();
+	GDVIRTUAL1(_filter_edit_request, Ref<MarkdownEditRequest>);
+	GDVIRTUAL2RC(bool, _handle_edit_command, StringName, Dictionary);
 	void _validate_property(PropertyInfo& p_property) const;
 	void _notification(int p_what);
 
@@ -300,6 +307,16 @@ public:
 	bool is_editable() const;																	// 获取编辑模式状态
 	void insert_text_at_caret(const String& p_text);											// 在源码光标处替换选区
 	void delete_selection();																	// 删除源码选区
+	Error replace_source_range(int64_t p_from, int64_t p_to, const String& p_text); // 替换指定源码范围
+	void begin_edit_action(); // 开始可合并为单条撤销记录的编辑操作
+	void end_edit_action(); // 结束编辑操作并发出合并后的通知
+	int64_t get_caret_source_offset() const; // 获取源码光标偏移
+	void set_caret_source_offset(int64_t p_offset); // 设置源码光标偏移
+	Rect2 get_caret_rect() const; // 获取控件本地坐标中的光标矩形
+	void ensure_caret_visible(); // 滚动视口以显示光标
+	uint64_t get_edit_revision() const; // 获取当前源码版本
+	bool is_composing() const; // 检查输入法组合状态
+	Error execute_named_edit_command(const StringName& p_command, const Dictionary& p_arguments = Dictionary()); // 执行命名编辑命令
 	void undo();																				// 撤销编辑
 	void redo();																				// 重做编辑
 	bool has_undo() const;																		// 检查撤销记录
