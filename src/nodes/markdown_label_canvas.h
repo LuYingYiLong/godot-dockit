@@ -28,6 +28,7 @@ private:
 		float pointer_alignment_x = 0.0f;
 		bool pointer_aligned = false;
 	};
+
 	std::vector<SourceRevealSelection> source_reveal_selections;
 	float selection_pointer_x_offset = 0.0f;
 	Rect2 selection_pointer_remap_rect;
@@ -45,6 +46,7 @@ private:
 	Vector2 edit_drag_position;
 	std::optional<int32_t> edit_ime_window;
 	std::optional<Vector2i> edit_ime_position;
+	Ref<HTMLLayout> edit_caret_overlay_layout;
 	bool edit_ime_sync_pending = false;
 	std::optional<float> edit_preferred_x;
 	bool edit_caret_trailing_affinity = false;

@@ -1,6 +1,7 @@
 #include "markdown_label.h"
 #include "markdown_label_canvas.h"
 #include "formats/word_boundaries.h"
+#include "formats/html/text/html_edit_controller.h"
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
@@ -322,17 +323,6 @@ namespace {
 		return result;
 	}
 
-	int64_t adjacent_grapheme(const String& p_text, int64_t p_offset, int p_direction) {
-		const Ref<TextServer> server = TextServerManager::get_singleton()->get_primary_interface();
-		if (server.is_null()) return std::clamp<int64_t>(p_offset + p_direction, 0, p_text.length());
-		const PackedInt32Array breaks = server->string_get_character_breaks(p_text);
-		if (p_direction > 0) {
-			for (const int32_t point : breaks) if (point > p_offset) return point;
-			return p_text.length();
-		}
-		for (int64_t n = breaks.size(); n > 0; --n) if (breaks[n - 1] < p_offset) return breaks[n - 1];
-		return 0;
-	}
 	Window* ime_window_for(Viewport* p_viewport) {
 		while (p_viewport) {
 			Window* window = Object::cast_to<Window>(p_viewport);
@@ -637,11 +627,10 @@ void MarkdownLabelCanvas::apply_edit(bool p_changed, bool p_reveal_caret) {
 void MarkdownLabelCanvas::sync_edit_selection(bool p_reveal_caret) {
 	const Rect2 before = !p_reveal_caret && !edit_dragging ? edit_caret_rect() : Rect2();
 	const double old_scroll = label && label->get_v_scroll_bar() ? label->get_v_scroll_bar()->get_value() : 0.0;
-	const int64_t composition_start = std::min(editor.composition.replacement.anchor.offset,
-		editor.composition.replacement.active.offset);
 	const std::optional<Vector2i> selection = label && label->is_editable() && edit_active
-		? std::optional<Vector2i>(Vector2i(!editor.has_preedit() ? editor.anchor.offset : composition_start,
-			!editor.has_preedit() ? editor.caret.offset : editor.display_caret()))
+		? std::optional<Vector2i>(editor.has_preedit()
+			? Vector2i(editor.display_caret(), editor.display_caret())
+			: Vector2i(editor.anchor.offset, editor.caret.offset))
 		: std::nullopt;
 	const bool projection_changed = layout_document.update_edit_selection(selection);
 	const bool needs_rebuild = layout_dirty || layout_document.get_layout().is_null() || projection_changed;
@@ -695,19 +684,18 @@ void MarkdownLabelCanvas::reset_edit_caret_blink() {
 }
 
 void MarkdownLabelCanvas::draw_edit_caret() {
-	if (!has_focus() || !edit_active) return;
-	const auto& layout = layout_document.get_layout();
-	if (editor.has_preedit() && layout.is_valid()) {
-		const int64_t composition_start = std::min(editor.composition.replacement.anchor.offset,
-			editor.composition.replacement.active.offset);
-		const int64_t from = layout_document.rendered_offset_at(composition_start);
-		const int64_t to = layout_document.rendered_offset_at(composition_start + editor.composition.preedit.length());
-		for (const Rect2& rect : layout->get_selection_rects(from, to)) draw_line(Vector2(rect.position.x, rect.get_end().y), rect.get_end(), theme_cache.color.text);
+	Ref<HTMLLayout> current_layout = layout_document.get_layout();
+	if (edit_caret_overlay_layout.is_valid() && edit_caret_overlay_layout != current_layout) {
+		edit_caret_overlay_layout->draw_overlay_rect(this, {}, {}, Color(0, 0, 0, 0));
 	}
-	if (editor.has_preedit() || edit_caret_visible) {
-		const Rect2 rect = edit_caret_rect();
-		if (get_html_visible_rect().intersects(rect)) draw_rect(rect, theme_cache.color.text);
+	if (current_layout.is_null()) {
+		if (edit_caret_overlay_layout.is_valid()) edit_caret_overlay_layout->draw_overlay_rect(this, {}, {}, Color(0, 0, 0, 0));
+		edit_caret_overlay_layout.unref();
+		return;
 	}
+	edit_caret_overlay_layout = current_layout;
+	const Rect2 rect = has_focus() && edit_active && edit_caret_visible ? edit_caret_rect() : Rect2();
+	current_layout->draw_overlay_rect(this, rect, get_html_visible_rect(), theme_cache.color.text);
 }
 
 void MarkdownLabelCanvas::close_edit_ime() {
@@ -1050,7 +1038,8 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 	if (code == KEY_LEFT || code == KEY_RIGHT || code == KEY_BACKSPACE || code == KEY_DELETE) {
 		const int direction = code == KEY_LEFT || code == KEY_BACKSPACE ? -1 : 1;
 		// Markdown 左右导航按源码 grapheme 移动，避免隐藏源码边界映射到同一 DOM 边界后回跳
-		next = adjacent_grapheme(editor.text, editor.caret, direction);
+		next = dockit::HTMLEditController::adjacent_grapheme(editor.text, editor.caret, direction,
+			dockit::get_project_word_language());
 		if (shortcut) {
 			const int64_t at = direction < 0 ? std::max<int64_t>(0, editor.caret - 1) : editor.caret;
 			if (const auto word = dockit::word_boundary_at(editor.text, at, dockit::get_project_word_language(), 0, -1, label->get_word_selection_mode())) next = direction < 0 ? word->start : word->end;

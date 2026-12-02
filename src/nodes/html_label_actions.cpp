@@ -1221,6 +1221,9 @@ void HTMLLabelCanvas::handle_pointer_release(const PointerInfo& p_info) {
 
 bool HTMLLabelCanvas::handle_key_default_action(const InputEventKey& p_key) {
 	const bool modal = label->layout->top_modal().is_valid();
+	const Key key = p_key.get_keycode() != KEY_NONE ? p_key.get_keycode() : p_key.get_physical_keycode();
+	if (key == KEY_TAB && focused_element.is_valid() && focused_element->is_content_editable() &&
+		handle_editable_table_tab(p_key)) return true;
 	if (const auto direction = dockit::html_tab_direction(p_key); direction && (!tab_elements.empty() || modal)) {
 		label->close_select_menu();
 		const bool backwards = *direction;
@@ -1246,7 +1249,6 @@ bool HTMLLabelCanvas::handle_key_default_action(const InputEventKey& p_key) {
 	}
 	if (label->handle_dialog_escape(p_key)) return true;
 	if (modal && !label->layout->allows_modal_interaction(focused_element)) return false;
-	const Key key = p_key.get_keycode() != KEY_NONE ? p_key.get_keycode() : p_key.get_physical_keycode();
 	if (key != KEY_ENTER && key != KEY_KP_ENTER && key != KEY_SPACE) return false;
 	if (p_key.is_alt_pressed() || p_key.is_ctrl_pressed() || p_key.is_meta_pressed()) {
 		html_interaction.cancel_keyboard_activation();

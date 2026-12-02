@@ -43,6 +43,7 @@ namespace dockit {
 }
 
 class HTMLLabel;
+class HTMLRange;
 class HTMLComponent;
 class HTMLBehavior;
 class HTMLBehaviorStorage;
@@ -168,6 +169,26 @@ class HTMLLabelCanvas : public godot::Control {
 		godot::String input_type;
 	};
 	std::map<uint64_t, InteractionTarget> interaction_targets;
+	struct ContentEditSnapshot {
+		uint64_t host_id = 0;
+		godot::String inner_html;
+		godot::Vector2i selection;
+	};
+	struct ContentEditableComposition {
+		godot::Ref<HTMLElement> host;
+		godot::String original_html;
+		godot::Vector2i original_selection;
+		godot::Ref<HTMLElement> span;
+		godot::Ref<HTMLTextNode> text;
+		godot::String data;
+	};
+	std::optional<ContentEditableComposition> content_edit_composition;
+	bool content_edit_caret_visible = false;
+	std::vector<ContentEditSnapshot> content_edit_undo;
+	std::vector<ContentEditSnapshot> content_edit_redo;
+	std::optional<float> content_edit_preferred_x;
+	bool content_edit_trailing_affinity = false;
+	int32_t content_edit_visual_line = -1;
 	godot::Ref<HTMLAudioElement> pressed_audio;
 	dockit::HTMLAudioPart pressed_audio_part = dockit::HTMLAudioPart::none;
 	godot::Ref<HTMLVideoElement> pressed_video;
@@ -290,6 +311,11 @@ class HTMLLabelCanvas : public godot::Control {
 	void move_range(const godot::Ref<HTMLInputElement>& p_input, const godot::Vector2& p_point, bool p_commit);
 	bool handle_input_key(const godot::InputEventKey& p_key);
 	bool handle_editable_key(const godot::InputEventKey& p_key);
+	bool handle_editable_navigation(const godot::InputEventKey& p_key, godot::Key p_keycode);
+	bool handle_editable_table_tab(const godot::InputEventKey& p_key);
+	void record_content_edit(const godot::Ref<HTMLElement>& p_host);
+	bool restore_content_edit(const godot::Ref<HTMLElement>& p_host, const ContentEditSnapshot& p_snapshot);
+	bool apply_content_edit_history(const godot::Ref<HTMLElement>& p_host, bool p_redo);
 	bool handle_input_decoration(const godot::Ref<HTMLInputElement>& p_input, const godot::InputEventMouseButton& p_event,
 		const godot::Vector2& p_point, bool p_accepts_event = true);
 	bool open_input_menu(const godot::Ref<HTMLElement>& p_element, const godot::Vector2& p_position, bool p_pointer);
@@ -314,6 +340,9 @@ class HTMLLabelCanvas : public godot::Control {
 	void restart_caret_blink();
 	void stop_caret_blink();
 	void blink_caret();
+	bool begin_contenteditable_composition();
+	void update_contenteditable_composition(const godot::String& p_text, const godot::Vector2i& p_selection);
+	void finish_contenteditable_composition(bool p_restore);
 	void update_ime();
 	void close_ime();
 	void on_ime_update();
@@ -362,7 +391,7 @@ public:
 
 class HTMLLabel : public godot::Control {
 	GDCLASS(HTMLLabel, godot::Control)
-	friend class HTMLBehavior;
+		friend class HTMLBehavior;
 
 public:
 	enum VideoBackend {
@@ -545,7 +574,7 @@ private:
 		godot::DisplayServer::MouseMode previous_mode;
 		godot::DisplayServer::MouseMode hidden_mode;
 		bool linear;
-		godot::Vector2i pixel{-1, -1};
+		godot::Vector2i pixel{ -1, -1 };
 		bool pressed = false;
 
 		godot::Color sample(const godot::Vector2i& p_pixel) const;
@@ -616,8 +645,8 @@ private:
 		godot::Dictionary initial;
 		godot::String initial_value;
 		godot::Vector2i calendar_month;
-		godot::Vector2i hovered_cell{-1, -1};
-		godot::Vector2i pressed_cell{-1, -1};
+		godot::Vector2i hovered_cell{ -1, -1 };
+		godot::Vector2i pressed_cell{ -1, -1 };
 		godot::Vector2 press_position;
 		dockit::input_time::Kind kind = dockit::input_time::Kind::none;
 		bool use_meridiem = false;
@@ -649,7 +678,7 @@ private:
 	godot::String stylesheet;
 	godot::Vector2i viewport_size;
 	godot::Vector2i content_size;
-	godot::Vector2i viewport_input_axes{1, 1};
+	godot::Vector2i viewport_input_axes{ 1, 1 };
 	bool wheel_dispatched_in_canvas = false;
 	uint64_t wheel_dispatch_sequence = 0;
 	std::optional<godot::Vector2> input_mouse_view_position;
@@ -834,7 +863,9 @@ private:
 		const godot::Vector2i& p_image_coordinates);
 	bool dispatch_control_event(const godot::StringName& p_type, const godot::Ref<HTMLElement>& p_element);
 	bool dispatch_input_event(const godot::StringName& p_type, const godot::Ref<HTMLElement>& p_element,
-		const godot::StringName& p_input_type, const godot::String& p_data, bool p_is_composing = false);
+		const godot::StringName& p_input_type, const godot::String& p_data, bool p_is_composing = false,
+		const godot::Ref<HTMLRange>& p_target_range = {},
+		const godot::Ref<HTMLDataTransfer>& p_data_transfer = {});
 	void dispatch_composition_event(const godot::StringName& p_type, const godot::Ref<HTMLElement>& p_element,
 		const godot::String& p_data);
 	void dispatch_media_event(const godot::StringName& p_type, const godot::Ref<HTMLElement>& p_element);

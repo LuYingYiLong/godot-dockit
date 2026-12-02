@@ -613,6 +613,10 @@ msgstr "惰性的脚本或数据元素。"
 msgid "An input edit event such as [code]beforeinput[/code] or [code]input[/code]."
 msgstr "输入编辑事件，例如 [code]beforeinput[/code] 或 [code]input[/code]。"
 
+#. doc_classes/HTMLStaticRange.xml
+msgid "An immutable snapshot of an HTML range's endpoints."
+msgstr "HTML 范围端点的不可变快照。"
+
 #. doc_classes/HTMLOptionElement.xml
 msgid "An option in an HTML dropdown."
 msgstr "HTML 下拉框中的选项。"
@@ -2056,11 +2060,12 @@ msgstr ""
 #. doc_classes/HTMLRange.xml
 msgid ""
 "Create a range with [method HTMLLayout.create_range] or [method HTMLLabel.create_range]. "
-"Endpoints use Godot character offsets for text and comments and logical child indices for other "
-"nodes. DOM edits update endpoints. Clearing or reparsing the layout invalidates the range."
+"Endpoints use UTF-16 code-unit offsets for text and comments, matching browser DOM [code]Range[/code] "
+"semantics, and logical child indices for other nodes. DOM edits update endpoints. Clearing or "
+"reparsing the layout invalidates the range."
 msgstr ""
-"使用 [method HTMLLayout.create_range] 或 [method HTMLLabel.create_range] 创建范围。文本和注释的端点使用 Godot "
-"字符偏移，其他节点使用逻辑子节点索引。DOM 编辑会更新端点。清空或重新解析布局会使范围失效。"
+"使用 [method HTMLLayout.create_range] 或 [method HTMLLabel.create_range] 创建范围。文本和注释的端点使用 UTF-16 "
+"代码单元偏移，与浏览器 DOM [code]Range[/code] 语义一致；其他节点使用逻辑子节点索引。DOM 编辑会更新端点。清空或重新解析布局会使范围失效。"
 
 #. doc_classes/HTMLTableElement.xml
 msgid ""
@@ -2469,9 +2474,12 @@ msgid ""
 "For rich-text editing, mark a region [code]contenteditable=\"true\"[/code] or "
 "[code]contenteditable=\"plaintext-only\"[/code]. The document node also exposes [member "
 "HTMLDocumentNode.design_mode] and [member HTMLDocumentNode.active_element]. The focused editable "
-"region supports basic text insertion, deletion, line breaks, and [method execute_edit_command] "
-"formatting commands. It does not yet provide browser-equivalent IME handling or HTML clipboard "
-"paste.\n"
+"region supports text insertion and grapheme-aware deletion, line breaks and paragraphs, caret "
+"navigation and selection, undo and redo, IME composition, plain-text clipboard copy/cut/paste, "
+"and basic table-cell Tab navigation. Supported edits dispatch [code]beforeinput[/code] before "
+"mutation and [code]input[/code] afterward; composition also dispatches the composition events. "
+"[method execute_edit_command] applies supported formatting commands. Rich HTML clipboard paste "
+"and complete browser editing behavior are not implemented.\n"
 "CSS [code]:hover[/code] matches the element under the mouse and its ancestors. Scrolling updates "
 "the hovered element even when the mouse is stationary. During text selection by dragging, hover "
 "styles stay fixed until the drag ends.\n"
@@ -2529,8 +2537,10 @@ msgstr ""
 "的可编辑区域，也可将纯文本拖入 [LineEdit] 等 Godot 控件。\n"
 "如需富文本编辑，可将区域设为 [code]contenteditable=\"true\"[/code] 或 [code]contenteditable=\"plaintext-"
 "only\"[/code]。文档节点还提供 [member HTMLDocumentNode.design_mode] 和 [member "
-"HTMLDocumentNode.active_element]。获得焦点的可编辑区域支持基本文本插入、删除、换行和 [method execute_edit_command] "
-"格式命令；目前尚未提供与浏览器等效的输入法处理或 HTML 剪贴板粘贴。\n"
+"HTMLDocumentNode.active_element]。可编辑区域支持文本插入和按字素删除、换行与段落分割、光标导航与选区、撤销和重做、"
+"IME 组合输入、纯文本剪切/复制/粘贴以及基本的表格单元格 Tab 导航。受支持的编辑会在修改前派发 [code]beforeinput[/code]，"
+"修改后派发 [code]input[/code]；组合输入还会派发组合事件。[method execute_edit_command] 可应用受支持的格式命令。"
+"目前尚未实现富 HTML 剪贴板粘贴和完整的浏览器编辑行为。\n"
 "CSS [code]:hover[/code] 匹配鼠标下的元素及其祖先。鼠标静止时滚动也会更新悬停目标。拖选文字时保持当前悬停样式，直到拖选结束。\n"
 "元素也会派发 DOM 事件。可在元素、文档或 window 上通过 [method HTMLEventTarget.add_event_listener] 或 [method "
 "HTMLEventTarget.listen] 注册监听器。事件先于对应的内置动作运行，因此监听器可调用 [method HTMLEvent.prevent_default] "
@@ -7332,8 +7342,16 @@ msgid "Tests whether the selector is accepted by the CSS selector parser."
 msgstr "测试 CSS 选择器解析器是否接受该选择器。"
 
 #. doc_classes/HTMLInputEvent.xml
-msgid "Text inserted by this edit, or an empty string when the edit does not insert text."
-msgstr "此次编辑插入的文本；未插入文本时为空字符串。"
+msgid "Text inserted by this edit, or [code]null[/code] when the edit does not insert text."
+msgstr "此次编辑插入的文本；未插入文本时为 [code]null[/code]。"
+
+#. doc_classes/HTMLInputEvent.xml
+msgid "Plain-text transfer data for supported paste operations."
+msgstr "受支持的粘贴操作所使用的纯文本传输数据。"
+
+#. doc_classes/HTMLInputEvent.xml
+msgid "Static snapshots of DOM ranges that the edit intends to change."
+msgstr "此次编辑计划修改的 DOM 范围静态快照。"
 
 #. doc_classes/HTMLAnimationEvent.xml
 msgid "The CSS animation name."
@@ -8871,9 +8889,44 @@ msgstr ""
 
 #. doc_classes/HTMLInputEvent.xml
 msgid ""
-"[code]beforeinput[/code] is cancelable and runs before supported keyboard, paste, cut, and "
-"history edits. Cancelling it leaves the editor value unchanged."
-msgstr "[code]beforeinput[/code] 可取消，并在支持的键盘、粘贴、剪切和历史记录编辑操作前派发。取消此事件会使编辑器的值保持不变。"
+"[code]beforeinput[/code] is cancelable and runs before supported text and structure edits. "
+"[member target_ranges] contains static snapshots of the affected DOM ranges. Cancelling the event "
+"leaves the editor value unchanged."
+msgstr "[code]beforeinput[/code] 可取消，并在受支持的文本和结构编辑前派发。[member target_ranges] 包含受影响 DOM 范围的静态快照。取消此事件会使编辑器的值保持不变。"
+
+#. doc_classes/HTMLStaticRange.xml
+msgid ""
+"Unlike [HTMLRange], a static range does not track DOM mutations. Text and comment offsets use "
+"UTF-16 code units; other nodes use logical child indices."
+msgstr "静态范围与 [HTMLRange] 不同，不会跟踪 DOM 修改。文本和注释偏移使用 UTF-16 代码单元；其他节点使用逻辑子节点索引。"
+
+#. doc_classes/HTMLStaticRange.xml
+msgid "Creates a snapshot of the endpoints in [param range]. Returns an invalid object when [param range] is invalid."
+msgstr "创建 [param range] 端点的快照。[param range] 无效时返回无效对象。"
+
+#. doc_classes/HTMLStaticRange.xml
+msgid "Returns whether both endpoint nodes are still available and the offsets are nonnegative."
+msgstr "返回两个端点节点是否仍可用且偏移均为非负数。"
+
+#. doc_classes/HTMLStaticRange.xml
+msgid "Returns whether both endpoints refer to the same node and offset."
+msgstr "返回两个端点是否指向相同的节点和偏移。"
+
+#. doc_classes/HTMLStaticRange.xml
+msgid "Returns the node captured as the start container."
+msgstr "返回快照记录的起始容器节点。"
+
+#. doc_classes/HTMLStaticRange.xml
+msgid "Returns the captured start offset."
+msgstr "返回快照记录的起始偏移。"
+
+#. doc_classes/HTMLStaticRange.xml
+msgid "Returns the node captured as the end container."
+msgstr "返回快照记录的结束容器节点。"
+
+#. doc_classes/HTMLStaticRange.xml
+msgid "Returns the captured end offset."
+msgstr "返回快照记录的结束偏移。"
 
 #. doc_classes/HTMLToggleEvent.xml
 msgid ""

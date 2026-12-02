@@ -478,6 +478,8 @@ public:
 		const godot::Vector2& p_position = {},
 		const godot::Rect2& p_clip = {}
 	);																							// 在画布绘制回调中按给定位置和裁剪区域绘制 HTML
+	void draw_overlay_rect(godot::CanvasItem* p_canvas, const godot::Rect2& p_rect,
+		const godot::Rect2& p_clip, const godot::Color& p_color);
 	void draw_with_highlights(
 		godot::CanvasItem* p_canvas,
 		const godot::Vector2& p_position,

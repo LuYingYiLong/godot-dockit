@@ -1793,6 +1793,12 @@ void HTMLLayout::draw(CanvasItem* p_canvas, const Vector2& p_position, const Rec
 	draw_with_highlights(p_canvas, p_position, p_clip, get_node_selection_offsets(), nullptr, Color(0.2f, 0.45f, 0.85f, 0.4f));
 }
 
+void HTMLLayout::draw_overlay_rect(CanvasItem* p_canvas, const Rect2& p_rect, const Rect2& p_clip, const Color& p_color) {
+	if (p_canvas == nullptr) return;
+	if (state->canvas_renderer.is_null()) state->canvas_renderer.instantiate();
+	state->canvas_renderer->draw_overlay_rect(*p_canvas, p_rect, p_clip, p_color);
+}
+
 String HTMLLayout::get_plain_text() const {
 	return state->has_layout() ? state->container->get_paint_recorder().get_plain_text() : String();
 }
@@ -2171,8 +2177,12 @@ int64_t HTMLLayout::document_text_offset(const dockit::HTMLBoundary& p_boundary,
 		const auto point = state->dom->text_boundary(native, 0);
 		if (point.node.is_null() || !point.node->is_connected()) continue;
 		if (p_boundary.node == point.node) {
-			if (p_boundary.offset < point.offset) return p_forward ? span.from : previous;
-			if (p_boundary.offset <= point.offset + span.to - span.from) return span.from + p_boundary.offset - point.offset;
+			const auto* text_node = Object::cast_to<HTMLTextNode>(point.node.ptr());
+			const String text = text_node ? text_node->get_data() : String();
+			const int64_t node_start = dockit::html_utf16_to_character_index(text, point.offset, false);
+			const int64_t node_offset = dockit::html_utf16_to_character_index(text, p_boundary.offset, p_forward);
+			if (node_offset < node_start) return p_forward ? span.from : previous;
+			if (node_offset <= node_start + span.to - span.from) return span.from + node_offset - node_start;
 		}
 		else if (dockit::compare_html_boundaries(p_boundary, point) < 0) {
 			return p_forward ? span.from : previous;

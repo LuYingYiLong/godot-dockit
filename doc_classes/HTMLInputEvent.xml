@@ -4,17 +4,23 @@
 		An input edit event such as [code]beforeinput[/code] or [code]input[/code].
 	</brief_description>
 	<description>
-		[code]beforeinput[/code] is cancelable and runs before supported keyboard, paste, cut, and history edits. Cancelling it leaves the editor value unchanged.
+		[code]beforeinput[/code] is cancelable and runs before supported text and structure edits. [member target_ranges] contains static snapshots of the affected DOM ranges. Cancelling the event leaves the editor value unchanged.
 	</description>
 	<members>
-		<member name="data" type="String" setter="set_data" getter="get_data">
-			Text inserted by this edit, or an empty string when the edit does not insert text.
+		<member name="data" type="Variant" setter="set_data_value" getter="get_data_value">
+			Text inserted by this edit, or [code]null[/code] when the edit does not insert text.
 		</member>
 		<member name="input_type" type="StringName" setter="set_input_type" getter="get_input_type">
 			The edit operation, such as [code]insertText[/code], [code]deleteContentBackward[/code], or [code]historyUndo[/code].
 		</member>
 		<member name="is_composing" type="bool" setter="set_is_composing" getter="is_composing">
 			Whether the edit belongs to an active IME composition.
+		</member>
+		<member name="target_ranges" type="Array[HTMLStaticRange]" getter="get_target_ranges">
+			Static snapshots of DOM ranges that the edit intends to change.
+		</member>
+		<member name="data_transfer" type="HTMLDataTransfer" setter="set_data_transfer" getter="get_data_transfer">
+			Plain-text transfer data for supported paste operations.
 		</member>
 	</members>
 </class>

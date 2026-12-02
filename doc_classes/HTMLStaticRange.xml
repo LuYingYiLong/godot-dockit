@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HTMLStaticRange" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>
+		An immutable snapshot of an HTML range's endpoints.
+	</brief_description>
+	<description>
+		Unlike [HTMLRange], a static range does not track DOM mutations. Text and comment offsets use UTF-16 code units; other nodes use logical child indices.
+	</description>
+	<methods>
+		<method name="from_range" qualifiers="static">
+			<return type="HTMLStaticRange" />
+			<param index="0" name="range" type="HTMLRange" />
+			<description>
+				Creates a snapshot of the endpoints in [param range]. Returns an invalid object when [param range] is invalid.
+			</description>
+		</method>
+		<method name="is_valid" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether both endpoint nodes are still available and the offsets are nonnegative.
+			</description>
+		</method>
+		<method name="is_collapsed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether both endpoints refer to the same node and offset.
+			</description>
+		</method>
+		<method name="get_start_container" qualifiers="const">
+			<return type="HTMLNode" />
+			<description>
+				Returns the node captured as the start container.
+			</description>
+		</method>
+		<method name="get_start_offset" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the captured start offset.
+			</description>
+		</method>
+		<method name="get_end_container" qualifiers="const">
+			<return type="HTMLNode" />
+			<description>
+				Returns the node captured as the end container.
+			</description>
+		</method>
+		<method name="get_end_offset" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the captured end offset.
+			</description>
+		</method>
+	</methods>
+</class>

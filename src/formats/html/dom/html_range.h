@@ -5,17 +5,57 @@
 #include <godot_cpp/variant/rect2.hpp>
 
 namespace dockit {
-	// DOM 边界使用节点内字符偏移或父节点子节点偏移，不能与排版文本或宿主源码偏移混用
+	// DOM 文本边界使用 UTF-16 单元偏移，元素边界使用子节点偏移
 	struct HTMLBoundary {
 		godot::Ref<HTMLNode> node;
 		int64_t offset = 0;
 	};
 
+	int64_t html_utf16_length(const godot::String& p_text);										// 获取文本的 UTF-16 代码单元长度
+	int64_t html_utf16_to_character_index(const godot::String& p_text, int64_t p_offset,
+		bool p_trailing = false);																// 将 UTF-16 偏移转换为 Godot 字符偏移
+	int64_t html_character_to_utf16_offset(const godot::String& p_text, int64_t p_offset);		// 将 Godot 字符偏移转换为 UTF-16 偏移
+	godot::String html_utf16_substr(
+		const godot::String& p_text,
+		int64_t p_offset,
+		int64_t p_count = -1
+	);																							// 按 UTF-16 代码单元截取文本
+	godot::String html_utf16_replace(
+		const godot::String& p_text,
+		int64_t p_offset,
+		int64_t p_count,
+		const godot::String& p_replacement
+	);																							// 按 UTF-16 代码单元替换文本
 	int compare_html_boundaries(const HTMLBoundary& p_left, const HTMLBoundary& p_right);		// 比较HTML边界
 	int64_t html_node_length(const HTMLNode& p_node);											// 获取 HTML 节点对应的文本长度
 }
 
 class HTMLSelection;
+class HTMLRange;
+
+class HTMLStaticRange : public godot::RefCounted {
+	GDCLASS(HTMLStaticRange, godot::RefCounted)
+
+	friend class HTMLRange;
+	godot::Ref<HTMLNode> start_container;
+	godot::Ref<HTMLNode> end_container;
+	int64_t start_offset = 0;
+	int64_t end_offset = 0;
+
+protected:
+	static void _bind_methods();
+
+public:
+	static godot::Ref<HTMLStaticRange> from_range(const godot::Ref<HTMLRange>& p_range);		// 创建实时范围的端点快照
+	bool is_valid() const;																		// 检查快照端点是否仍可用
+	bool is_collapsed() const {
+		return start_container == end_container && start_offset == end_offset;
+	}																							// 检查快照端点是否重合
+	godot::Ref<HTMLNode> get_start_container() const { return start_container; }				// 返回快照起点的容器节点
+	int64_t get_start_offset() const { return start_offset; }									// 返回快照起点的偏移
+	godot::Ref<HTMLNode> get_end_container() const { return end_container; }					// 返回快照终点的容器节点
+	int64_t get_end_offset() const { return end_offset; }										// 返回快照终点的偏移
+};
 
 class HTMLRange : public godot::RefCounted {
 	GDCLASS(HTMLRange, godot::RefCounted)
@@ -38,6 +78,7 @@ class HTMLRange : public godot::RefCounted {
 public:
 	bool is_valid() const;																		// 检查范围是否仍属于当前布局
 	bool is_collapsed() const;																	// 检查范围的端点是否重合
+
 	godot::Ref<HTMLNode> get_start_container() const;											// 返回起点所在的节点
 	godot::Ref<HTMLNode> get_end_container() const;												// 返回终点所在的节点
 	int64_t get_start_offset() const;															// 返回起点的字符或子节点偏移

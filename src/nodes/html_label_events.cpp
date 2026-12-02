@@ -1,4 +1,5 @@
 #include "html_label.h"
+#include "formats/html/dom/html_range.h"
 
 #include "formats/html/dom/html_dom.h"
 #include "formats/html/elements/html_form_elements.h"
@@ -155,7 +156,8 @@ bool HTMLLabel::dispatch_control_event(const StringName& p_type, const Ref<HTMLE
 }
 
 bool HTMLLabel::dispatch_input_event(const StringName& p_type, const Ref<HTMLElement>& p_element,
-	const StringName& p_input_type, const String& p_data, bool p_is_composing) {
+	const StringName& p_input_type, const String& p_data, bool p_is_composing,
+	const Ref<HTMLRange>& p_target_range, const Ref<HTMLDataTransfer>& p_data_transfer) {
 	if (layout.is_null() || p_element.is_null() || !p_element->is_valid()) return false;
 	const ObjectID host_id(get_instance_id());
 	const auto original_layout = layout;
@@ -170,9 +172,20 @@ bool HTMLLabel::dispatch_input_event(const StringName& p_type, const Ref<HTMLEle
 	event->set_bubbles(true);
 	event->set_cancelable(p_type == StringName("beforeinput"));
 	event->set_composed(true);
-	event->set_data(p_data);
+	const bool has_data = p_input_type == StringName("insertText") || p_input_type == StringName("insertReplacementText") ||
+		p_input_type == StringName("insertFromPaste") || p_input_type == StringName("insertCompositionText") ||
+		p_input_type == StringName("insertFromDrop") || p_input_type == StringName("insertFromYank") ||
+		p_input_type == StringName("insertTranspose");
+	event->set_data_value(has_data ? Variant(p_data) : Variant());
 	event->set_input_type(p_input_type);
 	event->set_is_composing(p_is_composing);
+	if (p_target_range.is_valid()) {
+		TypedArray<HTMLStaticRange> ranges;
+		const Ref<HTMLStaticRange> snapshot = HTMLStaticRange::from_range(p_target_range);
+		if (snapshot.is_valid()) ranges.push_back(snapshot);
+		event->set_target_ranges(ranges);
+	}
+	event->set_data_transfer(p_data_transfer);
 	event->mark_trusted();
 	layout->get_dom().dispatch_event(p_element, event);
 	if (event->is_default_prevented()) return false;

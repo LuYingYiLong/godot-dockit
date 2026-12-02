@@ -314,6 +314,10 @@ msgid "Rst Text"
 msgstr "RST 文本"
 
 #. src/nodes/markdown_label.cpp
+msgid "Markup"
+msgstr "标记"
+
+#. src/nodes/markdown_label.cpp
 #. src/nodes/restructuredtext_label.cpp
 msgid "Scroll Active"
 msgstr "滚动激活"

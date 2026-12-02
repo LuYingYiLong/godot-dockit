@@ -4,7 +4,7 @@
 		A live range of nodes in an HTML layout.
 	</brief_description>
 	<description>
-		Create a range with [method HTMLLayout.create_range] or [method HTMLLabel.create_range]. Endpoints use Godot character offsets for text and comments and logical child indices for other nodes. DOM edits update endpoints. Clearing or reparsing the layout invalidates the range.
+		Create a range with [method HTMLLayout.create_range] or [method HTMLLabel.create_range]. Endpoints use UTF-16 code-unit offsets for text and comments, matching browser DOM [code]Range[/code] semantics, and logical child indices for other nodes. DOM edits update endpoints. Clearing or reparsing the layout invalidates the range.
 	</description>
 	<methods>
 		<method name="is_valid" qualifiers="const">

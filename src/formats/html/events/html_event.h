@@ -2,6 +2,7 @@
 
 #include "formats/html/elements/html_element.h"
 #include "formats/html/events/html_event_target.h"
+#include "formats/html/dom/html_range.h"
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/templates/hash_map.hpp>
@@ -10,10 +11,13 @@
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
+#include <godot_cpp/variant/variant.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 
 #include <cstdint>
 #include <vector>
+
+class HTMLDataTransfer;
 
 // DOM 事件对象。脚本可以构造合成事件并交给 HTMLEventTarget.dispatch_event()；
 // 引擎内部合成的真实输入事件由 dispatcher 设置 target/current_target/phase，
@@ -268,7 +272,10 @@ class HTMLInputEvent : public HTMLEvent {
 
 	godot::String data;
 	godot::StringName input_type;
+	godot::TypedArray<HTMLStaticRange> target_ranges;
+	godot::Ref<HTMLDataTransfer> data_transfer;
 	bool composing = false;
+	bool data_is_null = false;
 
 protected:
 	static void _bind_methods();
@@ -278,6 +285,12 @@ public:
 	void set_data(const godot::String& p_data);													// 设置数据
 	godot::StringName get_input_type() const { return input_type; }								// 获取输入类型
 	void set_input_type(const godot::StringName& p_input_type);									// 设置输入类型
+	godot::Variant get_data_value() const { return data_is_null ? godot::Variant() : godot::Variant(data); }
+	void set_data_value(const godot::Variant& p_data);
+	godot::TypedArray<HTMLStaticRange> get_target_ranges() const { return target_ranges; }
+	void set_target_ranges(const godot::TypedArray<HTMLStaticRange>& p_ranges);
+	godot::Ref<HTMLDataTransfer> get_data_transfer() const { return data_transfer; }
+	void set_data_transfer(const godot::Ref<HTMLDataTransfer>& p_data_transfer);
 	bool is_composing() const { return composing; }												// 检查当前是否正在进行输入法组合输入
 	void set_is_composing(bool p_composing);													// 设置is组合输入状态
 };

@@ -106,6 +106,7 @@ void initialize_dockit_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_ABSTRACT_CLASS(HTMLTextNode);
 		GDREGISTER_ABSTRACT_CLASS(HTMLCommentNode);
 		GDREGISTER_ABSTRACT_CLASS(HTMLRange);
+		GDREGISTER_CLASS(HTMLStaticRange);
 		GDREGISTER_ABSTRACT_CLASS(HTMLSelection);
 		GDREGISTER_CLASS(HTMLMutationObserver);
 		GDREGISTER_CLASS(HTMLWindow);

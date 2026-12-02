@@ -2326,8 +2326,8 @@ void MarkdownLabelCanvas::rebuild_layout() {
 		reset_source_line_starts();
 	}
 	layout_document.set_edit_selection(editing && edit_active ? std::optional<Vector2i>(Vector2i(
-		!editor.has_preedit() ? editor.anchor.offset : std::min(editor.composition.replacement.anchor.offset, editor.composition.replacement.active.offset),
-		!editor.has_preedit() ? editor.caret.offset : std::min(editor.composition.replacement.anchor.offset, editor.composition.replacement.active.offset) + editor.composition.preedit.length())) : std::nullopt);
+		!editor.has_preedit() ? editor.anchor.offset : editor.display_caret(),
+		!editor.has_preedit() ? editor.caret.offset : editor.display_caret())) : std::nullopt);
 	rebuilding_layout = true;
 	layout_dirty = false;
 	layout_width = width;
@@ -2573,7 +2573,7 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 		}
 	}
 	if (p_what == NOTIFICATION_INTERNAL_PROCESS && label && label->is_editable()) {
-		if (has_focus() && edit_active && !editor.has_preedit()) {
+		if (has_focus() && edit_active) {
 			edit_caret_blink_elapsed += get_process_delta_time();
 			while (edit_caret_blink_elapsed >= 0.65) {
 				edit_caret_blink_elapsed -= 0.65;

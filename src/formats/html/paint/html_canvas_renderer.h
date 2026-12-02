@@ -29,6 +29,7 @@ namespace dockit {
 		struct CanvasDrawing {
 			godot::Callable redraw;
 			godot::Callable exiting;
+			godot::RID overlay_item;
 			std::vector<godot::RID> items;
 			std::vector<Surface> surfaces;
 			std::vector<godot::Ref<godot::ShaderMaterial>> materials;
@@ -99,6 +100,12 @@ namespace dockit {
 	public:
 		~HTMLCanvasRenderer() override;
 
+		void draw_overlay_rect(
+			godot::CanvasItem& p_canvas,
+			const godot::Rect2& p_rect,
+			const godot::Rect2& p_clip,
+			const godot::Color& p_color
+		);
 		void submit(
 			godot::CanvasItem& p_canvas,
 			const godot::Vector2& p_position,

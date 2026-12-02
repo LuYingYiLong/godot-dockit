@@ -79,9 +79,47 @@ namespace {
 	}
 }
 
+int64_t dockit::html_utf16_length(const String& p_text) {
+	return p_text.utf16().length();
+}
+
+int64_t dockit::html_utf16_to_character_index(const String& p_text, int64_t p_offset, bool p_trailing) {
+	const int64_t target = std::clamp<int64_t>(p_offset, 0, html_utf16_length(p_text));
+	int64_t units = 0;
+	int64_t index = 0;
+	while (index < p_text.length() && units < target) {
+		const int64_t codepoint = p_text.unicode_at(index);
+		const int64_t width = codepoint > 0xFFFF ? 2 : 1;
+		if (units + width > target) return p_trailing ? index + 1 : index;
+		units += width;
+		++index;
+	}
+	return index;
+}
+
+int64_t dockit::html_character_to_utf16_offset(const String& p_text, int64_t p_offset) {
+	const int64_t target = std::clamp<int64_t>(p_offset, 0, p_text.length());
+	int64_t units = 0;
+	for (int64_t index = 0; index < target; ++index) units += p_text.unicode_at(index) > 0xFFFF ? 2 : 1;
+	return units;
+}
+
+String dockit::html_utf16_substr(const String& p_text, int64_t p_offset, int64_t p_count) {
+	const Char16String utf16 = p_text.utf16();
+	const int64_t start = std::clamp<int64_t>(p_offset, 0, utf16.length());
+	const int64_t count = p_count < 0 ? utf16.length() - start : std::clamp<int64_t>(p_count, 0, utf16.length() - start);
+	return count > 0 ? String::utf16(utf16.ptr() + start, count) : String();
+}
+
+String dockit::html_utf16_replace(const String& p_text, int64_t p_offset, int64_t p_count, const String& p_replacement) {
+	const int64_t start = std::clamp<int64_t>(p_offset, 0, html_utf16_length(p_text));
+	const int64_t count = std::clamp<int64_t>(p_count, 0, html_utf16_length(p_text) - start);
+	return html_utf16_substr(p_text, 0, start) + p_replacement + html_utf16_substr(p_text, start + count);
+}
+
 int64_t dockit::html_node_length(const HTMLNode& p_node) {
-	if (const auto* text = Object::cast_to<HTMLTextNode>(&p_node)) return text->get_data().length();
-	if (const auto* comment = Object::cast_to<HTMLCommentNode>(&p_node)) return comment->get_data().length();
+	if (const auto* text = Object::cast_to<HTMLTextNode>(&p_node)) return html_utf16_length(text->get_data());
+	if (const auto* comment = Object::cast_to<HTMLCommentNode>(&p_node)) return html_utf16_length(comment->get_data());
 	return p_node.get_child_nodes().size();
 }
 
@@ -118,6 +156,32 @@ void HTMLRange::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("delete_contents"), &HTMLRange::delete_contents);
 	ClassDB::bind_method(D_METHOD("insert_node", "node"), &HTMLRange::insert_node);
 	ClassDB::bind_method(D_METHOD("surround_contents", "element"), &HTMLRange::surround_contents);
+}
+
+void HTMLStaticRange::_bind_methods() {
+	ClassDB::bind_static_method("HTMLStaticRange", D_METHOD("from_range", "range"), &HTMLStaticRange::from_range);
+	ClassDB::bind_method(D_METHOD("is_valid"), &HTMLStaticRange::is_valid);
+	ClassDB::bind_method(D_METHOD("is_collapsed"), &HTMLStaticRange::is_collapsed);
+	ClassDB::bind_method(D_METHOD("get_start_container"), &HTMLStaticRange::get_start_container);
+	ClassDB::bind_method(D_METHOD("get_start_offset"), &HTMLStaticRange::get_start_offset);
+	ClassDB::bind_method(D_METHOD("get_end_container"), &HTMLStaticRange::get_end_container);
+	ClassDB::bind_method(D_METHOD("get_end_offset"), &HTMLStaticRange::get_end_offset);
+}
+
+Ref<HTMLStaticRange> HTMLStaticRange::from_range(const Ref<HTMLRange>& p_range) {
+	if (p_range.is_null() || !p_range->is_valid()) return {};
+	Ref<HTMLStaticRange> result;
+	result.instantiate();
+	result->start_container = p_range->get_start_container();
+	result->start_offset = p_range->get_start_offset();
+	result->end_container = p_range->get_end_container();
+	result->end_offset = p_range->get_end_offset();
+	return result;
+}
+
+bool HTMLStaticRange::is_valid() const {
+	return start_container.is_valid() && end_container.is_valid() && start_container->is_valid() && end_container->is_valid() &&
+		start_offset >= 0 && end_offset >= 0;
 }
 
 bool HTMLRange::accepts(const HTMLBoundary& p_boundary) const {
@@ -197,7 +261,8 @@ String HTMLRange::get_text() const {
 	const auto append = [&](const auto& p_visit, const std::vector<Piece>& p_pieces) -> void {
 		for (const auto& piece : p_pieces) {
 			if (piece.whole) append_node_text(piece.node, text);
-			else if (piece.node->get_node_type() == HTMLNode::TEXT_NODE) text += node_data(piece.node).substr(piece.from, piece.to - piece.from);
+		else if (piece.node->get_node_type() == HTMLNode::TEXT_NODE)
+			text += dockit::html_utf16_substr(node_data(piece.node), piece.from, piece.to - piece.from);
 			else p_visit(p_visit, piece.children);
 		}
 		};
@@ -251,7 +316,7 @@ Ref<HTMLDocumentFragment> HTMLRange::process_contents(Contents p_action) {
 			}
 			else if (character_node(*item.node.ptr())) {
 				const String data = node_data(item.node);
-				if (output) clone = dom->create_character_node(item.whole ? data : data.substr(item.from, item.to - item.from),
+				if (output) clone = dom->create_character_node(item.whole ? data : dockit::html_utf16_substr(data, item.from, item.to - item.from),
 					item.node->get_node_type() == HTMLNode::COMMENT_NODE);
 				if (edit && dom->replace_character_data(source, "", item.from, item.to - item.from) != OK) return false;
 			}

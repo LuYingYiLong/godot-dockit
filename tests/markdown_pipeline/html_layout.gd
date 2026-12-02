@@ -111,6 +111,22 @@ func _check_embedded_object_selection() -> void:
 func _run() -> void:
 	get_root().size = Vector2i(800, 600)
 	_check_embedded_object_selection()
+	var unicode_layout: HTMLLayout = _make_layout("<p id='unicode'>A😀中B</p>", Vector2i(320, 120))
+	var unicode_text: HTMLTextNode = unicode_layout.get_element_by_id("unicode").get_first_child()
+	var unicode_range: HTMLRange = unicode_layout.create_range()
+	_check(unicode_range.set_start(unicode_text, 1) == OK, "DOM Range rejected the UTF-16 offset before a surrogate pair")
+	_check(unicode_range.set_end(unicode_text, 3) == OK, "DOM Range rejected the UTF-16 offset after a surrogate pair")
+	_check(unicode_range.get_text() == "😀", "DOM Range did not measure emoji as two UTF-16 code units")
+	var unicode_static_range: HTMLStaticRange = HTMLStaticRange.from_range(unicode_range)
+	_check(unicode_static_range.get_start_offset() == 1 and unicode_static_range.get_end_offset() == 3,
+		"StaticRange did not snapshot UTF-16 endpoints")
+	unicode_range.collapse()
+	_check(unicode_static_range.get_start_offset() == 1 and unicode_static_range.get_end_offset() == 3,
+		"StaticRange endpoints changed with the live Range")
+	unicode_range.set_start(unicode_text, 1)
+	unicode_range.set_end(unicode_text, 3)
+	_check(unicode_range.delete_contents() == OK, "DOM Range could not delete a UTF-16 surrogate pair")
+	_check(unicode_text.get_data() == "A中B", "Deleting an emoji corrupted adjacent Unicode text")
 	var viewport_size: Vector2i = Vector2i(320, 180)
 	var source: String = "<style>body{margin:0}.row{display:flex}.cell{width:max-content;max-width:160px}table{border-collapse:collapse}</style><div class='row'><div id='a' class='cell'>中文 alpha beta</div><div id='b'>Right</div></div><table><tr><td>One</td><td id='c'>Two</td></tr></table>"
 	var layout: HTMLLayout = _make_layout(source, viewport_size)

@@ -297,18 +297,42 @@ void HTMLFormDataEvent::set_form_data(const TypedArray<Dictionary>& p_form_data)
 void HTMLInputEvent::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_data"), &HTMLInputEvent::get_data);
 	ClassDB::bind_method(D_METHOD("set_data", "data"), &HTMLInputEvent::set_data);
+	ClassDB::bind_method(D_METHOD("get_data_value"), &HTMLInputEvent::get_data_value);
+	ClassDB::bind_method(D_METHOD("set_data_value", "data"), &HTMLInputEvent::set_data_value);
 	ClassDB::bind_method(D_METHOD("get_input_type"), &HTMLInputEvent::get_input_type);
 	ClassDB::bind_method(D_METHOD("set_input_type", "input_type"), &HTMLInputEvent::set_input_type);
+	ClassDB::bind_method(D_METHOD("get_target_ranges"), &HTMLInputEvent::get_target_ranges);
+	ClassDB::bind_method(D_METHOD("get_data_transfer"), &HTMLInputEvent::get_data_transfer);
+	ClassDB::bind_method(D_METHOD("set_data_transfer", "data_transfer"), &HTMLInputEvent::set_data_transfer);
 	ClassDB::bind_method(D_METHOD("is_composing"), &HTMLInputEvent::is_composing);
 	ClassDB::bind_method(D_METHOD("set_is_composing", "composing"), &HTMLInputEvent::set_is_composing);
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "data"), "set_data", "get_data");
+	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT),
+		"set_data_value", "get_data_value");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "input_type"), "set_input_type", "get_input_type");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "target_ranges", PROPERTY_HINT_ARRAY_TYPE, "HTMLStaticRange"), "", "get_target_ranges");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "data_transfer", PROPERTY_HINT_RESOURCE_TYPE, "HTMLDataTransfer"),
+		"set_data_transfer", "get_data_transfer");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "is_composing"), "set_is_composing", "is_composing");
 }
 
-void HTMLInputEvent::set_data(const String& p_data) { if (accepts_configuration(*this)) data = p_data; }
+void HTMLInputEvent::set_data(const String& p_data) {
+	if (!accepts_configuration(*this)) return;
+	data = p_data;
+	data_is_null = false;
+}
+void HTMLInputEvent::set_data_value(const Variant& p_data) {
+	if (!accepts_configuration(*this)) return;
+	data_is_null = p_data.get_type() == Variant::NIL;
+	data = data_is_null ? String() : p_data.operator String();
+}
 void HTMLInputEvent::set_input_type(const StringName& p_input_type) { if (accepts_configuration(*this)) input_type = p_input_type; }
+void HTMLInputEvent::set_target_ranges(const TypedArray<HTMLStaticRange>& p_ranges) {
+	if (accepts_configuration(*this)) target_ranges = p_ranges;
+}
+void HTMLInputEvent::set_data_transfer(const Ref<HTMLDataTransfer>& p_data_transfer) {
+	if (accepts_configuration(*this)) data_transfer = p_data_transfer;
+}
 void HTMLInputEvent::set_is_composing(bool p_composing) { if (accepts_configuration(*this)) composing = p_composing; }
 
 void HTMLCompositionEvent::_bind_methods() {

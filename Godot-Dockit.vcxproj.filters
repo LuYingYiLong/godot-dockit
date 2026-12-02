@@ -561,6 +561,9 @@
     <ClCompile Include="src\formats\html\dom\html_range.cpp">
       <Filter>Source Files\formats\html\dom</Filter>
     </ClCompile>
+    <ClCompile Include="src\formats\html\text\html_edit_controller.cpp">
+      <Filter>Source Files\formats\html\text</Filter>
+    </ClCompile>
     <ClCompile Include="src\formats\html\dom\html_selection.cpp">
       <Filter>Source Files\formats\html\dom</Filter>
     </ClCompile>
@@ -1710,6 +1713,9 @@
       <Filter>Header Files\formats\html\text</Filter>
     </ClInclude>
     <ClInclude Include="src\formats\html\text\html_text_selection.h">
+      <Filter>Header Files\formats\html\text</Filter>
+    </ClInclude>
+    <ClInclude Include="src\formats\html\text\html_edit_controller.h">
       <Filter>Header Files\formats\html\text</Filter>
     </ClInclude>
     <ClInclude Include="src\formats\html\text\litehtml_fonts.h">

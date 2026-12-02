@@ -460,6 +460,31 @@ void fragment() {
 		run_count = 0;
 	}
 
+	void HTMLCanvasRenderer::draw_overlay_rect(CanvasItem& p_canvas, const Rect2& p_rect,
+		const Rect2& p_clip, const Color& p_color) {
+		const uint64_t instance_id = p_canvas.get_instance_id();
+		CanvasDrawing* drawing = drawings.getptr(instance_id);
+		if (!drawing) {
+			CanvasDrawing target;
+			target.redraw = callable_mp(this, &HTMLCanvasRenderer::on_canvas_redraw).bind(instance_id);
+			target.exiting = callable_mp(this, &HTMLCanvasRenderer::detach_canvas).bind(instance_id);
+			p_canvas.connect("draw", target.redraw);
+			p_canvas.connect("tree_exiting", target.exiting);
+			drawing = &drawings.insert(instance_id, std::move(target))->value;
+		}
+
+		RenderingServer& server = *RenderingServer::get_singleton();
+		if (!drawing->overlay_item.is_valid()) {
+			drawing->overlay_item = server.canvas_item_create();
+			server.canvas_item_set_parent(drawing->overlay_item, p_canvas.get_canvas_item());
+			server.canvas_item_set_draw_index(drawing->overlay_item, std::numeric_limits<int32_t>::max());
+		}
+		server.canvas_item_clear(drawing->overlay_item);
+		if (!p_rect.has_area() || p_color.a <= 0.0f) return;
+		const Rect2 clipped = p_clip.has_area() ? p_rect.intersection(p_clip) : p_rect;
+		if (clipped.has_area()) server.canvas_item_add_rect(drawing->overlay_item, clipped, p_color);
+	}
+
 	RID HTMLCanvasRenderer::CanvasDrawing::add_item(RenderingServer& p_server, const RID& p_parent, int32_t p_draw_index) {
 		const RID item = p_server.canvas_item_create();
 		p_server.canvas_item_set_parent(item, p_parent);
@@ -1361,6 +1386,7 @@ void fragment() {
 			canvas->disconnect("tree_exiting", drawing->exiting);
 		}
 		drawing->clear();
+		if (drawing->overlay_item.is_valid()) RenderingServer::get_singleton()->free_rid(drawing->overlay_item);
 		drawings.erase(p_canvas_id);
 	}
 }

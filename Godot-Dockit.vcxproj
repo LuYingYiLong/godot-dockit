@@ -209,6 +209,7 @@
     <ClCompile Include="src\formats\html\dom\html_mutation_observer.cpp" />
     <ClCompile Include="src\formats\html\dom\html_node.cpp" />
     <ClCompile Include="src\formats\html\dom\html_range.cpp" />
+    <ClCompile Include="src\formats\html\text\html_edit_controller.cpp" />
     <ClCompile Include="src\formats\html\dom\html_selection.cpp" />
     <ClCompile Include="src\formats\html\elements\html_anchor_element.cpp" />
     <ClCompile Include="src\formats\html\elements\html_audio_element.cpp" />
@@ -585,6 +586,7 @@
     <ClInclude Include="src\formats\html\text\html_text_layout.h" />
     <ClInclude Include="src\formats\html\text\html_text_navigation.h" />
     <ClInclude Include="src\formats\html\text\html_text_selection.h" />
+    <ClInclude Include="src\formats\html\text\html_edit_controller.h" />
     <ClInclude Include="src\formats\html\text\litehtml_fonts.h" />
     <ClInclude Include="src\formats\http_requests.h" />
     <ClInclude Include="src\formats\http_url.h" />

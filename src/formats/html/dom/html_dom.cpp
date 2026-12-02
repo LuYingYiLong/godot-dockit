@@ -707,13 +707,15 @@ HTMLBoundary HTMLDOM::text_boundary(const litehtml::element::ptr& p_part, int64_
 		if (litehtml::is_generated_tag(node->tag())) return {};
 	}
 	if (const auto* text = dynamic_cast<const litehtml::el_text*>(p_part.get())) {
-		return { make_node(p_part), p_offset + text->dom_offset() };
+		const Ref<HTMLTextNode> node = make_node(p_part);
+		if (node.is_null()) return {};
+		return { node, dockit::html_character_to_utf16_offset(node->get_data(), p_offset + text->dom_offset()) };
 	}
 	return {};
 }
 
 Error HTMLDOM::set_character_data(const litehtml::element::ptr& p_node, const String& p_data, bool p_notify) {
-	return replace_character_data(p_node, p_data, 0, character_data(*p_node).length(), p_notify);
+	return replace_character_data(p_node, p_data, 0, dockit::html_utf16_length(character_data(*p_node)), p_notify);
 }
 
 bool HTMLDOM::range_can_wrap(const litehtml::element::ptr& p_node) const {
@@ -739,7 +741,7 @@ Ref<HTMLNode> HTMLDOM::split_range_text(const HTMLBoundary& p_boundary) {
 	if (!text || parent.is_null()) return {};
 	const int64_t parent_offset = parent->get_child_nodes().find(p_boundary.node) + 1;
 	const String data = character_data(*text);
-	const auto suffix = create_character_node(data.substr(p_boundary.offset), false);
+	const auto suffix = create_character_node(dockit::html_utf16_substr(data, p_boundary.offset), false);
 	struct SplitBoundary {
 		Ref<HTMLRange> range;
 		bool start;
@@ -762,7 +764,8 @@ Ref<HTMLNode> HTMLDOM::split_range_text(const HTMLBoundary& p_boundary) {
 		capture(current->end, false);
 	}
 	if (suffix.is_null() || edit_nodes(text, TreeEdit::AFTER, Array::make(suffix), false) != OK ||
-		replace_character_data(text, "", p_boundary.offset, data.length(), false) != OK) return {};
+		replace_character_data(text, "", p_boundary.offset,
+			dockit::html_utf16_length(data) - p_boundary.offset, false) != OK) return {};
 	bool selection_moved = false;
 	for (const auto& item : tracked) {
 		(item.start ? item.range->start : item.range->end) = { item.in_tail ? suffix : parent, item.offset };
@@ -777,9 +780,10 @@ Error HTMLDOM::replace_character_data(const litehtml::element::ptr& p_node, cons
 	int64_t p_offset, int64_t p_count, bool p_notify) {
 	ChangeScope changes(*this);
 	const String previous = character_data(*p_node);
-	if (p_offset < 0 || p_offset > previous.length() || p_count < 0) return ERR_INVALID_PARAMETER;
-	const int64_t count = std::min(p_count, previous.length() - p_offset);
-	const String replacement = previous.substr(0, p_offset) + p_data + previous.substr(p_offset + count);
+	const int64_t previous_length = dockit::html_utf16_length(previous);
+	if (p_offset < 0 || p_offset > previous_length || p_count < 0) return ERR_INVALID_PARAMETER;
+	const int64_t count = std::min(p_count, previous_length - p_offset);
+	const String replacement = dockit::html_utf16_replace(previous, p_offset, count, p_data);
 	const auto data = replacement.utf8();
 	if (!valid_character_data(data)) return ERR_INVALID_PARAMETER;
 	if (replacement == previous) return OK;
@@ -850,7 +854,8 @@ Error HTMLDOM::replace_character_data(const litehtml::element::ptr& p_node, cons
 		if (auto* range = Object::cast_to<HTMLRange>(ObjectDB::get_instance(id)); range && range->is_valid()) {
 			for (auto* point : { &range->start, &range->end }) {
 				if (point->node != handle || point->offset <= p_offset) continue;
-				const int64_t offset = point->offset <= p_offset + count ? p_offset : point->offset + p_data.length() - count;
+				const int64_t offset = point->offset <= p_offset + count ? p_offset :
+					point->offset + dockit::html_utf16_length(p_data) - count;
 				selection_moved |= selection.is_valid() && selection->range.ptr() == range && point->offset != offset;
 				point->offset = offset;
 			}
@@ -1064,7 +1069,7 @@ Error HTMLDOM::normalize(const litehtml::element::ptr& p_root) {
 				}
 			}
 			if (first.is_valid()) {
-				int64_t offset = first->get_data().length();
+				int64_t offset = dockit::html_utf16_length(first->get_data());
 				replace_character_data(first->lock_element(), suffix, offset, 0, false);
 				const auto parent = first->get_parent_node();
 				bool past_first = false;
@@ -1081,7 +1086,7 @@ Error HTMLDOM::normalize(const litehtml::element::ptr& p_root) {
 								}
 							}
 						}
-						offset += node->get_data().length();
+					offset += dockit::html_utf16_length(node->get_data());
 						edit_nodes(node->lock_element(), TreeEdit::REPLACE, {}, false);
 						changed = true;
 					}

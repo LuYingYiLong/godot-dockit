@@ -5,6 +5,8 @@
 #include "formats/html/dom/html_dom.h"
 #include "formats/html/dom/html_range.h"
 #include "formats/html/dom/html_selection.h"
+#include "formats/html/events/html_event.h"
+#include "formats/html/text/html_edit_controller.h"
 #include "formats/html/html_ui_translations.h"
 
 #include <godot_cpp/classes/display_server.hpp>
@@ -591,7 +593,63 @@ bool HTMLLabelCanvas::handle_editable_key(const InputEventKey& p_key) {
 		!focused_element->is_content_editable()) return false;
 	const Key key = p_key.get_keycode() != KEY_NONE ? p_key.get_keycode() : p_key.get_physical_keycode();
 	const bool command = p_key.is_ctrl_pressed() || p_key.is_meta_pressed();
+	if (content_edit_composition) {
+		if (key == KEY_ESCAPE) {
+			finish_contenteditable_composition(true);
+			label->accept_event();
+			return true;
+		}
+		if (key == KEY_BACKSPACE || key == KEY_DELETE || key == KEY_ENTER || key == KEY_KP_ENTER ||
+			key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN ||
+			key == KEY_HOME || key == KEY_END || key == KEY_TAB || command) {
+			label->accept_event();
+			return true;
+		}
+		finish_contenteditable_composition(true);
+	}
+	if (handle_editable_navigation(p_key, key)) return true;
 	if (command && !p_key.is_alt_pressed()) {
+		if (key == KEY_C || key == KEY_X) {
+			const Ref<HTMLSelection> selection = label->layout->get_selection();
+			Ref<HTMLRange> range = selection.is_valid() && selection->get_range_count() > 0 ?
+				selection->get_range_at(0) : Ref<HTMLRange>();
+			if (range.is_valid() && !range->is_collapsed()) {
+				const String selected_text = label->get_selected_text();
+				Ref<HTMLDataTransfer> transfer;
+				transfer.instantiate();
+				transfer->set_text(selected_text);
+				Ref<HTMLClipboardEvent> event;
+				event.instantiate();
+				event->set_type(key == KEY_C ? StringName("copy") : StringName("cut"));
+				event->set_bubbles(true);
+				event->set_cancelable(true);
+				event->set_composed(true);
+				event->set_clipboard_data(transfer);
+				event->mark_trusted();
+				label->layout->get_dom().dispatch_event(focused_element, event);
+				DisplayServer::get_singleton()->clipboard_set(event->is_default_prevented() ?
+					transfer->get_data("text/plain") : selected_text);
+				if (key == KEY_X && !event->is_default_prevented() &&
+					label->dispatch_input_event(StringName("beforeinput"), focused_element, StringName("deleteByCut"),
+						{}, false, range)) {
+					record_content_edit(focused_element);
+					if (range->delete_contents() == OK) {
+						selection->collapse(range->get_start_container(), range->get_start_offset());
+						label->dispatch_input_event(StringName("input"), focused_element, StringName("deleteByCut"), {}, false);
+						label->queue_interaction();
+					}
+				}
+				label->accept_event();
+				return true;
+			}
+		}
+		if (key == KEY_Z || key == KEY_Y) {
+			const bool redo = key == KEY_Y || p_key.is_shift_pressed();
+			if (apply_content_edit_history(focused_element, redo)) {
+				label->accept_event();
+				return true;
+			}
+		}
 		if (key == KEY_B || key == KEY_I || key == KEY_U) {
 			label->accept_event();
 			label->execute_edit_command(key == KEY_B ? "bold" : key == KEY_I ? "italic" : "underline");
@@ -604,26 +662,30 @@ bool HTMLLabelCanvas::handle_editable_key(const InputEventKey& p_key) {
 		}
 	}
 	if (p_key.is_echo() && (key == KEY_BACKSPACE || key == KEY_DELETE || key == KEY_ENTER || key == KEY_KP_ENTER)) return true;
-	String input;
-	StringName input_type;
-	if ((key == KEY_ENTER || key == KEY_KP_ENTER) && !command && !p_key.is_alt_pressed()) {
-		input_type = "insertLineBreak";
-	} else if (key == KEY_BACKSPACE || key == KEY_DELETE) {
-		input_type = key == KEY_BACKSPACE ? "deleteContentBackward" : "deleteContentForward";
-	} else if (command && key == KEY_V) {
+	const std::optional<dockit::HTMLEditIntent> intent = dockit::HTMLEditController::intent_from_key(p_key);
+	if (!intent) return false;
+	String input = intent->data;
+	const StringName input_type = intent->input_type;
+	if (input_type == StringName("insertFromPaste")) {
 		input = DisplayServer::get_singleton()->clipboard_get();
-		input_type = "insertFromPaste";
-		if (input.is_empty()) { label->accept_event(); return true; }
-	} else if (!command && !p_key.is_alt_pressed()) {
-		const char32_t codepoint = p_key.get_unicode();
-		if (codepoint >= 0x20 && codepoint != 0x7f) {
-			input = String::chr(codepoint);
-			input_type = "insertText";
-		}
+		Ref<HTMLDataTransfer> transfer;
+		transfer.instantiate();
+		transfer->set_text(input);
+		transfer->set_read_only(true);
+		Ref<HTMLClipboardEvent> event;
+		event.instantiate();
+		event->set_type(StringName("paste"));
+		event->set_bubbles(true);
+		event->set_cancelable(true);
+		event->set_composed(true);
+		event->set_clipboard_data(transfer);
+		event->mark_trusted();
+		label->layout->get_dom().dispatch_event(focused_element, event);
+		if (event->is_default_prevented()) { label->accept_event(); return true; }
+		input = transfer->get_data("text/plain");
 	}
-	if (input_type.is_empty()) return false;
+	if (input_type == StringName("insertFromPaste") && input.is_empty()) { label->accept_event(); return true; }
 	label->accept_event();
-	if (!label->dispatch_input_event(StringName("beforeinput"), focused_element, input_type, input, false)) return true;
 	Ref<HTMLSelection> selection = label->layout->get_selection();
 	Ref<HTMLRange> range;
 	if (selection.is_valid() && selection->get_range_count() > 0) range = selection->get_range_at(0);
@@ -636,26 +698,66 @@ bool HTMLLabelCanvas::handle_editable_key(const InputEventKey& p_key) {
 		selection->remove_all_ranges();
 		selection->add_range(range);
 	}
+	Ref<HTMLDataTransfer> paste_transfer;
+	if (input_type == StringName("insertFromPaste")) {
+		paste_transfer.instantiate();
+		paste_transfer->set_text(input);
+		paste_transfer->set_mode(HTMLDataTransfer::MODE_READ_ONLY);
+	}
 	const bool deleting = input_type == StringName("deleteContentBackward") || input_type == StringName("deleteContentForward");
 	if (deleting && range->is_collapsed()) {
 		const Vector2i offsets = label->get_selection_range();
 		const int64_t from = std::min(offsets.x, offsets.y);
 		const int64_t to = std::max(offsets.x, offsets.y);
-		const int64_t total = label->layout->get_plain_text().length();
+		const String plain_text = label->layout->get_plain_text();
+		const int64_t total = plain_text.length();
 		if (from == to && ((input_type == StringName("deleteContentBackward") && from == 0) ||
 			(input_type == StringName("deleteContentForward") && to >= total))) return true;
-		const int64_t first = from == to && input_type == StringName("deleteContentBackward") ? from - 1 : from;
-		const int64_t last = from == to && input_type == StringName("deleteContentForward") ? to + 1 : to;
+		const int64_t first = from == to && input_type == StringName("deleteContentBackward")
+			? dockit::HTMLEditController::adjacent_grapheme(plain_text, from, -1) : from;
+		const int64_t last = from == to && input_type == StringName("deleteContentForward")
+			? dockit::HTMLEditController::adjacent_grapheme(plain_text, to, 1) : to;
 		const auto start = label->layout->text_boundary_at(first);
 		const auto end = label->layout->text_boundary_at(last);
 		if (range->set_start(start.node, start.offset) != OK || range->set_end(end.node, end.offset) != OK) return true;
 	}
+	if (!label->dispatch_input_event(StringName("beforeinput"), focused_element, input_type, input, false,
+		range, paste_transfer)) return true;
+	if (!label->layout->is_element_connected(focused_element) || !focused_element->is_content_editable()) return true;
+	selection = label->layout->get_selection();
+	range = selection.is_valid() && selection->get_range_count() > 0 ? selection->get_range_at(0) : Ref<HTMLRange>();
+	if (range.is_null()) return true;
+	record_content_edit(focused_element);
 	if (input_type == StringName("insertLineBreak")) {
 		if (range->delete_contents() != OK) return true;
 		Ref<HTMLElement> line_break = label->layout->create_element("br");
 		if (line_break.is_null() || range->insert_node(line_break) != OK) return true;
 		range->collapse(false);
 		selection->collapse(range->get_end_container(), range->get_end_offset());
+	} else if (input_type == StringName("insertParagraph")) {
+		if (range->delete_contents() != OK) return true;
+		Ref<HTMLNode> container = range->get_start_container();
+		Ref<HTMLElement> block = container;
+		if (container.is_valid() && container->get_node_type() == HTMLNode::TEXT_NODE) block = container->get_parent_node();
+		Ref<HTMLElement> editing_host = focused_element;
+		while (block.is_valid() && block != editing_host) {
+			const String tag = block->get_tag_name();
+			if (tag == "p" || tag == "div" || tag == "li" || tag == "pre" || tag == "blockquote" ||
+				(tag.length() == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6')) break;
+			block = block->get_parent();
+		}
+		const bool has_block = block.is_valid() && block != editing_host;
+		Ref<HTMLElement> next_block = has_block ? block->clone_node(false) : label->layout->create_element("p");
+		if (next_block.is_null()) return true;
+		if (has_block) {
+			Ref<HTMLRange> tail = label->layout->create_range();
+			if (tail.is_null() || tail->set_start(range->get_start_container(), range->get_start_offset()) != OK ||
+				tail->set_end(block, block->get_child_nodes().size()) != OK) return true;
+			const Ref<HTMLDocumentFragment> fragment = tail->extract_contents();
+			if (fragment.is_null() || block->after(Array::make(next_block)) != OK || next_block->append_fragment(fragment) != OK) return true;
+		}
+		else if (editing_host->append_child(next_block) != OK) return true;
+		selection->collapse(next_block, 0);
 	} else if (deleting) {
 		if (range->delete_contents() != OK) return true;
 		range->collapse(true);
@@ -664,10 +766,167 @@ bool HTMLLabelCanvas::handle_editable_key(const InputEventKey& p_key) {
 		if (range->delete_contents() != OK) return true;
 		Ref<HTMLTextNode> text = label->layout->create_text_node(input);
 		if (text.is_null() || range->insert_node(text) != OK) return true;
-		selection->collapse(text, input.length());
+		selection->collapse(text, dockit::html_utf16_length(input));
 	}
 	label->dispatch_input_event(StringName("input"), focused_element, input_type, input, false);
 	label->queue_interaction();
+	return true;
+}
+
+bool HTMLLabelCanvas::handle_editable_table_tab(const InputEventKey& p_key) {
+	const Ref<HTMLSelection> selection = label->layout->get_selection();
+	if (selection.is_null() || selection->get_range_count() == 0) return false;
+	Ref<HTMLElement> cell;
+	for (Ref<HTMLNode> node = selection->get_focus_node(); node.is_valid() && node != focused_element; node = node->get_parent_node()) {
+		Ref<HTMLElement> element = node;
+		if (element.is_valid() && (element->get_tag_name() == "td" || element->get_tag_name() == "th")) {
+			cell = element;
+			break;
+		}
+	}
+	if (cell.is_null()) return false;
+	Ref<HTMLElement> table;
+	for (Ref<HTMLElement> ancestor = cell->get_parent(); ancestor.is_valid(); ancestor = ancestor->get_parent()) {
+		if (ancestor->get_tag_name() == "table") { table = ancestor; break; }
+	}
+	if (table.is_null()) return false;
+	const TypedArray<HTMLElement> cells = table->query_selector_all("td, th");
+	const int64_t cell_index = cells.find(cell);
+	const int64_t next_index = cell_index + (p_key.is_shift_pressed() ? -1 : 1);
+	Ref<HTMLElement> target;
+	if (next_index >= 0 && next_index < cells.size()) {
+		target = cells[next_index];
+	}
+	else if (!p_key.is_shift_pressed() && cell_index == cells.size() - 1) {
+		const Ref<HTMLElement> row = cell->get_parent();
+		const Ref<HTMLElement> section = row.is_valid() ? row->get_parent() : Ref<HTMLElement>();
+		if (row.is_null() || section.is_null()) return false;
+		const Ref<HTMLRange> edit_range = selection->get_range_at(0);
+		if (!label->dispatch_input_event(StringName("beforeinput"), focused_element, StringName("insertTableRow"),
+			{}, false, edit_range)) {
+			label->accept_event();
+			return true;
+		}
+		record_content_edit(focused_element);
+		Ref<HTMLElement> new_row = label->layout->create_element("tr");
+		if (new_row.is_null()) return true;
+		if (row->after(Array::make(new_row)) != OK) return true;
+		for (int64_t index = 0; index < row->get_child_nodes().size(); ++index) {
+			const Ref<HTMLElement> source_cell = row->get_child_nodes()[index];
+			if (source_cell.is_null() || (source_cell->get_tag_name() != "td" && source_cell->get_tag_name() != "th")) continue;
+			const Ref<HTMLElement> new_cell = source_cell->clone_node(false);
+			if (new_cell.is_valid() && new_row->append_child(new_cell) == OK && target.is_null()) target = new_cell;
+		}
+		if (target.is_null()) {
+			target = label->layout->create_element("td");
+			if (target.is_valid()) new_row->append_child(target);
+		}
+		label->dispatch_input_event(StringName("input"), focused_element, StringName("insertTableRow"), {}, false);
+	}
+	if (target.is_null()) return false;
+	Ref<HTMLRange> target_range = label->layout->create_range();
+	if (target_range.is_null() || target_range->select_node_contents(target) != OK ||
+		target_range->collapse(!p_key.is_shift_pressed()) != OK) return true;
+	selection->remove_all_ranges();
+	selection->add_range(target_range);
+	content_edit_preferred_x.reset();
+	label->accept_event();
+	label->queue_interaction();
+	return true;
+}
+
+bool HTMLLabelCanvas::handle_editable_navigation(const InputEventKey& p_key, Key p_keycode) {
+	if (p_keycode != KEY_LEFT && p_keycode != KEY_RIGHT && p_keycode != KEY_UP && p_keycode != KEY_DOWN &&
+		p_keycode != KEY_HOME && p_keycode != KEY_END) return false;
+	const Ref<HTMLSelection> selection = label->layout->get_selection();
+	if (selection.is_null()) return false;
+	const Ref<HTMLNode> anchor_node = selection->get_anchor_node();
+	const Ref<HTMLNode> focus_node = selection->get_focus_node();
+	if (anchor_node.is_null() || focus_node.is_null()) return false;
+	const int64_t anchor = label->layout->document_text_offset({ anchor_node, selection->get_anchor_offset() });
+	const int64_t focus = label->layout->document_text_offset({ focus_node, selection->get_focus_offset() });
+	const bool extend = p_key.is_shift_pressed();
+	const bool command = p_key.is_ctrl_pressed() || p_key.is_meta_pressed();
+	dockit::HTMLCaretPosition caret;
+	if (!extend && anchor != focus && (p_keycode == KEY_LEFT || p_keycode == KEY_RIGHT)) {
+		const int64_t edge = p_keycode == KEY_LEFT ? std::min(anchor, focus) : std::max(anchor, focus);
+		caret = label->layout->resolve_caret(edge);
+	}
+	else if (p_keycode == KEY_LEFT || p_keycode == KEY_RIGHT) {
+		content_edit_preferred_x.reset();
+		caret = label->layout->move_caret_horizontal(focus, content_edit_trailing_affinity,
+			p_keycode == KEY_LEFT ? -1 : 1, content_edit_visual_line);
+	}
+	else if (p_keycode == KEY_UP || p_keycode == KEY_DOWN) {
+		const dockit::HTMLCaretPosition current = label->layout->resolve_caret(focus_node.is_valid() ?
+			dockit::HTMLBoundary{ focus_node, selection->get_focus_offset() } : dockit::HTMLBoundary{});
+		if (!current.valid) return false;
+		if (!content_edit_preferred_x) content_edit_preferred_x = current.rect.position.x;
+		caret = label->layout->move_caret_vertical(
+			dockit::HTMLBoundary{ focus_node, selection->get_focus_offset() }, *content_edit_preferred_x,
+			p_keycode == KEY_UP ? -1 : 1);
+	}
+	else {
+		content_edit_preferred_x.reset();
+		if (command) {
+			const int64_t edge = p_keycode == KEY_HOME ? 0 : label->layout->get_plain_text().length();
+			caret = label->layout->resolve_caret(edge);
+		}
+		else {
+			const dockit::HTMLCaretPosition current = label->layout->resolve_caret(
+				dockit::HTMLBoundary{ focus_node, selection->get_focus_offset() });
+			if (!current.valid) return false;
+			const float x = p_keycode == KEY_HOME ? 0.0f : static_cast<float>(label->layout->get_content_size().x);
+			caret = label->layout->hit_test_caret(Vector2(x, current.rect.position.y + current.rect.size.y * 0.5f));
+		}
+	}
+	if (!caret.valid) return false;
+	const Error moved = extend ? selection->extend(caret.boundary.node, caret.boundary.offset) :
+		selection->collapse(caret.boundary.node, caret.boundary.offset);
+	if (moved != OK) return false;
+	content_edit_trailing_affinity = caret.trailing_affinity;
+	content_edit_visual_line = caret.visual_line;
+	label->accept_event();
+	label->queue_interaction();
+	return true;
+}
+
+void HTMLLabelCanvas::record_content_edit(const Ref<HTMLElement>& p_host) {
+	if (p_host.is_null()) return;
+	ContentEditSnapshot snapshot{ p_host->get_instance_id(), p_host->get_inner_html(), label->get_selection_range() };
+	if (!content_edit_undo.empty() && content_edit_undo.back().host_id == snapshot.host_id &&
+		content_edit_undo.back().inner_html == snapshot.inner_html && content_edit_undo.back().selection == snapshot.selection) return;
+	content_edit_undo.push_back(std::move(snapshot));
+	if (content_edit_undo.size() > 100) content_edit_undo.erase(content_edit_undo.begin());
+	content_edit_redo.clear();
+}
+
+bool HTMLLabelCanvas::restore_content_edit(const Ref<HTMLElement>& p_host, const ContentEditSnapshot& p_snapshot) {
+	if (p_host.is_null() || p_host->get_instance_id() != p_snapshot.host_id ||
+		!label->layout->is_element_connected(p_host) || p_host->set_inner_html(p_snapshot.inner_html) != OK) return false;
+	label->refresh();
+	label->set_selection_range(p_snapshot.selection.x, p_snapshot.selection.y);
+	label->queue_interaction();
+	return true;
+}
+
+bool HTMLLabelCanvas::apply_content_edit_history(const Ref<HTMLElement>& p_host, bool p_redo) {
+	auto& source = p_redo ? content_edit_redo : content_edit_undo;
+	auto& destination = p_redo ? content_edit_undo : content_edit_redo;
+	if (source.empty() || source.back().host_id != p_host->get_instance_id()) return false;
+	const StringName input_type = p_redo ? StringName("historyRedo") : StringName("historyUndo");
+	Ref<HTMLSelection> selection = label->layout->get_selection();
+	Ref<HTMLRange> range = selection.is_valid() && selection->get_range_count() > 0 ?
+		selection->get_range_at(0) : Ref<HTMLRange>();
+	if (!label->dispatch_input_event(StringName("beforeinput"), p_host, input_type, {}, false, range)) return true;
+	destination.push_back({ p_host->get_instance_id(), p_host->get_inner_html(), label->get_selection_range() });
+	const ContentEditSnapshot snapshot = source.back();
+	if (!restore_content_edit(p_host, snapshot)) {
+		destination.pop_back();
+		return true;
+	}
+	source.pop_back();
+	label->dispatch_input_event(StringName("input"), p_host, input_type, {}, false);
 	return true;
 }
 
@@ -1000,9 +1259,15 @@ void HTMLLabelCanvas::set_input_caret_visible(dockit::HTMLTextEditor& p_editor, 
 
 void HTMLLabelCanvas::restart_caret_blink() {
 	const auto input = label->layout->text_control(focused_element);
-	if (!input || !input->is_text_control() || !is_inside_tree() || !caret_window_active || !label->has_focus()) return;
+	const bool content_editable = focused_element.is_valid() && focused_element->is_content_editable();
+	if (content_editable) {
+		content_edit_caret_visible = true;
+		queue_redraw();
+	}
+	if ((!input || !input->is_text_control()) && !content_editable) return;
+	if (!is_inside_tree() || !caret_window_active || !label->has_focus()) return;
 
-	set_input_caret_visible(input->editor, true);
+	if (input && input->is_text_control()) set_input_caret_visible(input->editor, true);
 	if (!label->caret_blink) {
 		if (caret_blink_timer) caret_blink_timer->stop();
 		return;
@@ -1019,18 +1284,141 @@ void HTMLLabelCanvas::restart_caret_blink() {
 
 void HTMLLabelCanvas::stop_caret_blink() {
 	if (caret_blink_timer) caret_blink_timer->stop();
+	content_edit_caret_visible = false;
+	queue_redraw();
 	if (const auto input = label->layout->text_control(focused_element)) {
 		set_input_caret_visible(input->editor, false);
 	}
 }
 
 void HTMLLabelCanvas::blink_caret() {
+	if (focused_element.is_valid() && focused_element->is_content_editable() &&
+		label->layout->is_element_connected(focused_element)) {
+		content_edit_caret_visible = !content_edit_caret_visible;
+		queue_redraw();
+		return;
+	}
 	const auto input = label->layout->text_control(focused_element);
 	if (!input || !input->is_text_control() || !label->layout->is_element_connected(focused_element)) {
 		stop_caret_blink();
 		return;
 	}
 	set_input_caret_visible(input->editor, !input->editor.is_caret_visible());
+}
+
+bool HTMLLabelCanvas::begin_contenteditable_composition() {
+	if (content_edit_composition || focused_element.is_null() || !focused_element->is_content_editable() ||
+		!label->layout->is_element_connected(focused_element)) return content_edit_composition.has_value();
+	Ref<HTMLSelection> selection = label->layout->get_selection();
+	Ref<HTMLRange> range = selection.is_valid() && selection->get_range_count() > 0 ?
+		selection->get_range_at(0) : Ref<HTMLRange>();
+	if (range.is_null()) return false;
+	const Ref<HTMLElement> host = focused_element;
+	if (!host->contains(range->get_start_container()) || !host->contains(range->get_end_container())) {
+		if (range->select_node_contents(host) != OK || range->collapse(false) != OK) return false;
+		selection->remove_all_ranges();
+		selection->add_range(range);
+	}
+	label->dispatch_composition_event(StringName("compositionstart"), host, {});
+	if (focused_element != host || !label->layout->is_element_connected(host) || !host->is_content_editable()) return false;
+	selection = label->layout->get_selection();
+	range = selection.is_valid() && selection->get_range_count() > 0 ?
+		selection->get_range_at(0) : Ref<HTMLRange>();
+	if (range.is_null()) return false;
+	ContentEditableComposition composition;
+	composition.host = host;
+	composition.original_html = host->get_inner_html();
+	composition.original_selection = label->get_selection_range();
+	content_edit_composition = composition;
+	record_content_edit(host);
+	Ref<HTMLElement> span = label->layout->create_element("span");
+	Ref<HTMLTextNode> text = label->layout->create_text_node({});
+	if (span.is_null() || text.is_null() || span->set_attribute("style", "text-decoration: underline") != OK ||
+		span->append_child(text) != OK || range->delete_contents() != OK || range->insert_node(span) != OK) {
+		finish_contenteditable_composition(true);
+		return false;
+	}
+	content_edit_composition->span = span;
+	content_edit_composition->text = text;
+	selection->collapse(text, 0);
+	label->queue_interaction();
+	return true;
+}
+
+void HTMLLabelCanvas::update_contenteditable_composition(const String& p_text, const Vector2i& p_selection) {
+	if (!content_edit_composition && !begin_contenteditable_composition()) return;
+	if (!content_edit_composition) return;
+	const Ref<HTMLElement> host = content_edit_composition->host;
+	const Ref<HTMLTextNode> text = content_edit_composition->text;
+	if (!label->layout->is_element_connected(host) || text.is_null() || !text->is_valid()) {
+		finish_contenteditable_composition(true);
+		return;
+	}
+	if (p_text != content_edit_composition->data) {
+		label->dispatch_composition_event(StringName("compositionupdate"), host, p_text);
+		if (!content_edit_composition || content_edit_composition->host != host ||
+			content_edit_composition->text != text) return;
+		if (!label->layout->is_element_connected(text)) {
+			finish_contenteditable_composition(true);
+			return;
+		}
+		Ref<HTMLRange> target = label->layout->create_range();
+		const int64_t old_length = dockit::html_utf16_length(text->get_data());
+		if (target.is_valid() && target->set_start(text, 0) == OK &&
+			target->set_end(text, old_length) == OK) {
+			const bool allowed = label->dispatch_input_event(StringName("beforeinput"), host,
+				StringName("insertCompositionText"), p_text, true, target);
+			if (!content_edit_composition || content_edit_composition->host != host ||
+				content_edit_composition->text != text) return;
+			if (allowed) {
+				if (!label->layout->is_element_connected(text)) {
+					finish_contenteditable_composition(true);
+					return;
+				}
+				if (text->set_data(p_text) == OK) {
+					content_edit_composition->data = p_text;
+					label->dispatch_input_event(StringName("input"), host,
+						StringName("insertCompositionText"), p_text, true);
+					if (!content_edit_composition || content_edit_composition->host != host ||
+						content_edit_composition->text != text) return;
+				}
+			}
+		}
+	}
+	const int64_t length = dockit::html_utf16_length(content_edit_composition->data);
+	const int64_t start = std::clamp<int64_t>(p_selection.x, 0, length);
+	const int64_t end = std::clamp<int64_t>(start + std::max<int64_t>(0, p_selection.y), start, length);
+	Ref<HTMLSelection> selection = label->layout->get_selection();
+	if (selection.is_valid()) {
+		Ref<HTMLRange> range = label->layout->create_range();
+		if (range.is_valid() && range->set_start(text, start) == OK && range->set_end(text, end) == OK) {
+			selection->remove_all_ranges();
+			selection->add_range(range);
+		}
+	}
+	restart_caret_blink();
+	label->queue_interaction();
+}
+
+void HTMLLabelCanvas::finish_contenteditable_composition(bool p_restore) {
+	if (!content_edit_composition) return;
+	ContentEditableComposition composition = std::move(*content_edit_composition);
+	content_edit_composition.reset();
+	if (label->layout->is_element_connected(composition.host)) {
+		if (p_restore) {
+			composition.host->set_inner_html(composition.original_html);
+			label->refresh();
+			label->set_selection_range(composition.original_selection.x, composition.original_selection.y);
+		} else if (composition.span.is_valid() && composition.span->is_valid()) {
+			composition.span->replace_with(Array::make(composition.data));
+			label->refresh();
+			const int64_t caret = std::min(composition.original_selection.x, composition.original_selection.y) +
+				dockit::html_utf16_length(composition.data);
+			label->set_selection_range(caret, caret);
+		}
+		label->dispatch_composition_event(StringName("compositionend"), composition.host, composition.data);
+		label->queue_interaction();
+	}
 }
 
 void HTMLLabelCanvas::close_ime() {
@@ -1043,6 +1431,7 @@ void HTMLLabelCanvas::close_ime() {
 		display->window_set_ime_position(Vector2i(), window);
 		display->window_set_ime_active(false, window);
 	}
+	finish_contenteditable_composition(true);
 	const auto handle = focused_element;
 	if (const auto input = label->layout->text_control(handle); input && input->editor.has_preedit()) {
 		const String data = input->editor.get_preedit();
@@ -1063,8 +1452,13 @@ void HTMLLabelCanvas::update_ime() {
 		return;
 	}
 	const auto input = label->layout->text_control(handle);
+	const bool content_editable = handle.is_valid() && handle->is_content_editable();
 	auto* display = DisplayServer::get_singleton();
-	if (!input || !input->is_editable() || !label->is_inside_tree() || !label->has_focus() ||
+	if ((!input || !input->is_editable()) && !content_editable) {
+		if (ime_window) close_ime();
+		return;
+	}
+	if (!label->is_inside_tree() || !label->has_focus() ||
 		!label->is_visible_in_tree() || !display->has_feature(DisplayServer::FEATURE_IME)) {
 		if (ime_window) close_ime();
 		return;
@@ -1086,7 +1480,17 @@ void HTMLLabelCanvas::update_ime() {
 		display->window_set_ime_active(true, id);
 	}
 
-	const auto point = label->layout->input_caret_point(*handle.ptr());
+	std::optional<Vector2> point;
+	if (input && input->is_editable()) {
+		point = label->layout->input_caret_point(*handle.ptr());
+	} else {
+		const Ref<HTMLSelection> selection = label->layout->get_selection();
+		if (selection.is_valid()) {
+			const dockit::HTMLCaretPosition caret = label->layout->resolve_caret(
+				{ selection->get_focus_node(), selection->get_focus_offset() });
+			if (caret.valid) point = Vector2(caret.rect.position.x, caret.rect.get_end().y);
+		}
+	}
 	const Rect2 visible = label->get_visible_rect();
 	if (!point || !visible.has_area()) return;
 	const Vector2 local = point->clamp(visible.position, visible.get_end());
@@ -1109,8 +1513,17 @@ void HTMLLabelCanvas::on_ime_update() {
 		return;
 	}
 	const auto input = label->layout->text_control(handle);
-	if (!input || !input->is_editable()) return;
 	auto* display = DisplayServer::get_singleton();
+	if ((!input || !input->is_editable()) && handle.is_valid() && handle->is_content_editable()) {
+		const String next = display->ime_get_text();
+		if (next.is_empty()) {
+			finish_contenteditable_composition(true);
+		} else {
+			update_contenteditable_composition(next, display->ime_get_selection());
+		}
+		return;
+	}
+	if (!input || !input->is_editable()) return;
 	const String previous = input->editor.get_preedit();
 	const String next = display->ime_get_text();
 	const bool was_composing = input->editor.has_preedit();

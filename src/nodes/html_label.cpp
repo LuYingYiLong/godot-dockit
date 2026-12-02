@@ -102,6 +102,20 @@ void HTMLLabelCanvas::_draw() {
 		const Vector2i selection = label->get_selection_range();
 		const Color color = dockit::html_system_color(litehtml::system_color::highlight, label->page_color_scheme);
 		label->layout->draw_with_highlights(this, Vector2(), visible_rect, selection, nullptr, color, {}, nullptr, visible_rect.position);
+		Rect2 caret_rect;
+		if (content_edit_caret_visible && focused_element.is_valid() && focused_element->is_content_editable()) {
+			const Ref<HTMLSelection> dom_selection = label->layout->get_selection();
+			if (dom_selection.is_valid() && dom_selection->is_collapsed()) {
+				const dockit::HTMLCaretPosition caret = label->layout->resolve_caret(
+					{ dom_selection->get_focus_node(), dom_selection->get_focus_offset() });
+				if (caret.valid) {
+					caret_rect = caret.rect;
+					caret_rect.size.x = std::max<real_t>(1.0f, get_theme_default_base_scale());
+				}
+			}
+		}
+		label->layout->draw_overlay_rect(this, caret_rect, visible_rect,
+			dockit::html_system_color(litehtml::system_color::canvas_text, label->page_color_scheme));
 		update_ime();
 	}
 }
@@ -1999,6 +2013,7 @@ bool HTMLLabel::execute_edit_command(const String& p_command, const String& p_va
 	}
 	else return false;
 	if (!dispatch_input_event(StringName("beforeinput"), host, input_type, p_value, false)) return false;
+	canvas->record_content_edit(host);
 	Ref<HTMLElement> wrapper = layout->create_element(tag);
 	if (wrapper.is_null()) return false;
 	if (command == "createlink") wrapper->set_attribute("href", p_value);
