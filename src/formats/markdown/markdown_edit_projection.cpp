@@ -16,8 +16,54 @@ int32_t line_at(const std::vector<int64_t>& p_line_starts, int64_t p_offset) {
 }
 
 std::vector<MarkdownBlock> MarkdownEditProjection::build(const std::vector<MarkdownBlock>& p_blocks,
-	const String& p_source, const std::vector<int64_t>& p_line_starts, int64_t p_active_caret) {
-	std::vector<MarkdownBlock> result = p_blocks;
+	const String& p_source, const std::vector<int64_t>& p_line_starts,
+	const MarkdownParseOptions& p_options, int64_t p_active_caret) {
+	std::vector<MarkdownBlock> result;
+	const int32_t active_source_line = p_active_caret >= 0 && !p_line_starts.empty()
+		? line_at(p_line_starts, p_active_caret) : -1;
+	for (const MarkdownBlock& source_block : p_blocks) {
+		const bool pending_fence = source_block.type == MARKDOWN_BLOCK_CODE && source_block.is_fenced_code &&
+			!source_block.is_fenced_code_closed && source_block.line - 1 == active_source_line;
+		if (!pending_fence) {
+			result.push_back(source_block);
+			continue;
+		}
+		const int32_t opener_line = active_source_line;
+		const int64_t opener_start = p_line_starts[opener_line];
+		int64_t opener_end = opener_line + 1 < static_cast<int32_t>(p_line_starts.size())
+			? p_line_starts[opener_line + 1] - 1 : p_source.length();
+		if (opener_end > opener_start && p_source[opener_end - 1] == '\r') --opener_end;
+		MarkdownBlock opener;
+		opener.type = MARKDOWN_BLOCK_PARAGRAPH;
+		opener.line = opener_line + 1;
+		opener.end_line = opener.line;
+		opener.source_start = opener_start;
+		opener.source_end = opener_end;
+		opener.text = p_source.substr(opener_start, opener_end - opener_start);
+		opener.text_source_offsets.reserve(opener.text.length());
+		for (int64_t offset = 0; offset < opener.text.length(); ++offset)
+			opener.text_source_offsets.push_back(opener_start + offset);
+		result.push_back(std::move(opener));
+
+		const int64_t tail_start = opener_line + 1 < static_cast<int32_t>(p_line_starts.size())
+			? p_line_starts[opener_line + 1] : p_source.length();
+		if (tail_start < p_source.length()) {
+			const String tail_source = p_source.substr(tail_start);
+			std::vector<int64_t> tail_offsets;
+			tail_offsets.reserve(tail_source.length());
+			for (int64_t offset = 0; offset < tail_source.length(); ++offset) tail_offsets.push_back(tail_start + offset);
+			std::vector<MarkdownBlock> tail_blocks = parse_markdown_blocks_with_sources(tail_source, p_options, tail_offsets);
+			for (MarkdownBlock& tail_block : tail_blocks) {
+				tail_block.line += opener_line + 1;
+				if (tail_block.end_line > 0) tail_block.end_line += opener_line + 1;
+				for (MarkdownListItem& item : tail_block.list_items) {
+					item.line += opener_line + 1;
+					item.end_line += opener_line + 1;
+				}
+				result.push_back(std::move(tail_block));
+			}
+		}
+	}
 	if (p_active_caret >= 0 && !p_line_starts.empty()) {
 		const int32_t active_line = line_at(p_line_starts, p_active_caret);
 		const int64_t line_start = p_line_starts[active_line];

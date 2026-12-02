@@ -1706,6 +1706,7 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 		if (is_blank_line(line)) {
 			flush_paragraph();
 			flush_blockquote();
+			state.in_blockquote = false;
 			if (state.in_list && !list_items.empty()) {
 				flush_list();
 				state.in_list = false;

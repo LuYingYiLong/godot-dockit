@@ -2385,7 +2385,7 @@ void MarkdownLabelCanvas::rebuild_layout() {
 			committed_line_starts_ptr = &committed_line_starts;
 		}
 		projection_blocks = dockit::MarkdownEditProjection::build(cached_blocks, editor.text, *committed_line_starts_ptr,
-			edit_active ? editor.caret.offset : -1);
+			get_parse_options(), edit_active ? editor.caret.offset : -1);
 	}
 	layout_document.set_source_editing_range(active_source_edit_range);
 	const std::vector<MarkdownBlock>& layout_blocks = editing ? projection_blocks : cached_blocks;

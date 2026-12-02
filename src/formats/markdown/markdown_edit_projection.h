@@ -10,7 +10,8 @@ namespace dockit {
 class MarkdownEditProjection {
 public:
 	static std::vector<MarkdownBlock> build(const std::vector<MarkdownBlock>& p_blocks,
-		const godot::String& p_source, const std::vector<int64_t>& p_line_starts, int64_t p_active_caret = -1);
+		const godot::String& p_source, const std::vector<int64_t>& p_line_starts,
+		const MarkdownParseOptions& p_options, int64_t p_active_caret = -1);
 };
 
 }

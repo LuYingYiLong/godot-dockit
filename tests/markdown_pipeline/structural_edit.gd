@@ -91,6 +91,18 @@ func _run() -> void:
 	_check(label.get_edit_context().get("kind") == "table_cell", "Enter did not leave the caret in the appended table row")
 	label.undo()
 	_check(label.text == source, "Undo did not restore a table row added with Enter")
+	label.text = "|1|"
+	await process_frame
+	label.select_source(label.text.length(), label.text.length())
+	_key(KEY_ENTER)
+	_check(label.text == "|1|\n", "Enter in a Markdown table source row inserted more than one newline")
+	label.insert_text_at_caret("|--|")
+	_key(KEY_ENTER)
+	_check(label.text == "|1|\n|--|\n|  |\n", "Enter after a table separator did not create a new empty row")
+	label.insert_text_at_caret("Math")
+	_check(label.get_rendered_html().contains("<table"), "Contiguous table rows did not become a rendered Markdown table")
+	label.text = source
+	await process_frame
 	var beta_start: int = label.text.find("Two")
 	label.select_source(beta_start, beta_start)
 	_check(label.execute_edit_command(MarkdownLabel.EDIT_COMMAND_TABLE_INSERT_ROW_BELOW) == OK, "Table row insertion failed")
@@ -188,6 +200,28 @@ func _run() -> void:
 	_key(KEY_ENTER)
 	_key(KEY_BACKSPACE)
 	_check(label.text == "Plain", "Backspace in a new paragraph did not remove its boundary")
+	label.text = "Before\n\n> First quote\n\n> Second quote\n\nAfter"
+	await process_frame
+	var second_quote: int = label.text.find("Second quote")
+	label.select_source(second_quote + "Second quote".length(), second_quote + "Second quote".length())
+	_key(KEY_NONE, false, 33)
+	var quote_html: String = label.get_rendered_html()
+	_check(quote_html.count("<blockquote") == 2, "Editing a later quote duplicated or merged separated block quotes")
+	_check(quote_html.contains("Second quote!") and quote_html.contains("Before") and quote_html.contains("After"),
+		"Incremental quote parsing lost content around separated block quotes")
+	label.text = "Before\n\nAfter"
+	await process_frame
+	label.select_source("Before\n\n".length(), "Before\n\n".length())
+	label.insert_text_at_caret("```gdscript")
+	var pending_fence_html: String = label.get_rendered_html()
+	_check(pending_fence_html.contains("```gdscript") and not pending_fence_html.contains("<pre") and pending_fence_html.contains("After"),
+		"An unfinished code fence hid following content before Enter confirmed it")
+	_key(KEY_ENTER)
+	_check(label.text == "Before\n\n```gdscript\n\n```\nAfter",
+		"Enter after a fenced-code opener did not insert an empty body and matching close before following content")
+	var empty_fence_caret: int = "Before\n\n```gdscript\n".length()
+	_check(label.get_source_selection() == Vector2i(empty_fence_caret, empty_fence_caret),
+		"Creating a fenced code block did not place the caret in its body")
 	label.text = "# Heading\n\nExisting paragraph"
 	await process_frame
 	label.select_source("# Heading".length(), "# Heading".length())

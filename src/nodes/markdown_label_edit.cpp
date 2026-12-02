@@ -84,6 +84,64 @@ namespace {
 		return result;
 	}
 
+	bool line_has_table_pipe(const String& p_line) {
+		bool in_code = false;
+		char32_t code_marker = 0;
+		int32_t code_marker_count = 0;
+		for (int32_t i = 0; i < p_line.length(); ++i) {
+			if (p_line[i] == '\\' && i + 1 < p_line.length()) {
+				++i;
+				continue;
+			}
+			if (p_line[i] == '`') {
+				int32_t count = 1;
+				while (i + count < p_line.length() && p_line[i + count] == '`') ++count;
+				if (!in_code) { in_code = true; code_marker = '`'; code_marker_count = count; }
+				else if (code_marker == '`' && code_marker_count == count) in_code = false;
+				i += count - 1;
+				continue;
+			}
+			if (!in_code && p_line[i] == '|') return true;
+		}
+		return false;
+	}
+
+	bool is_table_separator_line(const String& p_line) {
+		bool has_pipe = false;
+		bool has_dash = false;
+		for (int32_t i = 0; i < p_line.length(); ++i) {
+			const char32_t character = p_line[i];
+			if (character == '|') has_pipe = true;
+			else if (character == '-') has_dash = true;
+			else if (character != ':' && character != ' ' && character != '\t') return false;
+		}
+		return has_pipe && has_dash;
+	}
+
+	int32_t table_column_count(const String& p_line) {
+		int32_t pipes = 0;
+		for (int32_t i = 0; i < p_line.length(); ++i) {
+			if (p_line[i] == '|' && (i == 0 || p_line[i - 1] != '\\')) ++pipes;
+		}
+		if (pipes == 0) return 0;
+		const int32_t outer_pipes = int32_t(p_line.strip_edges().begins_with("|")) + int32_t(p_line.strip_edges().ends_with("|"));
+		return std::max(1, pipes - outer_pipes + 1);
+	}
+
+	bool read_fence_opener(const String& p_line, String& r_fence) {
+		int32_t indent = 0;
+		while (indent < p_line.length() && (p_line[indent] == ' ' || p_line[indent] == '\t')) ++indent;
+		if (indent >= p_line.length() || (p_line[indent] != '`' && p_line[indent] != '~')) return false;
+		const char32_t marker = p_line[indent];
+		int32_t count = 0;
+		while (indent + count < p_line.length() && p_line[indent + count] == marker) ++count;
+		if (count < 3) return false;
+		r_fence = String::chr(marker).repeat(count);
+		String suffix = p_line.substr(indent + count).strip_edges();
+		if (marker == '`' && suffix.contains("`")) return false;
+		return true;
+	}
+
 	String leading_code_indent_at(const String& p_text, int64_t p_offset) {
 		int64_t start = std::clamp<int64_t>(p_offset, 0, p_text.length());
 		while (start > 0 && p_text[start - 1] != '\n') --start;
@@ -878,6 +936,29 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 	}
 	if ((code == KEY_TAB || code == KEY_ENTER || code == KEY_KP_ENTER) && editor.anchor == editor.caret) {
 		const MarkdownTableCaretContext table = table_context_at(cached_blocks, editor.caret);
+		if ((code == KEY_ENTER || code == KEY_KP_ENTER) && table.block == nullptr) {
+			const MarkdownLineContext line = line_context_at(editor.text, editor.caret);
+			const String current_line = editor.text.substr(line.start, line.end - line.start);
+			if (editor.caret == line.end && is_table_separator_line(current_line) && line.start > 0) {
+				const MarkdownLineContext previous_line = line_context_at(editor.text, line.start - 1);
+				const String header_line = editor.text.substr(previous_line.start, previous_line.end - previous_line.start);
+				const int32_t columns = line_has_table_pipe(header_line) ? table_column_count(header_line) : 0;
+				if (columns > 0) {
+					String new_row;
+					for (int32_t column = 0; column < columns; ++column) new_row += "|  ";
+					new_row += "|";
+					const String insertion = "\n" + new_row;
+					const Vector2i before(editor.anchor, editor.caret);
+					editor.break_merge();
+					const bool changed = editor.replace(insertion, 0, before);
+					const int64_t cell_caret = line.end + 1 + 2;
+					editor.select(cell_caret, cell_caret);
+					editor.update_last_edit_after_selection(cell_caret, cell_caret);
+					apply_edit(changed);
+					accept_event(); return true;
+				}
+			}
+		}
 		if (table.block && code == KEY_TAB) {
 			const int direction = extend ? -1 : 1;
 			int next_row = table.row;
@@ -1201,6 +1282,46 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			current_line = std::max(0, int32_t(std::distance(source_line_starts.begin(), line_it)) - 1);
 		}
 		if (editor.anchor == editor.caret) {
+			if (!active_source_edit_range && editor.caret == line.end) {
+				String fence;
+				if (read_fence_opener(line.body, fence)) {
+					String content_prefix = line.base_prefix;
+					if (line.list_item) content_prefix += String(" ").repeat(std::max<int64_t>(0,
+						line.continuation_prefix.length() - line.base_prefix.length()));
+					int64_t scan = line.end < editor.text.length() && editor.text[line.end] == '\n' ? line.end + 1 : line.end;
+					bool has_closing_fence = false;
+					while (scan < editor.text.length()) {
+						int64_t end = scan;
+						while (end < editor.text.length() && editor.text[end] != '\n') ++end;
+						String candidate = editor.text.substr(scan, end - scan);
+						if (candidate.begins_with(content_prefix)) candidate = candidate.substr(content_prefix.length());
+						candidate = candidate.strip_edges();
+						int32_t marker_count = 0;
+						while (marker_count < candidate.length() && candidate[marker_count] == fence[0]) ++marker_count;
+						if (marker_count >= fence.length() && candidate.substr(marker_count).strip_edges().is_empty()) {
+							has_closing_fence = true;
+							break;
+						}
+					if (end == editor.text.length()) break;
+					scan = end + 1;
+				}
+				if (has_closing_fence) {
+					const int64_t body_start = std::min<int64_t>(editor.text.length(), line.end + 1 + content_prefix.length());
+					editor.select(body_start, body_start);
+					sync_edit_selection();
+					edit_preferred_x.reset(); accept_event(); return true;
+				}
+				const String insertion = "\n" + content_prefix + "\n" + content_prefix + fence;
+				const Vector2i before(editor.anchor, editor.caret);
+				editor.break_merge();
+				const bool changed = editor.replace(insertion, 0, before);
+				const int64_t body_start = line.end + 1 + content_prefix.length();
+				editor.select(body_start, body_start);
+				editor.update_last_edit_after_selection(body_start, body_start);
+				apply_edit(changed);
+				edit_preferred_x.reset(); accept_event(); return true;
+			}
+			}
 			if (!active_source_edit_range) {
 				if (const MarkdownBlock* code_block = direct_fenced_code_block_at(cached_blocks, editor.caret)) {
 					if (editor.caret >= code_block->code_content_start && editor.caret <= code_block->code_content_end) {
@@ -1236,8 +1357,13 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 				edit_preferred_x.reset(); accept_event(); return true;
 			}
 			if ((line.list_item || line.quote) && line.body.strip_edges().is_empty()) {
+				String replacement = line.base_prefix;
+				if (line.quote && !line.list_item) {
+					const int64_t last_quote = replacement.rfind(">");
+					if (last_quote >= 0) replacement = replacement.substr(0, last_quote);
+				}
 				editor.select(line.start, line.end);
-				apply_edit(editor.replace(line.base_prefix));
+				apply_edit(editor.replace(replacement));
 				edit_preferred_x.reset(); accept_event(); return true;
 			}
 			if (line.list_item || line.quote) {
@@ -1268,10 +1394,14 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			apply_edit(editor.replace("  \n"));
 			edit_preferred_x.reset(); accept_event(); return true;
 		}
-		const int32_t source_line = current_line;
+		const String source_line = editor.text.substr(line.start, line.end - line.start);
+		if (line_has_table_pipe(source_line)) {
+			apply_edit(editor.replace("\n")); edit_preferred_x.reset(); accept_event(); return true;
+		}
+		const int32_t source_line_index = current_line;
 		const MarkdownBlock* heading = nullptr;
 		for (const MarkdownBlock& block : cached_blocks) {
-			if (block.type == MARKDOWN_BLOCK_HEADING && block.line - 1 == source_line) {
+			if (block.type == MARKDOWN_BLOCK_HEADING && block.line - 1 == source_line_index) {
 				heading = &block;
 				break;
 			}
