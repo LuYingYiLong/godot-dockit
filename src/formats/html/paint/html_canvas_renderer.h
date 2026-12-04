@@ -1,6 +1,7 @@
 #pragma once
 
 #include "html_paint_run.h"
+#include "formats/html/layout/html_layout_statistics.h"
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/templates/hash_map.hpp>
@@ -29,11 +30,15 @@ namespace dockit {
 		struct CanvasDrawing {
 			godot::Callable redraw;
 			godot::Callable exiting;
+			HTMLLayoutStatistics* statistics = nullptr;
 			godot::RID overlay_item;
 			std::vector<godot::RID> items;
 			std::vector<Surface> surfaces;
+			std::vector<uint64_t> surface_bytes;
 			std::vector<godot::Ref<godot::ShaderMaterial>> materials;
 			int32_t run_count = 0;
+			std::size_t item_count = 0;
+			std::size_t surface_count = 0;
 			uint64_t redraw_id = 0;
 			bool submitted = false;
 			bool order_passes = false;
@@ -42,6 +47,7 @@ namespace dockit {
 			std::vector<std::pair<godot::RID, godot::RID>> texture_dependencies;
 
 			void clear();																		// 清除当前存储的数据
+			void begin_submission(godot::RenderingServer& p_server, HTMLLayoutStatistics* p_statistics);	// 重置本帧状态并复用空闲绘制资源
 			godot::RID add_item(
 				godot::RenderingServer& p_server,
 				const godot::RID& p_parent,
@@ -104,7 +110,8 @@ namespace dockit {
 			godot::CanvasItem& p_canvas,
 			const godot::Rect2& p_rect,
 			const godot::Rect2& p_clip,
-			const godot::Color& p_color
+			const godot::Color& p_color,
+			HTMLLayoutStatistics* p_statistics
 		);
 		void submit(
 			godot::CanvasItem& p_canvas,
@@ -118,7 +125,8 @@ namespace dockit {
 			const godot::Vector2& p_viewport_origin,
 			bool p_selection_only = false,
 			const HTMLTextRenderEffects& p_text_effects = {},
-			const std::vector<HTMLTextReplacement>* p_replacements = nullptr
+			const std::vector<HTMLTextReplacement>* p_replacements = nullptr,
+			HTMLLayoutStatistics* p_statistics = nullptr
 		);																						// 将绘制指令和高亮内容提交到画布
 		void queue_redraws() const;																// 执行已排队的 Canvas 重绘回调
 	};

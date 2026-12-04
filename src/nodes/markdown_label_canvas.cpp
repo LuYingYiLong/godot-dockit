@@ -2574,11 +2574,13 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 		}
 	}
 	if (p_what == NOTIFICATION_INTERNAL_PROCESS && label && label->is_editable()) {
+		bool caret_changed = false;
 		if (has_focus() && edit_active) {
 			edit_caret_blink_elapsed += get_process_delta_time();
 			while (edit_caret_blink_elapsed >= 0.65) {
 				edit_caret_blink_elapsed -= 0.65;
 				edit_caret_visible = !edit_caret_visible;
+				caret_changed = true;
 			}
 		}
 		if (edit_dragging) {
@@ -2599,7 +2601,9 @@ void MarkdownLabelCanvas::_notification(int p_what) {
 			edit_drag_update_pending = false;
 			flush_edit_drag_selection(edit_drag_position);
 		}
-		update_edit_ime(); process_pending_local_images(); queue_redraw();
+		update_edit_ime();
+		process_pending_local_images();
+		if (caret_changed) queue_redraw();
 		set_process_internal(has_focus() || edit_dragging);
 		return;
 	}

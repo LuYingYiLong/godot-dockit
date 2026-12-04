@@ -34,7 +34,7 @@
 		</method>
 		<method name="get_layout_statistics" qualifiers="const">
 			<return type="Dictionary" />
-			<description>Returns a snapshot of cumulative phase counters and elapsed microseconds. Keys use the phase name followed by [code]_count[/code] or [code]_usec[/code]. Phases are [code]refresh_requests[/code], [code]refresh[/code], [code]style[/code], [code]render_tree[/code], [code]measurement[/code], [code]measurement_cache_hits[/code], [code]layout[/code], [code]geometry[/code], [code]paint[/code], [code]text_index[/code], [code]anchors[/code], [code]tab_order[/code], [code]scrollbar[/code], [code]interaction[/code], and [code]hover[/code]. Host phases are recorded by [HTMLLabel]; standalone [HTMLLayout] leaves them at zero. Count-only phases have zero elapsed time. Nested phase times overlap and must not be added together. Reading statistics does not flush pending updates. Counters survive parsing and clearing the document.</description>
+			<description>Returns a snapshot of cumulative phase counters and elapsed microseconds. Keys use the phase name followed by [code]_count[/code] or [code]_usec[/code]. Phases include host refresh and interaction work, HTML style, render tree, measurement, layout, geometry, paint and text indexing, plus text offset mapping, Markdown source map reuse, overlay drawing, and paint resource reuse/creation. Host phases are recorded by [HTMLLabel]; standalone [HTMLLayout] leaves them at zero. Count-only phases have zero elapsed time. Nested phase times overlap and must not be added together. Reading statistics does not flush pending updates. Counters survive parsing and clearing the document.</description>
 		</method>
 		<method name="reset_layout_statistics">
 			<return type="void" />

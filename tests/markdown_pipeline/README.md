@@ -49,3 +49,5 @@ With HTMLLayout statistics enabled, `markdown_parse_count` counts parsed candida
 groups, and `markdown_retained_node_count` / `markdown_rebuilt_node_count` count
 reused or changed reconciliation nodes. Raw HTML uses a complete candidate parse;
 ordinary Markdown updates parse only changed independent blocks.
+
+Run `--script paragraph_edit.gd` to check structural Enter at heading and list boundaries, paired inline formatting, quote depth, code indentation, selection replacement, insertion-point geometry, and source/caret restoration through undo and redo.

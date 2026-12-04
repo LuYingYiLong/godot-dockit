@@ -37,6 +37,15 @@ nested phases overlap, so adding their times does not give a total frame time.
 | `scrollbar` | Host scrollbar convergence iterations |
 | `interaction` | Host interaction updates |
 | `hover` | Hover chain and dependent style updates |
+| `text_offset` | DOM boundary to laid-out text offset conversions |
+| `text_offset_index_hit` | Conversions served by the cached text-node index; count only |
+| `text_offset_fallback` | Element or uncached boundary conversions using the general path; count only |
+| `markdown_source_map` | Markdown rendered-to-source map maintenance |
+| `markdown_source_map_reuse` | Updates that retain the unchanged mapping prefix; count only |
+| `markdown_source_map_fallback` | Full source-map rebuilds, including composition, raw HTML, footnotes, or non-monotonic maps; count only |
+| `draw_overlay` | Caret and other overlay submission |
+| `paint_resource_reuse` | Reused canvas items, surfaces, and overlay items; count only |
+| `paint_resource_create` | Newly created canvas items, surfaces, and overlay items; count only |
 
 Host phases remain zero for standalone HTMLLayout. Parsing is not a separately
 timed phase. Use a warm document when measuring layout rather than initial loading.
@@ -53,8 +62,13 @@ match. Pure drawing changes reuse geometry and anchors. Logical text indexes als
 reuse their cached ranges when the recorded text commands still match; embedded
 objects and ellipsized content use complete text indexing.
 
-Actual layout changes still reflow the whole document. These caches do not provide
-subtree layout or partial drawing command recording.
+Actual layout changes still reflow the whole document. The current incremental
+source-map path avoids rebuilding the unchanged prefix for ordinary edits when
+the source mapping is monotonic. Composition, raw HTML, footnotes, reference
+calculation, and ambiguous mappings use the full map path. Canvas drawing retains
+up to 256 idle canvas items and at most 16 MiB of estimated idle offscreen surface
+memory per canvas; larger idle surface pools are released on the next submission.
+These caches do not provide subtree layout or partial drawing command recording.
 
 Run `tests/markdown_pipeline/html_layout.gd` for geometry/text/hit-test comparisons
 against fresh layouts and counter assertions. `tests/markdown_pipeline/run.gd`

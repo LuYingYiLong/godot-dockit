@@ -21,12 +21,16 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <type_traits>
 
 using namespace godot;
 
 namespace dockit {
 	namespace {
+		constexpr std::size_t MAX_CACHED_CANVAS_ITEMS = 256;
+		constexpr uint64_t MAX_CACHED_SURFACE_BYTES = 16ULL * 1024ULL * 1024ULL;
+
 		Vector2i text_highlight_range(const HTMLText& p_text, const HTMLHighlight& p_highlight) {
 			if (p_text.offset < 0) return {};
 			const int64_t from = std::max<int64_t>(0, p_highlight.from - p_text.offset);
@@ -456,12 +460,57 @@ void fragment() {
 		}
 		items.clear();
 		surfaces.clear();
+		surface_bytes.clear();
 		materials.clear();
 		run_count = 0;
+		item_count = 0;
+		surface_count = 0;
+		pass_indices.clear();
+		pass_parents.clear();
+		texture_dependencies.clear();
+		statistics = nullptr;
+	}
+
+	void HTMLCanvasRenderer::CanvasDrawing::begin_submission(RenderingServer& p_server, HTMLLayoutStatistics* p_statistics) {
+		statistics = p_statistics;
+		if (items.size() > MAX_CACHED_CANVAS_ITEMS) {
+			for (std::size_t index = MAX_CACHED_CANVAS_ITEMS; index < items.size(); ++index) {
+				p_server.free_rid(items[index]);
+			}
+			items.resize(MAX_CACHED_CANVAS_ITEMS);
+		}
+		for (const RID& item : items) {
+			p_server.canvas_item_clear(item);
+			p_server.canvas_item_set_parent(item, RID());
+		}
+		if (overlay_item.is_valid()) p_server.canvas_item_clear(overlay_item);
+		const uint64_t cached_surface_bytes = std::accumulate(surface_bytes.begin(), surface_bytes.end(), uint64_t(0));
+		if (cached_surface_bytes > MAX_CACHED_SURFACE_BYTES) {
+			for (auto surface = surfaces.rbegin(); surface != surfaces.rend(); ++surface) {
+				p_server.free_rid(surface->viewport);
+				p_server.free_rid(surface->canvas);
+			}
+			surfaces.clear();
+			surface_bytes.clear();
+		}
+		else {
+			for (const Surface& surface : surfaces) {
+				p_server.viewport_set_update_mode(surface.viewport, RenderingServer::VIEWPORT_UPDATE_DISABLED);
+			}
+		}
+		materials.clear();
+		run_count = 0;
+		item_count = 0;
+		surface_count = 0;
+		pass_indices.clear();
+		pass_parents.clear();
+		texture_dependencies.clear();
+		order_passes = false;
 	}
 
 	void HTMLCanvasRenderer::draw_overlay_rect(CanvasItem& p_canvas, const Rect2& p_rect,
-		const Rect2& p_clip, const Color& p_color) {
+		const Rect2& p_clip, const Color& p_color, HTMLLayoutStatistics* p_statistics) {
+		HTMLLayoutStatistics::Scope overlay_timing(p_statistics, HTMLLayoutStatistics::DRAW_OVERLAY);
 		const uint64_t instance_id = p_canvas.get_instance_id();
 		CanvasDrawing* drawing = drawings.getptr(instance_id);
 		if (!drawing) {
@@ -474,6 +523,8 @@ void fragment() {
 		}
 
 		RenderingServer& server = *RenderingServer::get_singleton();
+		const bool reused = drawing->overlay_item.is_valid();
+		if (p_statistics) p_statistics->count(reused ? HTMLLayoutStatistics::PAINT_RESOURCE_REUSE : HTMLLayoutStatistics::PAINT_RESOURCE_CREATE);
 		if (!drawing->overlay_item.is_valid()) {
 			drawing->overlay_item = server.canvas_item_create();
 			server.canvas_item_set_parent(drawing->overlay_item, p_canvas.get_canvas_item());
@@ -486,27 +537,50 @@ void fragment() {
 	}
 
 	RID HTMLCanvasRenderer::CanvasDrawing::add_item(RenderingServer& p_server, const RID& p_parent, int32_t p_draw_index) {
-		const RID item = p_server.canvas_item_create();
+		RID item;
+		if (item_count < items.size()) {
+			item = items[item_count];
+			if (statistics) statistics->count(HTMLLayoutStatistics::PAINT_RESOURCE_REUSE);
+		}
+		else {
+			item = p_server.canvas_item_create();
+			items.push_back(item);
+			if (statistics) statistics->count(HTMLLayoutStatistics::PAINT_RESOURCE_CREATE);
+		}
+		++item_count;
+		p_server.canvas_item_clear(item);
 		p_server.canvas_item_set_parent(item, p_parent);
 		p_server.canvas_item_set_draw_index(item, p_draw_index);
-		items.push_back(item);
 		return item;
 	}
 
 	HTMLCanvasRenderer::Surface HTMLCanvasRenderer::CanvasDrawing::add_surface(RenderingServer& p_server, const RID& p_parent,
 		const Vector2i& p_size, const Transform2D& p_mapping, bool p_hdr) {
-		const Surface surface{ p_server.viewport_create(), p_server.canvas_create() };
+		Surface surface;
+		const bool created = surface_count >= surfaces.size();
+		if (statistics) statistics->count(created ? HTMLLayoutStatistics::PAINT_RESOURCE_CREATE : HTMLLayoutStatistics::PAINT_RESOURCE_REUSE);
+		if (!created) surface = surfaces[surface_count];
+		else {
+			surface = { p_server.viewport_create(), p_server.canvas_create() };
+			surfaces.push_back(surface);
+			surface_bytes.push_back(0);
+		}
+		const std::size_t surface_index = surface_count++;
+		const uint64_t width = static_cast<uint64_t>(std::max(0, p_size.x));
+		const uint64_t height = static_cast<uint64_t>(std::max(0, p_size.y));
+		const uint64_t bytes_per_pixel = p_hdr ? 8 : 4;
+		surface_bytes[surface_index] = height != 0 && width > std::numeric_limits<uint64_t>::max() / height / bytes_per_pixel
+			? std::numeric_limits<uint64_t>::max() : width * height * bytes_per_pixel;
 		if (order_passes) {
 			pass_indices.insert(surface.viewport, pass_parents.size());
 			pass_parents.push_back(p_parent);
 		}
-		surfaces.push_back(surface);
 		p_server.viewport_set_parent_viewport(surface.viewport, p_parent);
 		p_server.viewport_set_disable_3d(surface.viewport, true);
 		p_server.viewport_set_use_hdr_2d(surface.viewport, p_hdr);
 		p_server.viewport_set_transparent_background(surface.viewport, true);
 		p_server.viewport_set_size(surface.viewport, p_size.x, p_size.y);
-		p_server.viewport_attach_canvas(surface.viewport, surface.canvas);
+		if (created) p_server.viewport_attach_canvas(surface.viewport, surface.canvas);
 		p_server.viewport_set_canvas_transform(surface.viewport, surface.canvas, p_mapping);
 		p_server.viewport_set_update_mode(surface.viewport, RenderingServer::VIEWPORT_UPDATE_ONCE);
 		p_server.viewport_set_active(surface.viewport, true);
@@ -675,7 +749,8 @@ void fragment() {
 	void HTMLCanvasRenderer::submit(CanvasItem& p_canvas, const Vector2& p_position, const Rect2& p_clip,
 		const std::vector<HTMLPaintRun>& p_runs, const std::vector<HTMLPaintGroup>& p_groups, const std::vector<HTMLPaintRun>& p_diagnostics,
 		const HTMLHighlight& p_selection, const HTMLHighlight& p_search, const Vector2& p_viewport_origin, bool p_selection_only,
-		const HTMLTextRenderEffects& p_text_effects, const std::vector<HTMLTextReplacement>* p_replacements) {
+		const HTMLTextRenderEffects& p_text_effects, const std::vector<HTMLTextReplacement>* p_replacements,
+		HTMLLayoutStatistics* p_statistics) {
 		std::vector<HTMLPaintRun> replacement_runs;
 		const std::vector<HTMLPaintRun>* render_runs = &p_runs;
 		if (p_replacements && !p_replacements->empty()) {
@@ -718,18 +793,19 @@ void fragment() {
 			p_canvas.connect("tree_exiting", target.exiting);
 			drawing = &drawings.insert(instance_id, std::move(target))->value;
 		}
+		RenderingServer& server = *RenderingServer::get_singleton();
+		drawing->statistics = p_statistics;
 		if (!drawing->submitted) {
 			// Replace the previous submission once, then append further submissions in this draw.
-			drawing->clear();
+			drawing->begin_submission(server, p_statistics);
 			drawing->submitted = true;
 			on_canvas_redraw(instance_id);
 		}
 		// A currently empty scrollport still needs to be redrawn when content scrolls into it.
 		if (render_runs->empty() && p_diagnostics.empty()) return;
 
-		RenderingServer& server = *RenderingServer::get_singleton();
 		const Ref<TextServer> text_server = TextServerManager::get_singleton()->get_primary_interface();
-		if (drawing->items.empty()) drawing->add_item(server, p_canvas.get_canvas_item(), -1);
+		if (drawing->item_count == 0) drawing->add_item(server, p_canvas.get_canvas_item(), -1);
 		const RID root = drawing->items.front();
 		RID target;
 		std::optional<Rect2> previous_clip;
@@ -909,7 +985,7 @@ void fragment() {
 				opacity_material->set_shader(shader);
 			}
 			const auto bounds = group_bounds(*render_runs, p_groups);
-			const auto first_surface = drawing->surfaces.size();
+			const auto first_surface = drawing->surface_count;
 			drawing->order_passes = std::any_of(p_groups.begin(), p_groups.end(), [](const HTMLPaintGroup& p_group) {
 				return p_group.captures_filter_backdrop;
 				});

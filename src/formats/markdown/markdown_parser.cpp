@@ -956,7 +956,8 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			}
 			if (raw[pos] == '<') {
 				dockit::MarkdownHTMLTag tag;
-				if (dockit::scan_markdown_html_tag(raw, pos, tag)) {
+				if (dockit::scan_markdown_html_tag(raw, pos, tag) &&
+					!(p_options.parse_table_line_breaks && !tag.closing && tag.name == "br")) {
 					size_t end = tag.end;
 					if (!tag.closing && !tag.self_closing) {
 						size_t closing_end = end;
@@ -975,9 +976,10 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 			}
 		}
 
-		if (p_options.parse_html && raw[pos] == '<') {
+		if ((p_options.parse_html || p_options.parse_table_line_breaks) && raw[pos] == '<') {
 			dockit::MarkdownHTMLTag tag;
-			if (dockit::scan_markdown_html_tag(raw, pos, tag)) {
+			if (dockit::scan_markdown_html_tag(raw, pos, tag) &&
+				(p_options.parse_html || (!tag.closing && tag.name == "br"))) {
 				const std::string& name = tag.name;
 				if (!tag.closing && name == "img") {
 					MarkdownInlineSpan span;
@@ -998,6 +1000,7 @@ MarkdownInlineSpanParseResult parse_inline_spans(const String& p_text, const Mar
 				}
 				if (!tag.closing && name == "br") {
 					MarkdownInlineSpan span;
+					span.source_offsets.push_back(character_offset(pos));
 					span.text = "\n";
 					span.hard_break = true;
 					span.start = output.length();
@@ -2044,6 +2047,14 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 			block.text = heading_text;
 			block.level = heading_level;
 			block.line = index + 1;
+			block.end_line = index + 1;
+			block.source_start = mapped_source_offset(source_line_starts[index]);
+			block.source_end = mapped_source_end(source_line_starts[index] + html_source_lines[index].length());
+			const int64_t body_at = html_source_lines[index].find(heading_text);
+			if (body_at >= 0) {
+				for (int64_t character = 0; character < heading_text.length(); ++character)
+					block.text_source_offsets.push_back(mapped_source_offset(source_line_starts[index] + body_at + character));
+			}
 			block.anchor = slugify_heading(heading_text);
 			blocks.push_back(block);
 			index++;
@@ -2052,15 +2063,23 @@ static MarkdownParseResult parse_markdown_document_from_offset(const String& p_t
 
 		// Setext heading (check next line for underline)
 		char32_t setext_marker;
-		if (index + 1 < max_index && !paragraph_accumulator.is_empty() && is_setext_heading_underline(lines[index + 1], setext_marker) && !is_blank_line(lines[index + 1])) {
+		String container_body;
+		int32_t container_number = 1;
+		if (index + 1 < max_index && !is_blank_line(line) && is_setext_heading_underline(lines[index + 1], setext_marker) &&
+			!is_blockquote_line(line, container_body) && !is_unordered_list_item(line, container_body) &&
+			!is_ordered_list_item(line, container_body, container_number)) {
 			flush_blockquote();
 			flush_list();
 			MarkdownBlock block;
 			block.type = MARKDOWN_BLOCK_HEADING;
-			block.text = paragraph_accumulator;
+			block.text = paragraph_accumulator.is_empty() ? html_source_lines[index].strip_edges() :
+				join_wrapped_line(paragraph_accumulator, html_source_lines[index]);
 			block.level = (setext_marker == '=') ? 1 : 2;
-			block.line = paragraph_line;
-			block.anchor = slugify_heading(paragraph_accumulator);
+			block.line = paragraph_line > 0 ? paragraph_line : index + 1;
+			block.end_line = index + 2;
+			block.source_start = mapped_source_offset(source_line_starts[block.line - 1]);
+			block.source_end = mapped_source_end(source_line_starts[index + 1] + html_source_lines[index + 1].length());
+			block.anchor = slugify_heading(block.text);
 			blocks.push_back(block);
 			paragraph_accumulator = String();
 			paragraph_line = 0;

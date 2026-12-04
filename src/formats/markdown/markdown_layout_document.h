@@ -66,6 +66,8 @@ struct MarkdownSourceBlock {
 	int64_t committed_source_start = 0;
 	int64_t editable_source_offset = -1;
 	int64_t editable_rendered_offset = -1;
+	int64_t rendered_source_start = -1;
+	int64_t rendered_source_end = -1;
 	int32_t level = 0;
 	HTMLBoundary editable_boundary;
 	std::vector<TextProjectionSegment> projection_segments;

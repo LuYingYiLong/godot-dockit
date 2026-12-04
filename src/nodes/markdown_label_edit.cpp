@@ -1,5 +1,6 @@
 #include "markdown_label.h"
 #include "markdown_label_canvas.h"
+#include "formats/markdown/markdown_structure_edit.h"
 #include "formats/word_boundaries.h"
 #include "formats/html/text/html_edit_controller.h"
 #include <godot_cpp/classes/display_server.hpp>
@@ -16,139 +17,15 @@
 #include <algorithm>
 
 using namespace godot;
+using dockit::MarkdownLineContext;
+using dockit::line_context_at;
+using dockit::line_has_table_pipe;
+using dockit::is_table_separator_line;
+using dockit::table_column_count;
+using dockit::read_fence_opener;
+using dockit::leading_code_indent_at;
 
 namespace {
-	struct MarkdownLineContext {
-		int64_t start = 0;
-		int64_t end = 0;
-		String base_prefix;
-		String continuation_prefix;
-		String body;
-		bool list_item = false;
-		bool ordered_list = false;
-		bool quote = false;
-		bool task = false;
-		int32_t list_number = 0;
-		char32_t list_suffix = '.';
-	};
-
-	MarkdownLineContext line_context_at(const String& p_text, int64_t p_offset) {
-		MarkdownLineContext result;
-		result.start = std::clamp<int64_t>(p_offset, 0, p_text.length());
-		while (result.start > 0 && p_text[result.start - 1] != '\n') --result.start;
-		result.end = result.start;
-		while (result.end < p_text.length() && p_text[result.end] != '\n') ++result.end;
-		const String line = p_text.substr(result.start, result.end - result.start);
-		int32_t pos = 0;
-		while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) result.base_prefix += String::chr(line[pos++]);
-		while (pos < line.length() && line[pos] == '>') {
-			result.quote = true;
-			result.base_prefix += ">";
-			++pos;
-			if (pos < line.length() && line[pos] == ' ') { result.base_prefix += " "; ++pos; }
-			while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) result.base_prefix += String::chr(line[pos++]);
-		}
-		const int32_t marker_start = pos;
-		if (pos < line.length() && (line[pos] == '-' || line[pos] == '+' || line[pos] == '*')) {
-			++pos;
-			if (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) {
-				while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
-				result.list_item = true;
-			}
-		}
-		else {
-			const int32_t digit_start = pos;
-			while (pos < line.length() && line[pos] >= '0' && line[pos] <= '9') ++pos;
-			if (pos > digit_start && pos + 1 < line.length() && (line[pos] == '.' || line[pos] == ')') &&
-				(line[pos + 1] == ' ' || line[pos + 1] == '\t')) {
-				result.ordered_list = true;
-				result.list_item = true;
-				result.list_number = line.substr(digit_start, pos - digit_start).to_int();
-				result.list_suffix = line[pos++];
-				while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
-			}
-			else pos = marker_start;
-		}
-		if (result.list_item) {
-			String marker_prefix = line.substr(marker_start, pos - marker_start);
-			if (pos + 3 < line.length() && line[pos] == '[' && (line[pos + 1] == ' ' || line[pos + 1] == 'x' || line[pos + 1] == 'X') && line[pos + 2] == ']' && (line[pos + 3] == ' ' || line[pos + 3] == '\t')) {
-				result.task = true;
-				pos += 4;
-				while (pos < line.length() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
-				marker_prefix += "[ ] ";
-			}
-			result.continuation_prefix = result.base_prefix + marker_prefix;
-		}
-		else result.continuation_prefix = result.base_prefix;
-		result.body = line.substr(pos);
-		return result;
-	}
-
-	bool line_has_table_pipe(const String& p_line) {
-		bool in_code = false;
-		char32_t code_marker = 0;
-		int32_t code_marker_count = 0;
-		for (int32_t i = 0; i < p_line.length(); ++i) {
-			if (p_line[i] == '\\' && i + 1 < p_line.length()) {
-				++i;
-				continue;
-			}
-			if (p_line[i] == '`') {
-				int32_t count = 1;
-				while (i + count < p_line.length() && p_line[i + count] == '`') ++count;
-				if (!in_code) { in_code = true; code_marker = '`'; code_marker_count = count; }
-				else if (code_marker == '`' && code_marker_count == count) in_code = false;
-				i += count - 1;
-				continue;
-			}
-			if (!in_code && p_line[i] == '|') return true;
-		}
-		return false;
-	}
-
-	bool is_table_separator_line(const String& p_line) {
-		bool has_pipe = false;
-		bool has_dash = false;
-		for (int32_t i = 0; i < p_line.length(); ++i) {
-			const char32_t character = p_line[i];
-			if (character == '|') has_pipe = true;
-			else if (character == '-') has_dash = true;
-			else if (character != ':' && character != ' ' && character != '\t') return false;
-		}
-		return has_pipe && has_dash;
-	}
-
-	int32_t table_column_count(const String& p_line) {
-		int32_t pipes = 0;
-		for (int32_t i = 0; i < p_line.length(); ++i) {
-			if (p_line[i] == '|' && (i == 0 || p_line[i - 1] != '\\')) ++pipes;
-		}
-		if (pipes == 0) return 0;
-		const int32_t outer_pipes = int32_t(p_line.strip_edges().begins_with("|")) + int32_t(p_line.strip_edges().ends_with("|"));
-		return std::max(1, pipes - outer_pipes + 1);
-	}
-
-	bool read_fence_opener(const String& p_line, String& r_fence) {
-		int32_t indent = 0;
-		while (indent < p_line.length() && (p_line[indent] == ' ' || p_line[indent] == '\t')) ++indent;
-		if (indent >= p_line.length() || (p_line[indent] != '`' && p_line[indent] != '~')) return false;
-		const char32_t marker = p_line[indent];
-		int32_t count = 0;
-		while (indent + count < p_line.length() && p_line[indent + count] == marker) ++count;
-		if (count < 3) return false;
-		r_fence = String::chr(marker).repeat(count);
-		String suffix = p_line.substr(indent + count).strip_edges();
-		if (marker == '`' && suffix.contains("`")) return false;
-		return true;
-	}
-
-	String leading_code_indent_at(const String& p_text, int64_t p_offset) {
-		int64_t start = std::clamp<int64_t>(p_offset, 0, p_text.length());
-		while (start > 0 && p_text[start - 1] != '\n') --start;
-		int64_t end = start;
-		while (end < p_text.length() && (p_text[end] == ' ' || p_text[end] == '\t')) ++end;
-		return p_text.substr(start, end - start);
-	}
 
 	struct MarkdownEmptyCodeBlockDeletion {
 		int64_t source_start = -1;
@@ -1218,7 +1095,13 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			}
 		}
 	}
-	if ((code == KEY_TAB || code == KEY_ENTER || code == KEY_KP_ENTER) && editor.anchor == editor.caret) {
+	if ((code == KEY_ENTER || code == KEY_KP_ENTER) && editor.consume_composition_confirmation()) {
+		accept_event(); return true;
+	}
+	if (!active_source_edit_range && label->is_parsing_gfm() &&
+		!direct_fenced_code_block_for_range(cached_blocks, editor.start(), editor.end()) &&
+		(code == KEY_TAB || (!extend && (code == KEY_ENTER || code == KEY_KP_ENTER))) &&
+		editor.anchor == editor.caret) {
 		const MarkdownTableCaretContext table = table_context_at(cached_blocks, editor.caret);
 		if ((code == KEY_ENTER || code == KEY_KP_ENTER) && table.block == nullptr) {
 			const MarkdownLineContext line = line_context_at(editor.text, editor.caret);
@@ -1272,17 +1155,14 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 			accept_event(); return true;
 		}
 		if (table.block && (code == KEY_ENTER || code == KEY_KP_ENTER)) {
-			const int target_row = table.row + 1;
-			if (target_row < int(table.block->table_cell_sources.size())) {
-				const int target_column = std::min<int>(table.column, int(table.block->table_cell_sources[target_row].size()) - 1);
-				const int64_t target = table.block->table_cell_sources[target_row][target_column].start;
-				editor.select(target, target); edit_preferred_x.reset(); sync_edit_selection();
-			}
-			else if (execute_edit_command(MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_ROW_BELOW) == OK) {
+			const int32_t column = table.column;
+			if (execute_edit_command(MarkdownLabel::EDIT_COMMAND_TABLE_INSERT_ROW_BELOW) == OK) {
 				const MarkdownTableCaretContext inserted = table_context_at(cached_blocks, editor.caret);
-				if (inserted.block && !inserted.block->table_cell_sources.empty()) {
-					const auto& row = inserted.block->table_cell_sources.back();
-					if (table.column < int(row.size())) { editor.select(row[table.column].start, row[table.column].start); sync_edit_selection(); }
+				if (inserted.block && inserted.row >= 0) {
+					const auto& row = inserted.block->table_cell_sources[inserted.row];
+					if (column < int32_t(row.size())) {
+						editor.select(row[column].start, row[column].start); sync_edit_selection();
+					}
 				}
 			}
 			accept_event(); return true;
@@ -1429,9 +1309,7 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 		if (composition_commit && !changed) sync_edit_selection();
 		accept_event(); return true;
 	}
-	if ((code == KEY_ENTER || code == KEY_KP_ENTER) && editor.consume_composition_confirmation()) {
-		accept_event(); return true;
-	}
+
 	if (editor.composition.awaiting_commit_event) {
 		editor.cancel_composition();
 		if (label) label->emit_signal("composition_ended", true);
@@ -1580,145 +1458,23 @@ bool MarkdownLabelCanvas::process_edit_input(const Ref<InputEvent>& p_event) {
 		}
 	}
 	else if (code == KEY_ENTER || code == KEY_KP_ENTER) {
-		const MarkdownLineContext line = line_context_at(editor.text, editor.caret);
-		int32_t current_line = 0;
-		if (!source_line_starts.empty()) {
-			const auto line_it = std::upper_bound(source_line_starts.begin(), source_line_starts.end(), editor.caret);
-			current_line = std::max(0, int32_t(std::distance(source_line_starts.begin(), line_it)) - 1);
+		const dockit::MarkdownParagraphEdit edit = dockit::prepare_markdown_paragraph_edit(
+			editor.text, editor.anchor, editor.caret, cached_blocks, extend, active_source_edit_range.has_value(), get_parse_options());
+		const Vector2i before(editor.anchor, editor.caret);
+		editor.break_merge();
+		const bool navigation_only = edit.from == edit.to && edit.text.is_empty();
+		const bool changed = !navigation_only && replace_edit_range(edit.from, edit.to, edit.text, 0, before,
+			extend ? "soft_break" : "enter");
+		// 过滤器取消请求时保留原选区，改写请求时采用实际替换产生的光标
+		if (navigation_only || (changed && editor.last_change_offset == edit.from && editor.last_change_inserted == edit.text)) {
+			editor.select(edit.caret, edit.caret);
+			if (changed) editor.update_last_edit_after_selection(edit.caret, edit.caret);
 		}
-		if (editor.anchor == editor.caret) {
-			if (!active_source_edit_range) {
-				String fence;
-				const MarkdownLineContext opener = line_context_at(editor.text.substr(0, editor.caret), editor.caret);
-				const MarkdownBlock* current_code = direct_fenced_code_block_at(cached_blocks, editor.caret);
-				const bool on_opening_line = current_code && current_code->code_fence_open_start >= line.start &&
-					current_code->code_fence_open_start <= line.end;
-				if ((!current_code || on_opening_line) && read_fence_opener(opener.body, fence)) {
-					String content_prefix = line.base_prefix;
-					if (line.list_item) content_prefix += String(" ").repeat(std::max<int64_t>(0,
-						line.continuation_prefix.length() - line.base_prefix.length()));
-					int64_t scan = line.end < editor.text.length() && editor.text[line.end] == '\n' ? line.end + 1 : line.end;
-					bool has_closing_fence = false;
-					while (scan < editor.text.length()) {
-						int64_t end = scan;
-						while (end < editor.text.length() && editor.text[end] != '\n') ++end;
-						String candidate = editor.text.substr(scan, end - scan);
-						if (candidate.begins_with(content_prefix)) candidate = candidate.substr(content_prefix.length());
-						candidate = candidate.strip_edges();
-						int32_t marker_count = 0;
-						while (marker_count < candidate.length() && candidate[marker_count] == fence[0]) ++marker_count;
-						if (marker_count >= fence.length() && candidate.substr(marker_count).strip_edges().is_empty()) {
-							has_closing_fence = true;
-							break;
-						}
-					if (end == editor.text.length()) break;
-					scan = end + 1;
-				}
-				if (has_closing_fence) {
-					const int64_t body_start = std::min<int64_t>(editor.text.length(), line.end + 1 + content_prefix.length());
-					editor.select(body_start, body_start);
-					sync_edit_selection();
-					edit_preferred_x.reset(); accept_event(); return true;
-				}
-				const String insertion = "\n" + content_prefix + "\n" + content_prefix + fence +
-					(editor.caret < line.end ? String("\n") : String());
-				const Vector2i before(editor.anchor, editor.caret);
-				editor.break_merge();
-					const bool changed = replace_edit_range(editor.start(), editor.end(), insertion, 0, before, "enter");
-				const int64_t body_start = before.y + 1 + content_prefix.length();
-				editor.select(body_start, body_start);
-				editor.update_last_edit_after_selection(body_start, body_start);
-				apply_edit(changed);
-				edit_preferred_x.reset(); accept_event(); return true;
-			}
-			}
-			if (!active_source_edit_range) {
-				if (const MarkdownBlock* code_block = direct_fenced_code_block_at(cached_blocks, editor.caret)) {
-					if (editor.caret >= code_block->code_content_start && editor.caret <= code_block->code_content_end) {
-						if (code_block->code_content_start == code_block->code_content_end && code_block->is_fenced_code_closed &&
-							editor.caret == code_block->code_content_start) {
-							const int64_t body_start = code_block->code_content_start;
-							const Vector2i before(editor.anchor, editor.caret);
-							editor.break_merge();
-							// 零正文源码仍显示一条空行，Enter 要增加第二条可编辑行
-							const bool changed = replace_edit_range(editor.start(), editor.end(), "\n\n", 0, before, "enter");
-							editor.select(body_start + 1, body_start + 1);
-							editor.update_last_edit_after_selection(body_start + 1, body_start + 1);
-							apply_edit(changed);
-							edit_preferred_x.reset(); accept_event(); return true;
-						}
-						const MarkdownLineContext code_line = line_context_at(editor.text, editor.caret);
-						if (direct_fenced_code_line_at(cached_blocks, code_line.start)) {
-							apply_edit(replace_edit_range(editor.start(), editor.end(), "\n" + leading_code_indent_at(editor.text, editor.caret), 0, {}, "enter"));
-							edit_preferred_x.reset(); accept_event(); return true;
-						}
-					}
-				}
-			}
-			bool in_footnote = false;
-			for (const MarkdownBlock& block : cached_blocks) {
-				if (block.type != MARKDOWN_BLOCK_FOOTNOTES) continue;
-				for (const MarkdownFootnoteDefinition& definition : block.footnotes) {
-					if (editor.caret >= definition.source_start && editor.caret <= definition.source_end) { in_footnote = true; break; }
-				}
-				if (in_footnote) break;
-			}
-			if (in_footnote) {
-				apply_edit(replace_edit_range(editor.start(), editor.end(), "\n    ", 0, {}, "enter"));
-				edit_preferred_x.reset(); accept_event(); return true;
-			}
-			if ((line.list_item || line.quote) && line.body.strip_edges().is_empty()) {
-				String replacement = line.base_prefix;
-				if (line.quote && !line.list_item) {
-					const int64_t last_quote = replacement.rfind(">");
-					if (last_quote >= 0) replacement = replacement.substr(0, last_quote);
-				}
-				editor.select(line.start, line.end);
-				apply_edit(replace_edit_range(editor.start(), editor.end(), replacement, 0, {}, "enter"));
-				edit_preferred_x.reset(); accept_event(); return true;
-			}
-			if (line.list_item || line.quote) {
-				String continuation = line.continuation_prefix;
-				if (line.ordered_list) {
-					continuation = line.base_prefix + String::num_int64(line.list_number + 1) + String::chr(line.list_suffix) + " ";
-					if (line.task) continuation += "[ ] ";
-				}
-				apply_edit(replace_edit_range(editor.start(), editor.end(), "\n" + continuation, 0, {}, "enter"));
-				edit_preferred_x.reset(); accept_event(); return true;
-			}
-			bool inside_code = false;
-			for (const MarkdownBlock& block : cached_blocks) {
-				if (block.type != MARKDOWN_BLOCK_CODE) continue;
-				const int32_t line_one_based = current_line + 1;
-				if (line_one_based > block.line && (block.end_line == 0 || line_one_based < block.end_line)) { inside_code = true; break; }
-			}
-			if (inside_code) {
-				apply_edit(replace_edit_range(editor.start(), editor.end(), "\n" + line.base_prefix, 0, {}, "enter"));
-				edit_preferred_x.reset(); accept_event(); return true;
-			}
-		}
-		if (active_source_edit_range) {
-			apply_edit(replace_edit_range(editor.start(), editor.end(), "\n", 0, {}, "enter"));
-			edit_preferred_x.reset(); accept_event(); return true;
-		}
-		if (extend) {
-			apply_edit(replace_edit_range(editor.start(), editor.end(), "  \n", 0, {}, "enter"));
-			edit_preferred_x.reset(); accept_event(); return true;
-		}
-		const String source_line = editor.text.substr(line.start, line.end - line.start);
-		if (line_has_table_pipe(source_line)) {
-			apply_edit(replace_edit_range(editor.start(), editor.end(), "\n", 0, {}, "enter")); edit_preferred_x.reset(); accept_event(); return true;
-		}
-		const int32_t source_line_index = current_line;
-		const MarkdownBlock* heading = nullptr;
-		for (const MarkdownBlock& block : cached_blocks) {
-			if (block.type == MARKDOWN_BLOCK_HEADING && block.line - 1 == source_line_index) {
-				heading = &block;
-				break;
-			}
-		}
-		const String insertion = heading != nullptr && editor.caret >= line.end ? "\n" : "\n\n";
-		apply_edit(replace_edit_range(editor.start(), editor.end(), insertion, 0, {}, "enter")); edit_preferred_x.reset(); accept_event(); return true;
+		if (navigation_only) sync_edit_selection();
+		else apply_edit(changed);
+		edit_preferred_x.reset();
+		accept_event();
+		return true;
 	}
 	else
 		return false;

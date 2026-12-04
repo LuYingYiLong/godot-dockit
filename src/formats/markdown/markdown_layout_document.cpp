@@ -980,6 +980,8 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 				visible_closing + "</" + tag + ">";
 		}
 		case MARKDOWN_BLOCK_TABLE: {
+			MarkdownParseOptions cell_options = p_options;
+			cell_options.parse_table_line_breaks = editable_mode;
 			String html = "<table>";
 			for (int row = 0; row < int(p_block.rows.size()); ++row) {
 				if (row == 0) html += p_block.header_rows > 0 ? "<thead>" : "<tbody>";
@@ -999,8 +1001,9 @@ String MarkdownLayoutDocument::render_block(const MarkdownBlock& p_block, const 
 							}
 							else for (int64_t offset = source.start; offset < source.end; ++offset) offsets.push_back(offset);
 						}
-						if (offsets.size() == size_t(p_block.rows[row][col].length())) html += inline_html_with_sources(p_block.rows[row][col], offsets);
-						else html += inline_html(p_block.rows[row][col]);
+						if (offsets.size() == size_t(p_block.rows[row][col].length()))
+							html += render_inline(p_block.rows[row][col], cell_options, p_theme, p_mermaid, &offsets);
+						else html += render_inline(p_block.rows[row][col], cell_options, p_theme, p_mermaid);
 					}
 					html += "</" + tag + ">";
 				}
@@ -1386,6 +1389,10 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		block.direct_code_editing = p_blocks[i].type == MARKDOWN_BLOCK_CODE && p_blocks[i].is_fenced_code &&
 			p_blocks[i].code_source_offsets_absolute;
 		block.empty_edit_placeholder = p_blocks[i].is_edit_placeholder;
+		if (i < previous_blocks.size()) {
+			block.rendered_source_start = previous_blocks[i].rendered_source_start;
+			block.rendered_source_end = previous_blocks[i].rendered_source_end;
+		}
 		if (block.empty_edit_placeholder) {
 			block.editable_source_offset = p_blocks[i].source_start;
 		}
@@ -1752,6 +1759,8 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const std::vector<int64_t>& p_line_starts,
 	int32_t p_prefix_block_count, const MarkdownThemeCache& p_theme) {
 	if (p_line_starts.empty()) return;
+	auto* layout_statistics = layout.is_valid() ? layout->statistics() : nullptr;
+	HTMLLayoutStatistics::Scope source_map_timing(layout_statistics, HTMLLayoutStatistics::MARKDOWN_SOURCE_MAP);
 	source_node_maps.clear();
 	source_special_caret_boundaries.clear();
 	rendered_special_caret_sources.clear();
@@ -1790,7 +1799,14 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 		}
 		if (i < p_prefix_block_count && previous_bounds != block.bounds) p_prefix_block_count = i;
 	}
-	if (p_prefix_block_count > 0 && p_prefix_block_count < static_cast<int32_t>(source_blocks.size())) {
+	bool incremental_source_map = p_prefix_block_count > 0 &&
+		p_prefix_block_count < static_cast<int32_t>(source_blocks.size()) && !edit_composition &&
+		!HTMLLayoutStatistics::reference_mode() && !previous_has_raw_html;
+	for (const MarkdownSourceBlock& block : source_blocks) {
+		if (!block.footnotes.empty()) incremental_source_map = false;
+	}
+	if (!incremental_source_map && p_prefix_block_count > 0 &&
+		p_prefix_block_count < static_cast<int32_t>(source_blocks.size())) {
 		--p_prefix_block_count;
 	}
 	const int32_t dirty_line = p_prefix_block_count == 0
@@ -1798,6 +1814,23 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 		: p_prefix_block_count < static_cast<int32_t>(source_blocks.size())
 			? CLAMP(source_blocks[p_prefix_block_count].line, 0, static_cast<int32_t>(p_line_starts.size()) - 1)
 			: std::min(previous_line_count, static_cast<int32_t>(p_line_starts.size()));
+	int64_t dirty_rendered_offset = 0;
+	int64_t dirty_source_offset = 0;
+	if (incremental_source_map) {
+		const MarkdownSourceBlock& dirty_block = source_blocks[p_prefix_block_count];
+		dirty_source_offset = std::clamp<int64_t>(dirty_block.source_start, 0, p_source.length());
+		dirty_rendered_offset = static_cast<int64_t>(rendered_source_offsets.size());
+		for (int32_t index = p_prefix_block_count; index < static_cast<int32_t>(source_blocks.size()); ++index) {
+			const int64_t previous_start = source_blocks[index].rendered_source_start;
+			if (previous_start < 0) continue;
+			dirty_rendered_offset = previous_start;
+			break;
+		}
+		if (dirty_rendered_offset < 0 || dirty_rendered_offset > static_cast<int64_t>(rendered_source_offsets.size()) ||
+			dirty_source_offset >= static_cast<int64_t>(visible_source_offsets.size())) {
+			incremental_source_map = false;
+		}
+	}
 	for (int32_t line = dirty_line; line < previous_line_count; ++line) {
 		const MarkdownSourceLineMap& previous = source_lines[line];
 		for (const double y : previous.visual_ys) visual_source_lines.erase({ y, line });
@@ -1808,12 +1841,27 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 		source_lines[line].source_start = p_line_starts[line];
 	}
 	const String rendered_text = layout.is_valid() ? layout->get_plain_text() : String();
-	rendered_source_offsets.assign(rendered_text.length(), -1);
-	visible_source_offsets.assign(p_source.length() + 1, 0);
-	std::unordered_map<const HTMLNode*, std::vector<HTMLTextSourceRange>> text_ranges;
-	for (const auto& range : layout->get_text_source_ranges()) text_ranges[range.node.ptr()].push_back(range);
+	if (incremental_source_map && dirty_rendered_offset > rendered_text.length()) incremental_source_map = false;
+	if (incremental_source_map) {
+		rendered_source_offsets.resize(rendered_text.length());
+		std::fill(rendered_source_offsets.begin() + dirty_rendered_offset, rendered_source_offsets.end(), -1);
+		visible_source_offsets.resize(p_source.length() + 1);
+		std::fill(visible_source_offsets.begin() + dirty_source_offset, visible_source_offsets.end(), 0);
+	}
+	else {
+		dirty_rendered_offset = 0;
+		dirty_source_offset = 0;
+		rendered_source_offsets.assign(rendered_text.length(), -1);
+		visible_source_offsets.assign(p_source.length() + 1, 0);
+	}
+	std::unordered_map<const HTMLNode*, std::vector<const HTMLTextSourceRange*>> text_ranges;
+	const auto& text_source_ranges = layout->get_text_source_ranges();
+	for (const auto& range : text_source_ranges) text_ranges[range.node.ptr()].push_back(&range);
 	for (int32_t block_index = 0; block_index < static_cast<int32_t>(source_blocks.size()); ++block_index) {
 		auto& block = source_blocks[block_index];
+		if (incremental_source_map && block_index < p_prefix_block_count) continue;
+		block.rendered_source_start = -1;
+		block.rendered_source_end = -1;
 		bool has_visible_text = false;
 		for (const auto& text : block.text_sources) {
 			if (text.node.is_null() || !text.node->is_connected()) continue;
@@ -1821,7 +1869,8 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			if (ranges == text_ranges.end()) continue;
 			int32_t line_index = block.line;
 			int64_t previous_source = -1;
-			for (const auto& range : ranges->second) {
+			for (const HTMLTextSourceRange* range_pointer : ranges->second) {
+				const HTMLTextSourceRange& range = *range_pointer;
 				for (int64_t offset = range.node_offset; offset < std::min<int64_t>(text.offsets.size(), range.node_offset + range.to - range.from); ++offset) {
 					const int64_t source = text.offsets[offset];
 					if (source < 0 || source > p_source.length()) continue;
@@ -1831,6 +1880,8 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 					const int64_t rendered = range.from + offset - range.node_offset;
 					if (rendered < 0 || rendered >= rendered_text.length()) continue;
 					rendered_source_offsets[rendered] = source;
+					if (block.rendered_source_start < 0 || rendered < block.rendered_source_start) block.rendered_source_start = rendered;
+					block.rendered_source_end = std::max(block.rendered_source_end, rendered + 1);
 					visible_source_offsets[source] = 1;
 					has_visible_text = true;
 					if (line_index < dirty_line) continue;
@@ -1860,9 +1911,11 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			if (source.node.is_valid()) source_node_maps.emplace(source.node.ptr(), &source);
 		}
 	}
-	rendered_source_boundaries.assign(rendered_source_offsets.size() + 1, MarkdownSourceCaretBoundary());
-	for (int64_t boundary_index = 0; boundary_index < int64_t(rendered_source_boundaries.size()); ++boundary_index) {
+	if (incremental_source_map) rendered_source_boundaries.resize(rendered_source_offsets.size() + 1);
+	else rendered_source_boundaries.assign(rendered_source_offsets.size() + 1, MarkdownSourceCaretBoundary());
+	for (int64_t boundary_index = dirty_rendered_offset; boundary_index < int64_t(rendered_source_boundaries.size()); ++boundary_index) {
 		MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[boundary_index];
+		boundary = MarkdownSourceCaretBoundary();
 		if (boundary_index > 0) {
 			const int64_t preceding = rendered_source_offsets[boundary_index - 1];
 			if (preceding >= 0) boundary.preceding_source = preceding + 1;
@@ -1872,24 +1925,61 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 			if (following >= 0) boundary.following_source = following;
 		}
 	}
-	std::vector<MarkdownSourceCaretLookup> source_caret_dense(p_source.length() + 1);
-	for (int64_t boundary_index = 0; boundary_index < int64_t(rendered_source_boundaries.size()); ++boundary_index) {
-		const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[boundary_index];
-		if (boundary.preceding_source >= 0 && boundary.preceding_source <= p_source.length()) {
-			MarkdownSourceCaretLookup& lookup = source_caret_dense[boundary.preceding_source];
-			lookup.source = boundary.preceding_source;
-			if (lookup.preceding_rendered < 0) lookup.preceding_rendered = boundary_index;
+	if (incremental_source_map) {
+		const auto prefix_end = std::lower_bound(source_caret_lookup.begin(), source_caret_lookup.end(), dirty_source_offset,
+			[](const MarkdownSourceCaretLookup& p_lookup, int64_t p_source) { return p_lookup.source < p_source; });
+		source_caret_lookup.erase(prefix_end, source_caret_lookup.end());
+		std::unordered_map<int64_t, MarkdownSourceCaretLookup> suffix_lookups;
+		bool suffix_is_ordered = true;
+		for (int64_t boundary_index = dirty_rendered_offset; boundary_index < int64_t(rendered_source_boundaries.size()); ++boundary_index) {
+			const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[boundary_index];
+			const auto record = [&](int64_t p_source_offset, bool p_preceding) {
+				if (p_source_offset < 0 || p_source_offset > p_source.length()) return;
+				if (p_source_offset < dirty_source_offset) {
+					if (boundary_index > dirty_rendered_offset) suffix_is_ordered = false;
+					return;
+				}
+				MarkdownSourceCaretLookup& lookup = suffix_lookups.try_emplace(p_source_offset).first->second;
+				lookup.source = p_source_offset;
+				int64_t& rendered = p_preceding ? lookup.preceding_rendered : lookup.following_rendered;
+				if (rendered < 0) rendered = boundary_index;
+			};
+			record(boundary.preceding_source, true);
+			record(boundary.following_source, false);
 		}
-		if (boundary.following_source >= 0 && boundary.following_source <= p_source.length()) {
-			MarkdownSourceCaretLookup& lookup = source_caret_dense[boundary.following_source];
-			lookup.source = boundary.following_source;
-			if (lookup.following_rendered < 0) lookup.following_rendered = boundary_index;
+		if (suffix_is_ordered) {
+			std::vector<MarkdownSourceCaretLookup> suffix;
+			suffix.reserve(suffix_lookups.size());
+			for (auto& entry : suffix_lookups) suffix.push_back(std::move(entry.second));
+			std::sort(suffix.begin(), suffix.end(), [](const auto& p_left, const auto& p_right) { return p_left.source < p_right.source; });
+			source_caret_lookup.insert(source_caret_lookup.end(), suffix.begin(), suffix.end());
+		}
+		else incremental_source_map = false;
+	}
+	if (!incremental_source_map) {
+		std::vector<MarkdownSourceCaretLookup> source_caret_dense(p_source.length() + 1);
+		for (int64_t boundary_index = 0; boundary_index < int64_t(rendered_source_boundaries.size()); ++boundary_index) {
+			const MarkdownSourceCaretBoundary& boundary = rendered_source_boundaries[boundary_index];
+			if (boundary.preceding_source >= 0 && boundary.preceding_source <= p_source.length()) {
+				MarkdownSourceCaretLookup& lookup = source_caret_dense[boundary.preceding_source];
+				lookup.source = boundary.preceding_source;
+				if (lookup.preceding_rendered < 0) lookup.preceding_rendered = boundary_index;
+			}
+			if (boundary.following_source >= 0 && boundary.following_source <= p_source.length()) {
+				MarkdownSourceCaretLookup& lookup = source_caret_dense[boundary.following_source];
+				lookup.source = boundary.following_source;
+				if (lookup.following_rendered < 0) lookup.following_rendered = boundary_index;
+			}
+		}
+		source_caret_lookup.clear();
+		source_caret_lookup.reserve(source_caret_dense.size());
+		for (const MarkdownSourceCaretLookup& lookup : source_caret_dense) {
+			if (lookup.source >= 0) source_caret_lookup.push_back(lookup);
 		}
 	}
-	source_caret_lookup.clear();
-	source_caret_lookup.reserve(source_caret_dense.size());
-	for (const MarkdownSourceCaretLookup& lookup : source_caret_dense) {
-		if (lookup.source >= 0) source_caret_lookup.push_back(lookup);
+	if (layout_statistics && layout_statistics->enabled) {
+		layout_statistics->count(incremental_source_map ? HTMLLayoutStatistics::MARKDOWN_SOURCE_MAP_REUSE :
+			HTMLLayoutStatistics::MARKDOWN_SOURCE_MAP_FALLBACK);
 	}
 	for (int32_t line_index = dirty_line; line_index < static_cast<int32_t>(source_lines.size()); ++line_index) {
 		MarkdownSourceLineMap& line = source_lines[line_index];

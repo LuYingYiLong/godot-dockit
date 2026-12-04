@@ -14,7 +14,11 @@ namespace dockit {
 // 统计由宿主布局持有，关闭时不读取时钟
 struct HTMLLayoutStatistics {
 	enum Stage { REFRESH_REQUEST, REFRESH, STYLE, RENDER_TREE, MEASUREMENT, MEASUREMENT_HIT,
-		LAYOUT, GEOMETRY, PAINT, TEXT_INDEX, ANCHORS, TAB_ORDER, SCROLLBAR, INTERACTION, HOVER, MARKDOWN_PARSE, MARKDOWN_RETAINED_NODE, MARKDOWN_REBUILT_NODE, COUNT };
+		LAYOUT, GEOMETRY, PAINT, TEXT_INDEX, ANCHORS, TAB_ORDER, SCROLLBAR, INTERACTION, HOVER,
+		MARKDOWN_PARSE, MARKDOWN_RETAINED_NODE, MARKDOWN_REBUILT_NODE, TEXT_OFFSET,
+		TEXT_OFFSET_INDEX_HIT, TEXT_OFFSET_FALLBACK, MARKDOWN_SOURCE_MAP,
+		MARKDOWN_SOURCE_MAP_REUSE, MARKDOWN_SOURCE_MAP_FALLBACK, DRAW_OVERLAY,
+		PAINT_RESOURCE_REUSE, PAINT_RESOURCE_CREATE, COUNT };
 	// 仅调试构建提供完整计算参考路径，用于对照缓存结果
 	static bool reference_mode() {
 #ifdef DEBUG_ENABLED
@@ -33,7 +37,10 @@ struct HTMLLayoutStatistics {
 	godot::Dictionary snapshot() const {
 		static constexpr std::array names{ "refresh_requests", "refresh", "style", "render_tree", "measurement",
 			"measurement_cache_hits", "layout", "geometry", "paint", "text_index", "anchors", "tab_order",
-			"scrollbar", "interaction", "hover", "markdown_parse", "markdown_retained_node", "markdown_rebuilt_node" };
+			"scrollbar", "interaction", "hover", "markdown_parse", "markdown_retained_node", "markdown_rebuilt_node",
+			"text_offset", "text_offset_index_hit", "text_offset_fallback", "markdown_source_map",
+			"markdown_source_map_reuse", "markdown_source_map_fallback", "draw_overlay", "paint_resource_reuse",
+			"paint_resource_create" };
 		godot::Dictionary result;
 		for (size_t i = 0; i < COUNT; ++i) {
 			result[godot::String(names[i]) + "_count"] = static_cast<int64_t>(counts[i]);

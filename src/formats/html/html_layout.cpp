@@ -65,6 +65,7 @@
 #include <map>
 #include <set>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 using namespace godot;
@@ -245,10 +246,27 @@ namespace {
 using LayoutStats = dockit::HTMLLayoutStatistics;
 
 struct HTMLLayout::State {
+	struct TextOffsetSegment {
+		int64_t character_start = 0;
+		int64_t character_end = 0;
+		int64_t document_start = 0;
+		int64_t document_end = 0;
+		int64_t previous_document_end = 0;
+		int64_t next_document_start = -1;
+	};
+	struct TextNodeOffsetIndex {
+		String text;
+		std::vector<int64_t> utf16_floor;
+		std::vector<int64_t> utf16_ceil;
+		std::vector<TextOffsetSegment> segments;
+	};
 	LayoutStats statistics;
 	bool anchors_dirty = true;
 	bool tab_order_dirty = true;
 	bool text_index_dirty = true;
+	mutable bool text_source_ranges_dirty = true;
+	mutable std::vector<dockit::HTMLTextSourceRange> text_source_ranges;
+	mutable std::unordered_map<const HTMLNode*, TextNodeOffsetIndex> text_node_offset_index;
 	bool viewport_styles_prepared = false;
 	Vector2i prepared_viewport_units;
 	bool layout_resize_only = false;
@@ -1211,6 +1229,9 @@ void HTMLLayout::reset_layout_statistics() { state->statistics.reset(); }
 
 void HTMLLayout::dom_mutated() {
 	state->text_index_dirty = true;
+	state->text_source_ranges_dirty = true;
+	state->text_source_ranges.clear();
+	state->text_node_offset_index.clear();
 	state->tab_order_dirty = true;
 	state->anchors_dirty = true;
 }
@@ -1773,8 +1794,14 @@ void HTMLLayout::record_paint() {
 	}
 	state->container->set_gauge_animation_time(uses_owner_animation_clock ? state->animation_time :
 		Time::get_singleton()->get_ticks_msec() / 1000.0);
+	const bool rebuild_text_index = state->text_index_dirty || LayoutStats::reference_mode();
 	state->container->record(*state->dom->get_document(), state->content_size, state->geometry, state->viewport_gutters,
-		state->text_index_dirty || LayoutStats::reference_mode(), statistics());
+		rebuild_text_index, statistics());
+	if (rebuild_text_index) {
+		state->text_source_ranges_dirty = true;
+		state->text_source_ranges.clear();
+		state->text_node_offset_index.clear();
+	}
 	state->text_index_dirty = false;
 	record_css_diagnostics();
 }
@@ -1796,7 +1823,7 @@ void HTMLLayout::draw(CanvasItem* p_canvas, const Vector2& p_position, const Rec
 void HTMLLayout::draw_overlay_rect(CanvasItem* p_canvas, const Rect2& p_rect, const Rect2& p_clip, const Color& p_color) {
 	if (p_canvas == nullptr) return;
 	if (state->canvas_renderer.is_null()) state->canvas_renderer.instantiate();
-	state->canvas_renderer->draw_overlay_rect(*p_canvas, p_rect, p_clip, p_color);
+	state->canvas_renderer->draw_overlay_rect(*p_canvas, p_rect, p_clip, p_color, &state->statistics);
 }
 
 String HTMLLayout::get_plain_text() const {
@@ -2031,7 +2058,7 @@ void HTMLLayout::draw_with_text_effects(CanvasItem* p_canvas, const Vector2& p_p
 	const HTMLHighlight selection{ p_selection.x, p_selection.y, p_selection_style, p_selection_color };
 	const HTMLHighlight search{ p_search.x, p_search.y, p_search_style, Color(0, 0, 0, 0) };
 	state->canvas_renderer->submit(*p_canvas, p_position, p_clip, runs, state->container->get_paint_recorder().get_paint_groups(),
-		diagnostics, selection, search, p_viewport_origin, false, p_text_effects, p_replacements);
+		diagnostics, selection, search, p_viewport_origin, false, p_text_effects, p_replacements, &state->statistics);
 }
 
 void HTMLLayout::draw_selection_drag_image(CanvasItem* p_canvas, const Vector2i& p_selection,
@@ -2051,7 +2078,7 @@ void HTMLLayout::draw_selection_drag_image(CanvasItem* p_canvas, const Vector2i&
 	const dockit::HTMLHighlight selection{ from, to, nullptr, Color(0, 0, 0, 0) };
 	const dockit::HTMLHighlight search{};
 	state->canvas_renderer->submit(*p_canvas, p_position, p_clip, runs, no_groups, no_diagnostics,
-		selection, search, Vector2(), true);
+		selection, search, Vector2(), true, {}, nullptr, &state->statistics);
 }
 
 String HTMLLayout::get_link_at(const Vector2& p_position) const {
@@ -2155,39 +2182,107 @@ dockit::HTMLBoundary HTMLLayout::text_boundary_at(int64_t p_offset, bool p_prefe
 	return {};
 }
 
-std::vector<dockit::HTMLTextSourceRange> HTMLLayout::get_text_source_ranges() const {
-	std::vector<dockit::HTMLTextSourceRange> result;
-	if (!state->has_layout()) return result;
-	for (const auto& span : state->container->get_paint_recorder().get_text_index_spans()) {
-		const auto native = span.source.lock();
-		if (!native) continue;
-		const auto point = state->dom->text_boundary(native, 0);
-		if (point.node.is_valid() && point.node->is_connected()) result.push_back({ point.node, point.offset, span.from, span.to });
-	}
-	return result;
-}
-
-int64_t HTMLLayout::document_text_offset(const dockit::HTMLBoundary& p_boundary, bool p_forward) const {
-	if (!state->has_layout() || p_boundary.node.is_null() || !p_boundary.node->is_connected()) return 0;
-	const auto& recorder = state->container->get_paint_recorder();
-	int64_t previous = 0;
-	for (const auto& span : recorder.get_text_index_spans()) {
+const std::vector<dockit::HTMLTextSourceRange>& HTMLLayout::get_text_source_ranges() const {
+	static const std::vector<dockit::HTMLTextSourceRange> empty;
+	if (!state->has_layout()) return empty;
+	if (LayoutStats::reference_mode()) state->text_source_ranges_dirty = true;
+	if (!state->text_source_ranges_dirty) return state->text_source_ranges;
+	state->text_source_ranges.clear();
+	state->text_node_offset_index.clear();
+	const auto& spans = state->container->get_paint_recorder().get_text_index_spans();
+	state->text_source_ranges.reserve(spans.size());
+	int64_t previous_document_end = 0;
+	for (const auto& span : spans) {
 		const auto native = span.source.lock();
 		if (!native) continue;
 		const auto point = state->dom->text_boundary(native, 0);
 		if (point.node.is_null() || !point.node->is_connected()) continue;
-		if (p_boundary.node == point.node) {
-			const auto* text_node = Object::cast_to<HTMLTextNode>(point.node.ptr());
+		state->text_source_ranges.push_back({ point.node, point.offset, span.from, span.to });
+		const int64_t preceding_document_end = previous_document_end;
+		previous_document_end = span.to;
+		const auto* text_node = Object::cast_to<HTMLTextNode>(point.node.ptr());
+		if (text_node == nullptr || span.to <= span.from) continue;
+		auto [index_it, inserted] = state->text_node_offset_index.try_emplace(point.node.ptr());
+		auto& index = index_it->second;
+		if (inserted) {
+			index.text = text_node->get_data();
+			const int64_t unit_count = dockit::html_utf16_length(index.text);
+			index.utf16_floor.resize(unit_count + 1);
+			index.utf16_ceil.resize(unit_count + 1);
+			int64_t units = 0;
+			for (int64_t character = 0; character < index.text.length(); ++character) {
+				index.utf16_floor[units] = character;
+				index.utf16_ceil[units] = character;
+				const int64_t width = index.text.unicode_at(character) > 0xFFFF ? 2 : 1;
+				if (width == 2) {
+					index.utf16_floor[units + 1] = character;
+					index.utf16_ceil[units + 1] = character + 1;
+				}
+				units += width;
+				index.utf16_floor[units] = character + 1;
+				index.utf16_ceil[units] = character + 1;
+			}
+		}
+		const int64_t start = index.utf16_floor.empty() ? 0 : index.utf16_floor[std::clamp<int64_t>(
+			point.offset, 0, static_cast<int64_t>(index.utf16_floor.size()) - 1)];
+		const int64_t end = std::min<int64_t>(index.text.length(), start + span.to - span.from);
+		if (end > start) index.segments.push_back({ start, end, span.from, span.to, preceding_document_end, -1 });
+	}
+	for (auto& entry : state->text_node_offset_index) {
+		auto& index = entry.second;
+		for (auto& segment : index.segments) {
+			const auto next = std::lower_bound(state->text_source_ranges.begin(), state->text_source_ranges.end(), segment.document_end,
+				[](const auto& range, int64_t offset) { return range.from < offset; });
+			if (next != state->text_source_ranges.end()) segment.next_document_start = next->from;
+		}
+	}
+	state->text_source_ranges_dirty = false;
+	return state->text_source_ranges;
+}
+
+int64_t HTMLLayout::document_text_offset(const dockit::HTMLBoundary& p_boundary, bool p_forward) const {
+	LayoutStats::Scope timing(&state->statistics, LayoutStats::TEXT_OFFSET);
+	if (!state->has_layout() || p_boundary.node.is_null() || !p_boundary.node->is_valid()) return 0;
+	const auto& ranges = get_text_source_ranges();
+	if (!LayoutStats::reference_mode() && Object::cast_to<HTMLTextNode>(p_boundary.node.ptr()) != nullptr) {
+		const auto found = state->text_node_offset_index.find(p_boundary.node.ptr());
+		if (found != state->text_node_offset_index.end()) {
+			state->statistics.count(LayoutStats::TEXT_OFFSET_INDEX_HIT);
+			const auto& index = found->second;
+			const auto& conversion = p_forward ? index.utf16_ceil : index.utf16_floor;
+			const int64_t character = conversion.empty() ? 0 : conversion[std::clamp<int64_t>(
+				p_boundary.offset, 0, static_cast<int64_t>(conversion.size()) - 1)];
+			const auto segment = std::lower_bound(index.segments.begin(), index.segments.end(), character,
+				[](const auto& p_segment, int64_t p_character) { return p_segment.character_end < p_character; });
+			if (segment != index.segments.end()) {
+				if (character < segment->character_start) {
+					return p_forward ? segment->document_start : segment->previous_document_end;
+				}
+				return segment->document_start + character - segment->character_start;
+			}
+			if (!index.segments.empty()) {
+				const auto& last = index.segments.back();
+				if (last.next_document_start >= 0 && p_forward) return last.next_document_start;
+				return last.document_end;
+			}
+		}
+	}
+	if (!p_boundary.node->is_connected()) return 0;
+	state->statistics.count(LayoutStats::TEXT_OFFSET_FALLBACK);
+	int64_t previous = 0;
+	for (const auto& range : ranges) {
+		if (p_boundary.node == range.node) {
+			const auto* text_node = Object::cast_to<HTMLTextNode>(range.node.ptr());
 			const String text = text_node ? text_node->get_data() : String();
-			const int64_t node_start = dockit::html_utf16_to_character_index(text, point.offset, false);
+			const int64_t node_start = dockit::html_utf16_to_character_index(text, range.node_offset, false);
 			const int64_t node_offset = dockit::html_utf16_to_character_index(text, p_boundary.offset, p_forward);
-			if (node_offset < node_start) return p_forward ? span.from : previous;
-			if (node_offset <= node_start + span.to - span.from) return span.from + node_offset - node_start;
+			if (node_offset < node_start) return p_forward ? range.from : previous;
+			if (node_offset <= node_start + range.to - range.from) return range.from + node_offset - node_start;
 		}
-		else if (dockit::compare_html_boundaries(p_boundary, point) < 0) {
-			return p_forward ? span.from : previous;
+		else if (dockit::compare_html_boundaries(p_boundary, { range.node, range.node_offset }) < 0) {
+			return p_forward ? range.from : previous;
 		}
-		previous = span.to;
+		previous = range.to;
 	}
 	return previous;
 }
@@ -3431,7 +3526,7 @@ void HTMLLayout::draw_viewport_background(CanvasItem& p_canvas, const Vector2& p
 	if (runs.empty()) return;
 	if (state->canvas_renderer.is_null()) state->canvas_renderer.instantiate();
 	state->canvas_renderer->submit(p_canvas, p_position, p_clip, runs, paint.get_viewport_background_groups(),
-		{}, {}, {}, p_viewport_origin);
+		{}, {}, {}, p_viewport_origin, false, {}, nullptr, &state->statistics);
 }
 
 dockit::HTMLViewportStyle HTMLLayout::get_viewport_style() const {

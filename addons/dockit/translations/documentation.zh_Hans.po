@@ -2999,34 +2999,6 @@ msgid ""
 "not reset counters or invalidate cached layout. Disabled statistics do not read phase timers."
 msgstr "启用累计布局统计，默认关闭。切换统计开关不会清空计数或使布局缓存失效。关闭统计时不读取阶段计时器"
 
-# | msgid "" "Enables direct Markdown editing. Active paragraphs and complex blocks expand to their
-# | original " "source and return to preview when left. Editing uses source character offsets,
-# supports
-# | keyboard " "input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is
-# always
-# | " "available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their "
-# | "stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter
-# "
-# | "inserts a newline without automatic list continuation. Tab keeps focus navigation. Deletion "
-# | "changes only selected source characters. Turning editing off cancels unconfirmed IME text and "
-# | "preserves committed edits and undo history. No files are saved automatically."
-# | msgid "" "Enables direct Markdown editing. Paragraphs and ATX headings stay rendered, and only
-# | inline " "syntax delimiters associated with the caret or selection are shown. Lists reveal one
-# | source item " "at a time. Tables and block quotes stay rendered while editing. Table cells have
-# | source-aware " "caret navigation with Tab and Enter; use [method set_active_block_source_editing]
-# to
-# | edit a " "table's full Markdown source. Images, fenced code blocks, and footnote definitions still
-# | expand " "to source while active. Editing uses source character offsets, supports keyboard input,
-# | IME, " "clipboard operations, text drag and drop, and undo/redo. Selection is always available.
-# | LaTeX, " "Mermaid, and HTML rendering are temporarily disabled without changing their stored
-# | properties; " "HTML and formulas remain literal text and Mermaid remains a code block. Enter
-# | continues lists, " "block quotes, fenced code indentation, and footnote definitions; an empty list
-# | item exits the " "list. Tab indents a line or moves to the next table cell, and Shift+Tab outdents
-# a
-# | line or moves " "to the previous cell. Deletion changes only selected source characters. Turning
-# | editing off " "cancels unconfirmed IME text and preserves committed edits and undo history. No
-# files
-# | are saved " "automatically."
 #. doc_classes/MarkdownLabel.xml
 msgid ""
 "Enables direct Markdown editing. Headings, lists, block quotes, tables, and fenced code blocks "
@@ -3040,24 +3012,34 @@ msgid ""
 "cancellation. Editing uses source character offsets, supports keyboard input, IME, clipboard "
 "operations, text drag and drop, and undo/redo. Selection is always available. LaTeX, Mermaid, and"
 " HTML rendering are temporarily disabled without changing their stored properties; HTML and "
-"formulas remain literal text and Mermaid remains a code block. Enter continues lists, block "
-"quotes, fenced code indentation, and footnote definitions; an empty list item exits the list. "
-"Typing a structural marker such as [code]## [/code], [code]- [/code], [code]1. [/code], or "
-"[code]> [/code] creates the corresponding empty rendered block; Backspace at its empty body "
-"restores or removes the marker according to the block type. Tab indents a line or moves to the "
-"next table cell, and Shift+Tab outdents a line or moves to the previous cell. Deletion changes "
-"only selected source characters. Turning editing off cancels unconfirmed IME text and preserves "
-"committed edits and undo history. No files are saved automatically."
+"formulas remain literal text and Mermaid remains a code block. Enter at the start of a heading "
+"inserts a paragraph before the heading; in the middle it moves the suffix into a normal "
+"paragraph, and at the end it starts a paragraph below. Enter in an empty heading exits it. Enter "
+"continues lists, block quotes, fenced code indentation, and footnote definitions. At the start of"
+" a list item's body it inserts an empty item before the original item. An empty top-level list "
+"item exits the list; an empty nested item or quote exits one level. In a table, Enter inserts a "
+"new row below the current row and retains the column. Shift+Enter inserts a hard break; table "
+"cells use [code]<br />[/code] and code blocks use literal newlines. Each structural Enter "
+"operation restores both source and caret through undo and redo. Typing a structural marker such "
+"as [code]## [/code], [code]- [/code], [code]1. [/code], or [code]> [/code] creates the "
+"corresponding empty rendered block; Backspace at its empty body restores or removes the marker "
+"according to the block type. Tab indents a line or moves to the next table cell, and Shift+Tab "
+"outdents a line or moves to the previous cell. Deletion changes only selected source characters. "
+"Turning editing off cancels unconfirmed IME text and preserves committed edits and undo history. "
+"No files are saved automatically."
 msgstr ""
 "启用 Markdown "
 "直接编辑。标题、列表、引用块、表格和围栏代码块保持渲染，同时隐藏结构标记；行内语法标记遵循现有的光标和选区规则。空标题、列表项、引用行和代码正文会保留可用的光标行。表格单元格支持基于源码位置的光标导航，可使用"
 " Tab 和 Enter；调用 [method set_active_block_source_editing] "
 "可切换为编辑整个表格源码。图像和脚注等其他复杂对象继续使用现有的源码显示行为。IME "
 "候选文字继承插入位置的渲染样式，不会将块展开为源码。候选文字按字面显示，语法标记的显隐状态保持不变，直到提交或取消。编辑使用源码字符偏移，支持键盘输入、IME、剪贴板、文本拖放和撤销重做。始终允许选择文本。临时禁用"
-" LaTeX、Mermaid 和 HTML 渲染但不修改已保存的属性值；HTML 与公式按原文显示，Mermaid 作为普通代码块显示。Enter "
-"会续写列表、引用块、围栏代码缩进和脚注定义；空列表项会退出列表。输入 [code]## [/code]、[code]- [/code]、[code]1. [/code] 或 [code]> "
-"[/code] 等结构标记时，会创建相应的空渲染块；在空正文处按 Backspace 会根据块类型恢复或移除标记。Tab 缩进当前行或移动到下一个表格单元格，Shift+Tab "
-"取消缩进或移至上一个单元格。删除只修改选中的源码字符。关闭编辑时会取消未确认的 IME 预编辑内容，并保留已提交修改及撤销历史。不会自动保存文件。"
+" LaTeX、Mermaid 和 HTML 渲染但不修改已保存的属性值；HTML 与公式按原文显示，Mermaid 作为普通代码块显示。在标题正文开头按 Enter "
+"会在完整标题前插入段落；在中间会将后半段移入普通段落，在末尾会创建后续段落，空标题则退出标题。Enter 会续写列表、引用块、围栏代码缩进和脚注定义。在列表项正文开头按 Enter "
+"会在原项前插入空项。空的顶层列表项会退出列表，嵌套空项或空引用行则退出一层。表格内按 Enter 会在当前行下方插入新行并保持当前列。Shift+Enter 插入硬换行；表格单元格使用 "
+"[code]<br />[/code]，代码块使用普通换行。每次结构换行都能通过撤销重做恢复源码和光标。输入 [code]## [/code]、[code]- [/code]、[code]1. "
+"[/code] 或 [code]> [/code] 等结构标记时，会创建相应的空渲染块；在空正文处按 Backspace 会根据块类型恢复或移除标记。Tab "
+"缩进当前行或移动到下一个表格单元格，Shift+Tab 取消缩进或移至上一个单元格。删除只修改选中的源码字符。关闭编辑时会取消未确认的 IME "
+"预编辑内容，并保留已提交修改及撤销历史。不会自动保存文件。"
 
 #. doc_classes/HTMLLabel.xml
 msgid ""
@@ -5338,18 +5320,14 @@ msgstr ""
 #. doc_classes/HTMLLayout.xml
 msgid ""
 "Returns a snapshot of cumulative phase counters and elapsed microseconds. Keys use the phase name"
-" followed by [code]_count[/code] or [code]_usec[/code]. Phases are [code]refresh_requests[/code],"
-" [code]refresh[/code], [code]style[/code], [code]render_tree[/code], [code]measurement[/code], "
-"[code]measurement_cache_hits[/code], [code]layout[/code], [code]geometry[/code], "
-"[code]paint[/code], [code]text_index[/code], [code]anchors[/code], [code]tab_order[/code], "
-"[code]scrollbar[/code], [code]interaction[/code], and [code]hover[/code]. Host phases are "
-"recorded by [HTMLLabel]; standalone [HTMLLayout] leaves them at zero. Count-only phases have zero"
-" elapsed time. Nested phase times overlap and must not be added together. Reading statistics does"
-" not flush pending updates. Counters survive parsing and clearing the document."
+" followed by [code]_count[/code] or [code]_usec[/code]. Phases include host refresh and interaction"
+" work, HTML style, render tree, measurement, layout, geometry, paint and text indexing, plus text"
+" offset mapping, Markdown source map reuse, overlay drawing, and paint resource reuse/creation. Host"
+" phases are recorded by [HTMLLabel]; standalone [HTMLLayout] leaves them at zero. Count-only phases"
+" have zero elapsed time. Nested phase times overlap and must not be added together. Reading"
+" statistics does not flush pending updates. Counters survive parsing and clearing the document."
 msgstr ""
-"返回累计阶段计数和微秒耗时的快照。键由阶段名称加 [code]_count[/code] 或 [code]_usec[/code] 组成。阶段包括 "
-"[code]refresh_requests[/code]、[code]refresh[/code]、[code]style[/code]、[code]render_tree[/code]、[code]measurement[/code]、[code]measurement_cache_hits[/code]、[code]layout[/code]、[code]geometry[/code]、[code]paint[/code]、[code]text_index[/code]、[code]anchors[/code]、[code]tab_order[/code]、[code]scrollbar[/code]、[code]interaction[/code]"
-" 和 [code]hover[/code]。宿主阶段由 [HTMLLabel] 记录，独立 [HTMLLayout] "
+"返回累计阶段计数和微秒耗时的快照。键由阶段名称加 [code]_count[/code] 或 [code]_usec[/code] 组成。阶段包括宿主刷新与交互、HTML 样式、渲染树、测量、布局、几何、绘制和文本索引，以及文本偏移映射、Markdown 源码映射复用、叠加层绘制和绘制资源复用或创建。宿主阶段由 [HTMLLabel] 记录，独立 [HTMLLayout] "
 "的对应项保持为零。仅计数的阶段耗时为零。嵌套阶段的耗时存在重叠，不能直接相加。读取统计不会刷新待处理更新。解析或清空文档会保留计数"
 
 #. doc_classes/HTMLLayout.xml

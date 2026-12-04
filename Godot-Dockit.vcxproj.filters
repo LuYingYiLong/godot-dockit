@@ -315,6 +315,9 @@
     <ClCompile Include="src\formats\markdown\markdown_edit_controller.cpp">
       <Filter>Source Files\formats\markdown</Filter>
     </ClCompile>
+    <ClCompile Include="src\formats\markdown\markdown_structure_edit.cpp">
+      <Filter>Source Files\formats\markdown</Filter>
+    </ClCompile>
     <ClCompile Include="src\formats\markdown\markdown_edit_projection.cpp">
       <Filter>Source Files\formats\markdown</Filter>
     </ClCompile>
@@ -1035,6 +1038,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\formats\markdown\markdown_edit_controller.h">
+      <Filter>Header Files\formats\markdown</Filter>
+    </ClInclude>
+    <ClInclude Include="src\formats\markdown\markdown_structure_edit.h">
       <Filter>Header Files\formats\markdown</Filter>
     </ClInclude>
     <ClInclude Include="src\formats\markdown\markdown_edit_projection.h">

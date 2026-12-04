@@ -284,9 +284,26 @@ int32_t HTMLNode::compare_document_position(const Ref<HTMLNode>& p_node) const {
 	}
 	if (a == self.rend()) return POSITION_CONTAINED_BY | POSITION_FOLLOWING;
 	if (b == other.rend()) return POSITION_CONTAINS | POSITION_PRECEDING;
-	for (const Ref<HTMLNode>& child : (*(a - 1))->get_child_nodes()) {
-		if (child == *a) return POSITION_FOLLOWING;
-		if (child == *b) return POSITION_PRECEDING;
+	const auto parent = (*(a - 1))->lock_element();
+	const auto branch_a = (*a)->lock_element();
+	const auto branch_b = (*b)->lock_element();
+	if (!parent || !branch_a || !branch_b) return POSITION_DISCONNECTED;
+	const auto logical_child = [](const litehtml::element::ptr& p_child) {
+		if (const auto* text = dynamic_cast<const litehtml::el_text*>(p_child.get())) {
+			if (const auto source = text->dom_source()) return source.get();
+		}
+		return p_child.get();
+	};
+	const litehtml::string* previous_text_group = nullptr;
+	for (const auto& child : parent->children()) {
+		if (litehtml::is_generated_tag(child->tag())) continue;
+		const auto* text = dynamic_cast<const litehtml::el_text*>(child.get());
+		const litehtml::string* text_group = text && text->dom_text() ? text->dom_text().get() : nullptr;
+		if (text_group && text_group == previous_text_group) continue;
+		previous_text_group = text_group;
+		const litehtml::element* logical = logical_child(child);
+		if (logical == branch_a.get()) return POSITION_FOLLOWING;
+		if (logical == branch_b.get()) return POSITION_PRECEDING;
 	}
 	return POSITION_DISCONNECTED;
 }

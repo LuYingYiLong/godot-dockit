@@ -82,7 +82,10 @@ func _run() -> void:
 	_key(KEY_ENTER)
 	await process_frame
 	context = label.get_edit_context()
-	_check(context.get("row") == 2 and context.get("column") == 1, "Enter did not move to the same column in the next table row")
+	_check(context.get("row") == 2 and context.get("column") == 1, "Enter did not create a row at the same column")
+	_check(label.text.contains("|  |  |\n| Beta | Two |"), "Enter did not insert a row before the existing next row")
+	label.undo()
+	_check(label.text == source, "Undo did not restore a table row inserted in the middle")
 	var two_start: int = label.text.find("Two")
 	label.select_source(two_start + 3, two_start + 3)
 	_key(KEY_ENTER)
