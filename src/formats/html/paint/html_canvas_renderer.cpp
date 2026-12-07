@@ -481,7 +481,14 @@ void fragment() {
 		}
 		for (const RID& item : items) {
 			p_server.canvas_item_clear(item);
+			// 清除命令不会解绑材质，必须在释放上一帧材质前清除 RID 引用
+			p_server.canvas_item_set_material(item, RID());
 			p_server.canvas_item_set_parent(item, RID());
+			p_server.canvas_item_set_transform(item, Transform2D());
+			p_server.canvas_item_set_clip(item, false);
+			p_server.canvas_item_set_custom_rect(item, false, Rect2());
+			p_server.canvas_item_set_default_texture_filter(item, RenderingServer::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT);
+			p_server.canvas_item_set_default_texture_repeat(item, RenderingServer::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT);
 		}
 		if (overlay_item.is_valid()) p_server.canvas_item_clear(overlay_item);
 		const uint64_t cached_surface_bytes = std::accumulate(surface_bytes.begin(), surface_bytes.end(), uint64_t(0));
