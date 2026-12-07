@@ -1237,7 +1237,11 @@ void HTMLLayout::dom_mutated() {
 }
 
 void HTMLLayout::dom_text_mutated() {
-	dom_mutated();
+	// 文本内容不改变锚点、焦点顺序或 DOM 边界索引，只使文本派生数据失效
+	state->text_index_dirty = true;
+	state->text_source_ranges_dirty = true;
+	state->text_source_ranges.clear();
+	state->text_node_offset_index.clear();
 	state->implicit_empty_document = false;
 	if (state->pending_update != State::Update::STYLE) {
 		state->pending_update = State::Update::LAYOUT;

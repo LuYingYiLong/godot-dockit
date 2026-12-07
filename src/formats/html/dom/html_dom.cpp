@@ -1,4 +1,8 @@
 #include "html_dom.h"
+
+#include "formats/html/css/css_selectors.h"
+#include "formats/html/html_layout.h"
+#include "formats/html/layout/html_layout_statistics.h"
 #include "html_shadow_root.h"
 #include "html_document_fragment.h"
 
@@ -367,6 +371,8 @@ void HTMLDOM::form_state_changed(const litehtml::element::ptr& p_node) {
 }
 
 void HTMLDOM::clear() {
+	id_index_dirty = true;
+	id_index.clear();
 	shadow_roots.clear();
 	pending_slot_changes.clear();
 	slot_delivery_queued = false;
@@ -1309,22 +1315,38 @@ void HTMLDOM::forget_subtree(const litehtml::element& p_element) {
 TypedArray<HTMLElement> HTMLDOM::select_elements(const String& p_selector, SelectorQuery p_query,
 	const litehtml::element::ptr& p_scope) const {
 	TypedArray<HTMLElement> matches;
-	const CharString utf8 = p_selector.utf8();
-	const auto tokens = litehtml::tokenize(std::string(utf8.get_data(), utf8.length()));
-	ERR_FAIL_COND_V_MSG(!dockit::css::has_balanced_selector_tokens(tokens), matches, "Invalid HTML selector: " + p_selector);
 	namespace syntax = dockit::css;
-	const auto selectors = syntax::parse_selector_list(syntax::normalize(tokens, syntax::f_componentize),
-		syntax::strict_mode | syntax::forbid_pseudo_elements,
-		litehtml::selector_mode(document ? document->mode() : litehtml::no_quirks_mode));
-	ERR_FAIL_COND_V_MSG(selectors.empty(), matches, "Invalid or unsupported HTML selector: " + p_selector);
-	if (!document) {
-		return matches;
+	const CharString utf8 = p_selector.utf8();
+	const int mode = static_cast<int>(litehtml::selector_mode(document ? document->mode() : litehtml::no_quirks_mode));
+	const std::string selector_key = std::to_string(mode) + ":" + std::string(utf8.get_data(), utf8.length());
+	std::shared_ptr<const syntax::Selector::vector> selectors;
+	if (auto cached = selector_cache.find(selector_key); cached != selector_cache.end()) {
+		if (const auto layout = get_layout()) layout->statistics()->count(dockit::HTMLLayoutStatistics::SELECTOR_CACHE_HIT);
+		selector_cache_lru.splice(selector_cache_lru.begin(), selector_cache_lru, cached->second.lru);
+		selectors = cached->second.selectors;
 	}
+	else {
+		if (const auto layout = get_layout()) layout->statistics()->count(dockit::HTMLLayoutStatistics::SELECTOR_CACHE_MISS);
+		const auto tokens = litehtml::tokenize(std::string(utf8.get_data(), utf8.length()));
+		ERR_FAIL_COND_V_MSG(!syntax::has_balanced_selector_tokens(tokens), matches, "Invalid HTML selector: " + p_selector);
+		auto parsed = syntax::parse_selector_list(syntax::normalize(tokens, syntax::f_componentize),
+			syntax::strict_mode | syntax::forbid_pseudo_elements, static_cast<syntax::SelectorMode>(mode));
+		ERR_FAIL_COND_V_MSG(parsed.empty(), matches, "Invalid or unsupported HTML selector: " + p_selector);
+		selectors = std::make_shared<const syntax::Selector::vector>(std::move(parsed));
+		constexpr size_t MAX_SELECTOR_CACHE_ENTRIES = 128;
+		if (selector_cache.size() >= MAX_SELECTOR_CACHE_ENTRIES) {
+			selector_cache.erase(selector_cache_lru.back());
+			selector_cache_lru.pop_back();
+		}
+		selector_cache_lru.push_front(selector_key);
+		selector_cache.emplace(selector_key, CachedSelector{ selectors, selector_cache_lru.begin() });
+	}
+	if (!document) return matches;
 	const auto root = p_scope ? p_scope : document->root();
 	const syntax::MatchContext context{ root.get(), syntax::MatchMode::complete, p_scope && !is_element(*p_scope) };
 	const auto& dom_view = litehtml::selector_dom_view();
 	const auto collect = [&](const litehtml::element::ptr& p_element) {
-		if (syntax::match_selector_list(dom_view, p_element.get(), selectors, context) == syntax::match_none) {
+		if (syntax::match_selector_list(dom_view, p_element.get(), *selectors, context) == syntax::match_none) {
 			return false;
 		}
 		matches.append(make_element(p_element));
@@ -1374,14 +1396,30 @@ Ref<HTMLElement> HTMLDOM::get_element_by_id(const String& p_id, const litehtml::
 		return {};
 	}
 	const CharString id = p_id.utf8();
+	const std::string key(id.get_data(), id.length());
 	litehtml::element::ptr match;
-	HTMLDOM::visit_elements(p_root ? p_root : document->root(), [&](const litehtml::element::ptr& p_element) {
-		const char* candidate = get_element_attribute(*p_element, "id");
-		if (candidate && std::string_view(candidate) == std::string_view(id.get_data(), id.length())) {
-			match = p_element;
+	if (!p_root) {
+		if (id_index_dirty) {
+			if (const auto layout = get_layout()) layout->statistics()->count(dockit::HTMLLayoutStatistics::ID_INDEX_REBUILD);
+			id_index.clear();
+			HTMLDOM::visit_elements(document->root(), [&](const litehtml::element::ptr& p_element) {
+				const char* candidate = get_element_attribute(*p_element, "id");
+				if (candidate) id_index.try_emplace(candidate, p_element);
+				return false;
+			});
+			id_index_dirty = false;
 		}
-		return match != nullptr;
+		else if (const auto layout = get_layout()) layout->statistics()->count(dockit::HTMLLayoutStatistics::ID_INDEX_HIT);
+		const auto found = id_index.find(key);
+		if (found != id_index.end()) match = found->second.lock();
+	}
+	else {
+		HTMLDOM::visit_elements(p_root, [&](const litehtml::element::ptr& p_element) {
+			const char* candidate = get_element_attribute(*p_element, "id");
+			if (candidate && std::string_view(candidate) == std::string_view(id.get_data(), id.length())) match = p_element;
+			return match != nullptr;
 		});
+	}
 	return make_element(match);
 }
 

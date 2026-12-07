@@ -14,6 +14,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <unordered_map>
 
 namespace litehtml {
@@ -179,6 +180,10 @@ namespace dockit {
 		std::vector<TextRun> text_runs;
 		std::vector<std::size_t> text_runs_by_offset;
 		std::vector<int64_t> text_runs_prefix_max_end;
+		std::vector<std::size_t> text_runs_by_visual_top;
+		std::vector<real_t> text_visual_prefix_max_bottom;
+		real_t text_visual_top = std::numeric_limits<real_t>::infinity();
+		real_t text_visual_bottom = -std::numeric_limits<real_t>::infinity();
 		mutable HTMLTextNavigation text_navigation;
 		std::vector<HTMLVisualCaret> external_caret_stops;
 		struct EmbeddedObjectText {
@@ -195,6 +200,7 @@ namespace dockit {
 		std::unordered_map<const litehtml::render_item*, OverflowPaint> overflow_paint;
 		std::unordered_map<const litehtml::element*, std::pair<int64_t, int64_t>> elided_text_offsets;
 		bool text_overflow_clip_active = false;
+		HTMLLayoutStatistics* layout_statistics = nullptr;
 		std::size_t horizon_clip_count = 0;
 		godot::HashMap<godot::Vector2, std::vector<Text*>> painted_text;
 		godot::HashMap<const litehtml::render_item*, std::vector<Text*>> painted_text_by_renderer;

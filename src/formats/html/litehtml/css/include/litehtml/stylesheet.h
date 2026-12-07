@@ -7,6 +7,9 @@
 #include "formats/html/css/css_animation.h"
 #include "formats/html/css/css_variables.h"
 
+#include <limits>
+#include <unordered_map>
+
 namespace dockit::css { struct StylesheetImport; }
 
 namespace litehtml
@@ -19,6 +22,10 @@ using dockit::css::raw_declaration;
 class css
 {
 	css_selector::vector m_selectors;
+	mutable bool m_selector_index_dirty = true;
+	mutable std::vector<size_t> m_universal_selector_indices;
+	mutable std::unordered_map<string, std::vector<size_t>> m_selector_indices_by_tag;
+	mutable std::unordered_map<string, css_selector::vector> m_selectors_by_tag_cache;
 	dockit::css::CascadeLayers cascade_layers;
 	std::map<string, std::pair<int, css_counter_style>> m_counter_styles;
 	struct counter_style_rule
@@ -60,6 +67,50 @@ public:
 	const css_selector::vector& selectors() const
 	{
 		return m_selectors;
+	}
+	const css_selector::vector& selectors_for_tag(const string& p_tag) const
+	{
+		if (m_selector_index_dirty)
+		{
+			m_universal_selector_indices.clear();
+			m_selector_indices_by_tag.clear();
+			m_selectors_by_tag_cache.clear();
+			for (size_t i = 0; i < m_selectors.size(); ++i)
+			{
+				const auto& selector = m_selectors[i];
+				if (!selector || !selector->m_syntax) continue;
+				const auto& tag = selector->m_syntax->m_right.m_tag;
+				if (tag == "*") m_universal_selector_indices.push_back(i);
+				else m_selector_indices_by_tag[tag].push_back(i);
+			}
+			m_selector_index_dirty = false;
+		}
+		if (const auto found = m_selectors_by_tag_cache.find(p_tag); found != m_selectors_by_tag_cache.end())
+			return found->second;
+		const auto specific = m_selector_indices_by_tag.find(p_tag);
+		const std::vector<size_t>* specific_indices = specific == m_selector_indices_by_tag.end() ? nullptr : &specific->second;
+		css_selector::vector candidates;
+		const size_t specific_size = specific_indices ? specific_indices->size() : 0;
+		candidates.reserve(specific_size + m_universal_selector_indices.size());
+		size_t specific_index = 0;
+		size_t universal_index = 0;
+		while (specific_index < specific_size || universal_index < m_universal_selector_indices.size())
+		{
+			const size_t next_specific = specific_index < specific_size ? (*specific_indices)[specific_index] : std::numeric_limits<size_t>::max();
+			const size_t next_universal = universal_index < m_universal_selector_indices.size() ?
+				m_universal_selector_indices[universal_index] : std::numeric_limits<size_t>::max();
+			if (next_specific < next_universal)
+			{
+				candidates.push_back(m_selectors[next_specific]);
+				++specific_index;
+			}
+			else
+			{
+				candidates.push_back(m_selectors[next_universal]);
+				++universal_index;
+			}
+		}
+		return m_selectors_by_tag_cache.emplace(p_tag, std::move(candidates)).first->second;
 	}
 
 	void	parse_css_stylesheet(const string& input, const string& baseurl, shared_ptr<document> doc,
@@ -116,6 +167,7 @@ inline void css::add_selector(const css_selector::ptr& selector)
 	selector->m_order = (int)m_selectors.size();
 	m_has_container_queries |= static_cast<bool>(selector->m_container_query);
 	m_selectors.push_back(selector);
+	m_selector_index_dirty = true;
 }
 
 

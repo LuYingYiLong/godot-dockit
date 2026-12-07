@@ -59,11 +59,20 @@ void HTMLDOM::flush_changes() {
 		const bool styles = std::exchange(changed_styles, false);
 		const bool text = std::exchange(changed_text, false);
 		if (!batch.empty()) {
-			if (const auto layout = get_layout()) layout->dom_mutated();
-			if (on_mutation) on_mutation(batch);
-			if (text && !styles) {
-				if (const auto layout = get_layout()) layout->dom_text_mutated();
+			bool text_only = !styles;
+			for (const Change& change : batch) {
+				text_only &= (change.flags & litehtml::element::DOM_TEXT) != 0 &&
+					(change.flags & ~litehtml::element::DOM_TEXT) == 0;
 			}
+			if (!text_only) id_index_dirty = true;
+			if (const auto layout = get_layout()) {
+				if (text_only) layout->dom_text_mutated();
+				else layout->dom_mutated();
+			}
+			if (on_mutation) on_mutation(batch);
+		}
+		else if (text && !styles) {
+			if (const auto layout = get_layout()) layout->dom_text_mutated();
 		}
 		if (styles && on_change) on_change();
 	}

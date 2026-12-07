@@ -46,6 +46,29 @@ func _wait_for_image(p_image: HTMLImageElement, p_size: Vector2) -> void:
 	_check(false, "Asynchronous image dimensions did not update")
 
 
+func _test_dom_query_cache() -> void:
+	var cache_layout: HTMLLayout = _make_layout("<p id='cache'>Initial</p>", Vector2i(320, 120))
+	var cache_element: HTMLElement = cache_layout.get_element_by_id("cache")
+	_check(cache_layout.get_element_by_id("cache") == cache_element, "Repeated ID lookup returned a different node")
+	_check(cache_layout.query_selector("#cache") == cache_element, "Selector query missed the cached element")
+	_check(cache_layout.query_selector("#cache") == cache_element, "Repeated selector query changed its result")
+	cache_element.set_attribute("id", "renamed")
+	_check(cache_layout.get_element_by_id("cache") == null, "ID index retained an obsolete attribute")
+	_check(cache_layout.get_element_by_id("renamed") == cache_element, "ID index missed an updated attribute")
+	var text_node: HTMLTextNode = cache_element.get_first_child() as HTMLTextNode
+	var rebuilds_before_text_edit: int = cache_layout.get_layout_statistics().id_index_rebuild_count
+	text_node.set_data("Updated")
+	_check(cache_layout.get_element_by_id("renamed") == cache_element, "Text edits invalidated the ID lookup result")
+	var stats: Dictionary = cache_layout.get_layout_statistics()
+	if OS.get_environment("DOCKIT_HTML_LAYOUT_REFERENCE") != "1":
+		_check(stats.selector_cache_hit_count > 0 and stats.selector_cache_miss_count > 0,
+			"Selector parsing did not use its bounded cache")
+		_check(stats.id_index_hit_count > 0 and stats.id_index_rebuild_count > 0,
+			"ID queries did not use the document index")
+		_check(stats.id_index_rebuild_count == rebuilds_before_text_edit,
+			"Text edits unnecessarily rebuilt the ID index")
+
+
 func _make_layout(p_html: String, p_size: Vector2i) -> HTMLLayout:
 	var layout: HTMLLayout = HTMLLayout.new()
 	layout.set_layout_statistics_enabled(true)
@@ -113,16 +136,31 @@ func _run() -> void:
 	_check_embedded_object_selection()
 	var unicode_layout: HTMLLayout = _make_layout("<p id='unicode'>A😀中B</p>", Vector2i(320, 120))
 	unicode_layout.set_layout_statistics_enabled(true)
-	var unicode_text: HTMLTextNode = unicode_layout.get_element_by_id("unicode").get_first_child()
+	var id_element: HTMLElement = unicode_layout.get_element_by_id("unicode")
+	_check(id_element == unicode_layout.get_element_by_id("unicode"), "Repeated ID lookup returned a different node")
+	_check(unicode_layout.query_selector("#unicode") == id_element, "Selector query failed to find an indexed element")
+	_check(unicode_layout.query_selector("#unicode") == id_element, "Repeated selector query changed its result")
+	var query_stats: Dictionary = unicode_layout.get_layout_statistics()
+	if OS.get_environment("DOCKIT_HTML_LAYOUT_REFERENCE") != "1":
+		_check(query_stats.selector_cache_hit_count > 0 and query_stats.selector_cache_miss_count > 0,
+			"Selector parsing did not use its bounded cache")
+		_check(query_stats.id_index_hit_count > 0 and query_stats.id_index_rebuild_count > 0,
+			"ID queries did not use the document index")
+	var unicode_text: HTMLTextNode = id_element.get_first_child() as HTMLTextNode
 	var unicode_range: HTMLRange = unicode_layout.create_range()
 	_check(unicode_range.set_start(unicode_text, 1) == OK, "DOM Range rejected the UTF-16 offset before a surrogate pair")
 	_check(unicode_range.set_end(unicode_text, 3) == OK, "DOM Range rejected the UTF-16 offset after a surrogate pair")
 	_check(unicode_range.get_text() == "😀", "DOM Range did not measure emoji as two UTF-16 code units")
 	var unicode_rects: Array[Rect2] = unicode_range.get_client_rects()
 	_check(not unicode_rects.is_empty(), "UTF-16 text range lost its rendered geometry")
+	if not unicode_rects.is_empty():
+		var hit_offset: int = unicode_layout.hit_test_text(unicode_rects[0].get_center())
+		_check(hit_offset >= 1 and hit_offset <= 3, "Visual text index returned an offset outside the hit range")
 	var unicode_stats: Dictionary = unicode_layout.get_layout_statistics()
 	if OS.get_environment("DOCKIT_HTML_LAYOUT_REFERENCE") != "1":
 		_check(unicode_stats.text_offset_index_hit_count >= 2, "Text-node offsets did not use the cached index")
+		_check(unicode_stats.text_hit_index_hit_count > 0 and unicode_stats.text_hit_candidate_count < unicode_stats.text_hit_index_hit_count * 4,
+			"Text hit testing did not narrow the candidate set")
 	var element_range: HTMLRange = unicode_layout.create_range()
 	var unicode_parent: HTMLElement = unicode_layout.get_element_by_id("unicode")
 	_check(element_range.set_start(unicode_parent, 0) == OK, "Element boundary start was rejected")
@@ -139,6 +177,7 @@ func _run() -> void:
 	unicode_range.set_end(unicode_text, 3)
 	_check(unicode_range.delete_contents() == OK, "DOM Range could not delete a UTF-16 surrogate pair")
 	_check(unicode_text.get_data() == "A中B", "Deleting an emoji corrupted adjacent Unicode text")
+	_test_dom_query_cache()
 	var viewport_size: Vector2i = Vector2i(320, 180)
 	var source: String = "<style>body{margin:0}.row{display:flex}.cell{width:max-content;max-width:160px}table{border-collapse:collapse}</style><div class='row'><div id='a' class='cell'>中文 alpha beta</div><div id='b'>Right</div></div><table><tr><td>One</td><td id='c'>Two</td></tr></table>"
 	var layout: HTMLLayout = _make_layout(source, viewport_size)

@@ -46,6 +46,10 @@ nested phases overlap, so adding their times does not give a total frame time.
 | `draw_overlay` | Caret and other overlay submission |
 | `paint_resource_reuse` | Reused canvas items, surfaces, and overlay items; count only |
 | `paint_resource_create` | Newly created canvas items, surfaces, and overlay items; count only |
+| `selector_cache_hit` / `selector_cache_miss` | Parsed selector lists reused or newly parsed for DOM queries; count only |
+| `id_index_hit` / `id_index_rebuild` | ID lookup served by the document index or rebuilt after DOM mutation; count only |
+| `text_hit_index_hit` / `text_hit_index_fallback` | Text hit test narrowed to visual rows or used the complete scan; count only |
+| `text_hit_candidate` | Text runs inspected after visual row lookup |
 
 Host phases remain zero for standalone HTMLLayout. Parsing is not a separately
 timed phase. Use a warm document when measuring layout rather than initial loading.
@@ -55,6 +59,12 @@ automatic scrollbars converge from unconditional gutters again, allowing bars to
 disappear when content shrinks. Ordinary HTMLLabel documents prepare viewport
 styles before measuring content; container queries and CSS animation/transition
 states keep the complete layout path.
+
+Stylesheet application reuses per-tag candidate lists, preserving the cascade
+order while skipping rules whose rightmost selector targets a different tag.
+DOM selector queries cache parsed selectors, ID lookups use a lazy document
+index, and text hit tests narrow candidates by visual row. DOM or text edits
+invalidate only the indexes that depend on the changed data.
 
 DOM edits conservatively invalidate styles and layout. Intrinsic measurements can
 survive convergence passes when their content/style generation and constraints

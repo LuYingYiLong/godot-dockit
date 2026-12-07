@@ -1,6 +1,7 @@
 #pragma once
 
 #include "formats/html/elements/html_element.h"
+#include "formats/html/css/css_selectors.h"
 #include "formats/html/events/html_event.h"
 #include "formats/html/events/html_window.h"
 #include "html_mutation_observer.h"
@@ -14,6 +15,7 @@
 #include <litehtml/element.h>
 
 #include <functional>
+#include <list>
 #include <memory>
 #include <vector>
 #include <unordered_map>
@@ -51,6 +53,14 @@ namespace dockit {
 		godot::ObjectID owner_id;
 		uint64_t generation = 0;
 		mutable godot::HashMap<const litehtml::element*, godot::ObjectID> node_handles;
+		mutable std::unordered_map<std::string, std::weak_ptr<litehtml::element>> id_index;
+		mutable bool id_index_dirty = true;
+		struct CachedSelector {
+			std::shared_ptr<const dockit::css::Selector::vector> selectors;
+			std::list<std::string>::iterator lru;
+		};
+		mutable std::unordered_map<std::string, CachedSelector> selector_cache;
+		mutable std::list<std::string> selector_cache_lru;
 		mutable godot::ObjectID document_handle;
 		godot::HashMap<const litehtml::element*, std::weak_ptr<HTMLNode::DetachedTree>> detached_trees;
 		struct SourceAttributes {

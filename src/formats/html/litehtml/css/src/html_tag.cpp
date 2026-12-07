@@ -245,7 +245,7 @@ void html_tag::apply_matched_style(int match, const css_selector& selector, int 
 void litehtml::html_tag::apply_stylesheet( const litehtml::css& stylesheet )
 {
 	const string tag_name = _s(m_tag);
-	for(const auto& sel : stylesheet.selectors())
+	for(const auto& sel : stylesheet.selectors_for_tag(tag_name))
 	{
 		const auto& right = sel->m_syntax->m_right;
 		if (right.m_tag != "*" && right.m_tag != tag_name)

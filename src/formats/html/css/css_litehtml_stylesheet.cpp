@@ -421,6 +421,7 @@ namespace litehtml {
 				return (*v1) < (*v2);
 			}
 		);
+		m_selector_index_dirty = true;
 	}
 
 } // namespace litehtml

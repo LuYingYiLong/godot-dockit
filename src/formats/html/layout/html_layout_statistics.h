@@ -18,7 +18,8 @@ struct HTMLLayoutStatistics {
 		MARKDOWN_PARSE, MARKDOWN_RETAINED_NODE, MARKDOWN_REBUILT_NODE, TEXT_OFFSET,
 		TEXT_OFFSET_INDEX_HIT, TEXT_OFFSET_FALLBACK, MARKDOWN_SOURCE_MAP,
 		MARKDOWN_SOURCE_MAP_REUSE, MARKDOWN_SOURCE_MAP_FALLBACK, DRAW_OVERLAY,
-		PAINT_RESOURCE_REUSE, PAINT_RESOURCE_CREATE, COUNT };
+		PAINT_RESOURCE_REUSE, PAINT_RESOURCE_CREATE, SELECTOR_CACHE_HIT, SELECTOR_CACHE_MISS,
+		ID_INDEX_HIT, ID_INDEX_REBUILD, TEXT_HIT_INDEX_HIT, TEXT_HIT_INDEX_FALLBACK, TEXT_HIT_CANDIDATE, COUNT };
 	// 仅调试构建提供完整计算参考路径，用于对照缓存结果
 	static bool reference_mode() {
 #ifdef DEBUG_ENABLED
@@ -34,13 +35,15 @@ struct HTMLLayoutStatistics {
 	std::array<uint64_t, COUNT> usec{};
 	void reset() { ++epoch; counts.fill(0); usec.fill(0); }
 	void count(Stage p_stage) { if (enabled) ++counts[p_stage]; }
+	void add_count(Stage p_stage, uint64_t p_count) { if (enabled) counts[p_stage] += p_count; }
 	godot::Dictionary snapshot() const {
 		static constexpr std::array names{ "refresh_requests", "refresh", "style", "render_tree", "measurement",
 			"measurement_cache_hits", "layout", "geometry", "paint", "text_index", "anchors", "tab_order",
 			"scrollbar", "interaction", "hover", "markdown_parse", "markdown_retained_node", "markdown_rebuilt_node",
 			"text_offset", "text_offset_index_hit", "text_offset_fallback", "markdown_source_map",
 			"markdown_source_map_reuse", "markdown_source_map_fallback", "draw_overlay", "paint_resource_reuse",
-			"paint_resource_create" };
+			"paint_resource_create", "selector_cache_hit", "selector_cache_miss", "id_index_hit", "id_index_rebuild",
+			"text_hit_index_hit", "text_hit_index_fallback", "text_hit_candidate" };
 		godot::Dictionary result;
 		for (size_t i = 0; i < COUNT; ++i) {
 			result[godot::String(names[i]) + "_count"] = static_cast<int64_t>(counts[i]);

@@ -34,6 +34,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <utility>
 
 using namespace godot;
@@ -790,6 +791,10 @@ void fragment() {
 		text_runs.clear();
 		text_runs_by_offset.clear();
 		text_runs_prefix_max_end.clear();
+		text_runs_by_visual_top.clear();
+		text_visual_prefix_max_bottom.clear();
+		text_visual_top = std::numeric_limits<real_t>::infinity();
+		text_visual_bottom = -std::numeric_limits<real_t>::infinity();
 		text_navigation.invalidate();
 		external_caret_stops.clear();
 		ellipses.clear();
@@ -822,6 +827,7 @@ void fragment() {
 	}
 
 	void HTMLPaintRecorder::finish(const element::ptr& p_root, const TextShaper& p_shape_text, HTMLLayoutStatistics* p_statistics) {
+		layout_statistics = p_statistics;
 		clips.clear();
 		clip_material.unref();
 		active_geometry = nullptr;
@@ -925,6 +931,23 @@ void fragment() {
 			const TextRun& text_run = text_runs[text_runs_by_offset[i]];
 			max_end = std::max(max_end, text_run.offset + text_run.length);
 			text_runs_prefix_max_end[i] = max_end;
+		}
+		text_runs_by_visual_top.clear();
+		text_runs_by_visual_top.reserve(text_runs.size());
+		for (size_t i = 0; i < text_runs.size(); ++i) {
+			if (text_runs[i].visible_rect.has_area()) text_runs_by_visual_top.push_back(i);
+		}
+		std::stable_sort(text_runs_by_visual_top.begin(), text_runs_by_visual_top.end(), [&](size_t p_left, size_t p_right) {
+			return text_runs[p_left].visible_rect.position.y < text_runs[p_right].visible_rect.position.y;
+		});
+		text_visual_prefix_max_bottom.resize(text_runs_by_visual_top.size());
+		real_t visual_bottom = -std::numeric_limits<real_t>::infinity();
+		for (size_t i = 0; i < text_runs_by_visual_top.size(); ++i) {
+			const Rect2& rect = text_runs[text_runs_by_visual_top[i]].visible_rect;
+			text_visual_top = std::min(text_visual_top, rect.position.y);
+			text_visual_bottom = std::max(text_visual_bottom, rect.get_end().y);
+			visual_bottom = std::max(visual_bottom, rect.get_end().y);
+			text_visual_prefix_max_bottom[i] = visual_bottom;
 		}
 		recording_geometry = nullptr;
 	}
@@ -1457,18 +1480,47 @@ void fragment() {
 		real_t best_x = best_y;
 		real_t top = best_y;
 		real_t bottom = -best_y;
-		for (const TextRun& run : text_runs) {
-			if (!run.visible_rect.has_area()) continue;
-			if (p_scope && !text_belongs_to(run.selection_owner, *p_scope)) continue;
+		std::vector<size_t> candidates;
+		if (!p_scope && !text_runs_by_visual_top.empty() && p_point.y >= text_visual_top && p_point.y <= text_visual_bottom) {
+			const auto after_point = std::upper_bound(text_runs_by_visual_top.begin(), text_runs_by_visual_top.end(), p_point.y,
+				[&](real_t p_y, size_t p_index) { return p_y < text_runs[p_index].visible_rect.position.y; });
+			size_t cursor = static_cast<size_t>(after_point - text_runs_by_visual_top.begin());
+			while (cursor > 0 && text_visual_prefix_max_bottom[cursor - 1] >= p_point.y) {
+				--cursor;
+				const size_t run_index = text_runs_by_visual_top[cursor];
+				if (text_runs[run_index].visible_rect.get_end().y >= p_point.y) candidates.push_back(run_index);
+			}
+			std::sort(candidates.begin(), candidates.end());
+		}
+		const bool indexed = !candidates.empty();
+		if (!indexed) {
+			candidates.resize(text_runs.size());
+			std::iota(candidates.begin(), candidates.end(), 0);
+		}
+		else {
+			top = text_visual_top;
+			bottom = text_visual_bottom;
+		}
+		bool requires_full_scan = false;
+		bool used_visual_index = indexed;
+		size_t candidates_examined = 0;
+		const auto inspect_run = [&](const TextRun& run) {
+			++candidates_examined;
+			if (!run.visible_rect.has_area()) return;
+			if (p_scope && !text_belongs_to(run.selection_owner, *p_scope)) return;
 			const Rect2& rect = run.visible_rect;
 			const Vector2 end = rect.get_end();
 			top = std::min(top, rect.position.y);
 			bottom = std::max(bottom, end.y);
 			real_t dy = std::max({ rect.position.y - p_point.y, real_t(0), p_point.y - end.y });
+			const real_t unclipped_y = dy;
 			real_t dx = std::max({ rect.position.x - p_point.x, real_t(0), p_point.x - end.x });
 			if ((run.matrix != Transform2D() || !run.clips.empty()) && run.visible_rect.has_point(p_point)) {
 				const Vector2 local = run.inverse.xform(p_point);
-				if (!local.is_finite()) continue;
+				if (!local.is_finite()) {
+					requires_full_scan = true;
+					return;
+				}
 				if (!run.rect.has_point(local)) {
 					const Vector2 edge = local.clamp(run.rect.position, run.rect.get_end());
 					const Vector2 delta = (run.matrix.xform(edge) - p_point).abs();
@@ -1484,11 +1536,29 @@ void fragment() {
 					}
 				}
 			}
+			requires_full_scan |= dy > unclipped_y;
 			if (dy < best_y || (dy == best_y && dx <= best_x)) {
 				closest = &run;
 				best_y = dy;
 				best_x = dx;
 			}
+		};
+		for (const size_t run_index : candidates) inspect_run(text_runs[run_index]);
+		if (indexed && (requires_full_scan || !closest)) {
+			used_visual_index = false;
+			closest = nullptr;
+			best_y = std::numeric_limits<real_t>::infinity();
+			best_x = best_y;
+			top = text_visual_top;
+			bottom = text_visual_bottom;
+			requires_full_scan = false;
+			candidates_examined = 0;
+			for (const TextRun& run : text_runs) inspect_run(run);
+		}
+		if (layout_statistics) {
+			layout_statistics->count(used_visual_index ?
+				HTMLLayoutStatistics::TEXT_HIT_INDEX_HIT : HTMLLayoutStatistics::TEXT_HIT_INDEX_FALLBACK);
+			layout_statistics->add_count(HTMLLayoutStatistics::TEXT_HIT_CANDIDATE, candidates_examined);
 		}
 		if (p_scope && (p_point.y < top || p_point.y > bottom)) {
 			const Vector2i range = text_range_in(*p_scope);
