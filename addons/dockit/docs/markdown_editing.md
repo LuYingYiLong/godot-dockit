@@ -1,5 +1,9 @@
 # MarkdownLabel editing
 
+> MarkdownLabel's direct preview editing is temporarily disabled while the editing pipeline is being redesigned. `source_markup_selection_enabled` remains available to reveal heading syntax during text selection. The Markdown example still supports editing source in its CodeEdit and previewing the result.
+
+<!-- Previous editing API notes retained for a future reimplementation
+
 Enable `editable` to edit Markdown directly in the control. `text` remains the original Markdown; the generated HTML is a preview, not the editable document model. The control does not save files.
 
 ```gdscript
@@ -48,3 +52,4 @@ func _on_source_text_changed() -> void:
 	if not _syncing:
 		preview.text = code_edit.text
 ```
+-->

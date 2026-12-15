@@ -89,8 +89,11 @@ namespace {
 }
 // MarkdownLabel
 void MarkdownLabel::_bind_methods() {
+	// MarkdownLabel 的所见即所得编辑入口暂时停用，保留实现以便后续恢复
+	/*
 	GDVIRTUAL_BIND(_filter_edit_request, "request");
 	GDVIRTUAL_BIND(_handle_edit_command, "command", "arguments");
+	*/
 	ClassDB::bind_method(D_METHOD("append_text", "delta"), &MarkdownLabel::append_text);
 	ClassDB::bind_method(D_METHOD("finish_stream"), &MarkdownLabel::finish_stream);
 	ClassDB::bind_method(D_METHOD("clear"), &MarkdownLabel::clear);
@@ -159,6 +162,7 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_extra_font_size"), &MarkdownLabel::get_extra_font_size);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "extra_font_size", PROPERTY_HINT_RANGE, "0,16"), "set_extra_font_size", "get_extra_font_size");
 
+	/* 暂停 Markdown 所见即所得编辑 API
 	ClassDB::bind_method(D_METHOD("insert_text_at_caret", "text"), &MarkdownLabel::insert_text_at_caret);
 	ClassDB::bind_method(D_METHOD("delete_selection"), &MarkdownLabel::delete_selection);
 	ClassDB::bind_method(D_METHOD("replace_source_range", "from", "to", "text"), &MarkdownLabel::replace_source_range);
@@ -182,6 +186,7 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("execute_edit_command", "command"), &MarkdownLabel::execute_edit_command);
 	ClassDB::bind_method(D_METHOD("can_execute_edit_command", "command"), &MarkdownLabel::can_execute_edit_command);
 	ClassDB::bind_method(D_METHOD("set_active_block_source_editing", "enabled"), &MarkdownLabel::set_active_block_source_editing);
+	*/
 
 	ClassDB::bind_method(D_METHOD("set_selection_enabled", "enabled"), &MarkdownLabel::set_selection_enabled);
 	ClassDB::bind_method(D_METHOD("is_selection_enabled"), &MarkdownLabel::is_selection_enabled);
@@ -195,9 +200,11 @@ void MarkdownLabel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_drag_and_drop_selection_enabled"), &MarkdownLabel::is_drag_and_drop_selection_enabled);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "drag_and_drop_selection_enabled"), "set_drag_and_drop_selection_enabled", "is_drag_and_drop_selection_enabled");
 
+	/* 暂停 editable 属性，避免从 Inspector 或脚本启用所见即所得编辑
 	ClassDB::bind_method(D_METHOD("set_editable", "enabled"), &MarkdownLabel::set_editable);
 	ClassDB::bind_method(D_METHOD("is_editable"), &MarkdownLabel::is_editable);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "editable"), "set_editable", "is_editable");
+	*/
 
 	ClassDB::bind_method(D_METHOD("set_context_menu_enabled", "enabled"), &MarkdownLabel::set_context_menu_enabled);
 	ClassDB::bind_method(D_METHOD("is_context_menu_enabled"), &MarkdownLabel::is_context_menu_enabled);
@@ -265,6 +272,7 @@ void MarkdownLabel::_bind_methods() {
 
 	ADD_SIGNAL(MethodInfo("link_pressed", PropertyInfo(Variant::STRING, "uri")));
 	ADD_SIGNAL(MethodInfo("text_changed"));
+	/* 暂停仅供所见即所得编辑使用的信号
 	ADD_SIGNAL(MethodInfo("text_edited"));
 	ADD_SIGNAL(MethodInfo("caret_changed", PropertyInfo(Variant::INT, "offset")));
 	ADD_SIGNAL(MethodInfo("selection_changed", PropertyInfo(Variant::INT, "anchor"), PropertyInfo(Variant::INT, "caret")));
@@ -274,6 +282,7 @@ void MarkdownLabel::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("composition_started"));
 	ADD_SIGNAL(MethodInfo("composition_updated", PropertyInfo(Variant::STRING, "text"), PropertyInfo(Variant::VECTOR2I, "selection")));
 	ADD_SIGNAL(MethodInfo("composition_ended", PropertyInfo(Variant::BOOL, "canceled")));
+	*/
 	ADD_SIGNAL(MethodInfo("render_warning", PropertyInfo(Variant::STRING, "message"), PropertyInfo(Variant::INT, "line")));
 	ADD_SIGNAL(MethodInfo("extra_font_size_changed", PropertyInfo(Variant::INT, "font_size")));
 
@@ -282,10 +291,12 @@ void MarkdownLabel::_bind_methods() {
 
 	BIND_ENUM_CONSTANT(MENU_COPY);
 	BIND_ENUM_CONSTANT(MENU_SELECT_ALL);
+	/* 暂停所见即所得编辑菜单命令
 	BIND_ENUM_CONSTANT(MENU_CUT);
 	BIND_ENUM_CONSTANT(MENU_PASTE);
 	BIND_ENUM_CONSTANT(MENU_UNDO);
 	BIND_ENUM_CONSTANT(MENU_REDO);
+	*/
 	BIND_ENUM_CONSTANT(MENU_MAX);
 
 	BIND_ENUM_CONSTANT(ACCESS_RESOURCES);
@@ -296,6 +307,7 @@ void MarkdownLabel::_bind_methods() {
 	BIND_ENUM_CONSTANT(WORD_SELECTION_MODE_TEXT_SERVER);
 	BIND_ENUM_CONSTANT(WORD_SELECTION_MODE_JIEBA);
 
+	/* 暂停表格结构编辑命令常量
 	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_INSERT_ROW_ABOVE);
 	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_INSERT_ROW_BELOW);
 	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_DELETE_ROW);
@@ -305,6 +317,7 @@ void MarkdownLabel::_bind_methods() {
 	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_ALIGN_LEFT);
 	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_ALIGN_CENTER);
 	BIND_ENUM_CONSTANT(EDIT_COMMAND_TABLE_ALIGN_RIGHT);
+	*/
 }
 
 void MarkdownLabel::_validate_property(PropertyInfo& p_property) const {

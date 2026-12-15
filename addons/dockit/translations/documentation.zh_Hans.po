@@ -2889,12 +2889,11 @@ msgstr "源码选区的任一方向端点发生变化时发出。"
 # | append_text], " "[method clear], or [method load_markdown_file]."
 #. doc_classes/MarkdownLabel.xml
 msgid ""
-"Emitted when source text changes through editing, undo/redo, [method set_markdown_text], [method "
-"append_text], [method clear], or [method load_markdown_file]. IME preedit and selection-only "
-"changes do not emit this signal."
+"Emitted when source text changes through [method set_markdown_text], [method append_text], "
+"[method clear], or [method load_markdown_file]. Preview interaction does not modify source text."
 msgstr ""
-"通过编辑、撤销重做、[method set_markdown_text]、[method append_text]、[method clear] 或 [method "
-"load_markdown_file] 修改源码时发出，IME 预编辑和仅改变选区不发出此信号"
+"通过 [method set_markdown_text]、[method append_text]、[method clear] 或 [method load_markdown_file] "
+"修改源码时发出。预览交互不会修改源码。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
@@ -3322,10 +3321,8 @@ msgid "Handles a menu option by its identifier. Use the constants from [enum Men
 msgstr "按标识符处理菜单选项。请使用 [enum MenuItems] 中的常量。"
 
 #. doc_classes/MarkdownLabel.xml
-msgid ""
-"Handles a menu option selection by its identifier. Typically used with the IDs from the [enum "
-"MenuItems] enum."
-msgstr "按标识符处理菜单选项。通常使用 [enum MenuItems] 中定义的 ID。"
+msgid "Handles the Copy and Select All menu options. Use [constant MENU_COPY] or [constant MENU_SELECT_ALL]."
+msgstr "处理复制和全选菜单选项。使用 [constant MENU_COPY] 或 [constant MENU_SELECT_ALL]。"
 
 # | msgid "If [code]true[/code], internal vertical scrolling is active."
 #. doc_classes/RestructuredtextLabel.xml
@@ -5566,9 +5563,8 @@ msgstr "返回目前收集到的打印布局、资源和 PDF 导出限制。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
-"Returns selected rendered text in reading mode, including selected revealed source characters. "
-"When [member editable] is enabled, returns exactly the selected Markdown source characters."
-msgstr "阅读模式返回选中的渲染文本，包括已展开且选中的源码字符；当 [member editable] 启用时，精确返回选中的 Markdown 源码字符"
+"Returns the selected rendered text, including any selected Markdown source characters currently revealed by the layout."
+msgstr "返回选中的渲染文本，包括当前布局显示的已选 Markdown 源码字符。"
 
 #. doc_classes/MarkdownLabel.xml
 msgid ""
@@ -6897,12 +6893,11 @@ msgid ""
 "selected freely. Source hides immediately when neither the trigger grapheme nor the markers are "
 "selected. Cross-block selection includes markers that fall inside its source interval. This "
 "property also temporarily disables HTML, LaTeX, and Mermaid rendering while preserving their "
-"configured values. [member editable] always enables source editing independently of this stored "
-"property."
+"configured values."
 msgstr ""
 "当 Markdown ATX "
 "标题的首个可见字素或标记被选中时显示其源码行，显示源码不会扩大已有选区，新增标记可自由选择；触发字素和标记均未被选中时立即恢复预览；跨块选区包含其源码区间内的标记；此属性还会临时禁用 "
-"HTML、LaTeX 和 Mermaid 渲染并保留原配置值；[member editable] 始终独立启用源码编辑，不受此属性保存值影响"
+"HTML、LaTeX 和 Mermaid 渲染并保留原配置值。"
 
 #. doc_classes/HTMLAnimation.xml
 msgid "Reverses the playback direction on the same layout clock."

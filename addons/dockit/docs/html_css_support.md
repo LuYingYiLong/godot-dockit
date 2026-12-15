@@ -816,4 +816,4 @@ Diagnostics cover declarations reached by the stylesheet parser. For a declarati
 
 ## Markdown source editing
 
-`MarkdownLabel.editable` provides source-based editing. Lists reveal source one item at a time, while tables, images, code blocks and footnotes expand as whole blocks. It temporarily disables HTML, LaTeX and Mermaid rendering, preserving their configured property values. HTML and formulas display as literal source; Mermaid displays as a normal code block. The same rendering override applies while `source_markup_selection_enabled` is enabled. Embedded HTML controls are therefore not interactive in these source modes. See [Markdown editing](markdown_editing.md) for source selections, editing APIs and undo behavior.
+MarkdownLabel's direct preview editing is temporarily disabled. `source_markup_selection_enabled` remains available to reveal heading syntax during selection and continues to temporarily disable HTML, LaTeX and Mermaid rendering while preserving their configured values. For editable Markdown, use a CodeEdit or another source editor alongside MarkdownLabel as a preview. See [Markdown editing](markdown_editing.md) for the current status.

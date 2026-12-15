@@ -2560,7 +2560,7 @@ bool MarkdownLabelCanvas::is_rect_visible(const Rect2& p_rect, const Rect2& p_vi
 }
 
 void MarkdownLabelCanvas::_notification(int p_what) {
-	if (p_what == NOTIFICATION_OS_IME_UPDATE) edit_ime_updated();
+	if (p_what == NOTIFICATION_OS_IME_UPDATE && label != nullptr && label->is_editable()) edit_ime_updated();
 	if (p_what == NOTIFICATION_FOCUS_ENTER && label && label->is_editable()) {
 		reset_edit_caret_blink();
 		set_process_internal(true);

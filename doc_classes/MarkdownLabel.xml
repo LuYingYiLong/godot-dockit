@@ -37,6 +37,7 @@
 				Clears the current text selection.
 			</description>
 		</method>
+		<!-- MarkdownLabel 的所见即所得编辑 API 暂时停用，保留文档以便后续恢复
 		<method name="can_execute_edit_command" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="command" type="int" enum="MarkdownLabel.EditCommand" />
@@ -44,12 +45,14 @@
 				Returns [code]true[/code] if [param command] can run for the current collapsed caret in a table cell.
 			</description>
 		</method>
+		-->
 		<method name="finish_stream">
 			<return type="void" />
 			<description>
 				Flushes any pending incremental parse and layout update. Call this after the last [method append_text] call. Respects [member scroll_following] behavior.
 			</description>
 		</method>
+		<!-- MarkdownLabel 的所见即所得编辑 API 暂时停用，保留文档以便后续恢复
 		<method name="execute_edit_command">
 			<return type="int" enum="Error" />
 			<param index="0" name="command" type="int" enum="MarkdownLabel.EditCommand" />
@@ -57,6 +60,7 @@
 				Executes a table row, column, or alignment command at the current collapsed cell caret. The operation is recorded as one undoable source edit. Returns [constant OK] on success or [constant ERR_INVALID_PARAMETER] when the command is not available.
 			</description>
 		</method>
+		-->
 		<method name="flush_pending_layout">
 			<return type="bool" />
 			<description>
@@ -99,12 +103,14 @@
 				Returns the total content height in pixels, or [code]1.0[/code] if the canvas has not been created yet.
 			</description>
 		</method>
+		<!-- MarkdownLabel 的所见即所得编辑 API 暂时停用，保留文档以便后续恢复
 		<method name="get_edit_context" qualifiers="const">
 			<return type="Dictionary" />
 			<description>
 				Returns the current editing context. The dictionary includes the caret and selection range, [code]source_mode[/code], [code]body_start[/code], [code]body_end[/code], [code]empty_body[/code], and [code]nesting_depth[/code]. It also includes [code]kind[/code], [code]block_type[/code], [code]block_identity[/code], [code]block_start[/code], and [code]block_end[/code] when the caret is inside a Markdown block. A table cell context also includes zero-based [code]row[/code] and [code]column[/code], plus [code]cell_start[/code] and [code]cell_end[/code].
 			</description>
 		</method>
+		-->
 		<method name="get_extra_font_size" qualifiers="const">
 			<return type="int" />
 			<description>
@@ -173,7 +179,7 @@
 		<method name="get_selected_text" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns selected rendered text in reading mode, including selected revealed source characters. When [member editable] is enabled, returns exactly the selected Markdown source characters.
+				Returns the selected rendered text, including any selected Markdown source characters currently revealed by the layout.
 			</description>
 		</method>
 		<method name="get_v_scroll_bar" qualifiers="const">
@@ -284,7 +290,7 @@
 			<return type="void" />
 			<param index="0" name="option" type="int" />
 			<description>
-				Handles a menu option selection by its identifier. Typically used with the IDs from the [enum MenuItems] enum.
+				Handles the Copy and Select All menu options. Use [constant MENU_COPY] or [constant MENU_SELECT_ALL].
 			</description>
 		</method>
 		<method name="refresh">
@@ -457,6 +463,7 @@
 				Sets whether streaming mode is enabled. When [code]true[/code], [method append_text] performs incremental re-parsing for better performance with real-time text output.
 			</description>
 		</method>
+		<!-- MarkdownLabel 的所见即所得编辑 API 暂时停用，保留文档以便后续恢复
 		<method name="set_editable">
 			<return type="void" />
 			<param index="0" name="enabled" type="bool" />
@@ -591,11 +598,14 @@
 			<param index="1" name="arguments" type="Dictionary" />
 			<description>Called by [method execute_named_edit_command]. Return [code]true[/code] when the command was handled; otherwise MarkdownLabel tries its built-in command names.</description>
 		</method>
+		-->
 	</methods>
 	<members>
+		<!-- MarkdownLabel 的所见即所得编辑属性暂时停用
 		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="false">
 			Enables direct Markdown editing. Headings, lists, block quotes, tables, and fenced code blocks remain rendered while their structural markers stay hidden; inline syntax markers follow the existing caret and selection rules. Empty headings, list items, quote lines, and code bodies retain a usable caret line. Table cells support source-aware caret navigation with Tab and Enter; use [method set_active_block_source_editing] to edit a table's full Markdown source. Other complex objects, including images and footnotes, use their existing source-reveal behavior. IME candidates inherit the insertion position's rendered style without expanding the block to source. Candidate text remains literal and marker visibility stays fixed until confirmation or cancellation. Editing uses source character offsets, supports keyboard input, IME, clipboard operations, text drag and drop, and undo/redo. Selection is always available. LaTeX, Mermaid, and HTML rendering are temporarily disabled without changing their stored properties; HTML and formulas remain literal text and Mermaid remains a code block. Enter at the start of a heading inserts a paragraph before the heading; in the middle it moves the suffix into a normal paragraph, and at the end it starts a paragraph below. Enter in an empty heading exits it. Enter continues lists, block quotes, fenced code indentation, and footnote definitions. At the start of a list item's body it inserts an empty item before the original item. An empty top-level list item exits the list; an empty nested item or quote exits one level. In a table, Enter inserts a new row below the current row and retains the column. Shift+Enter inserts a hard break; table cells use [code]&lt;br /&gt;[/code] and code blocks use literal newlines. Each structural Enter operation restores both source and caret through undo and redo. Typing a structural marker such as [code]## [/code], [code]- [/code], [code]1. [/code], or [code]> [/code] creates the corresponding empty rendered block; Backspace at its empty body restores or removes the marker according to the block type. Tab indents a line or moves to the next table cell, and Shift+Tab outdents a line or moves to the previous cell. Deletion changes only selected source characters. Turning editing off cancels unconfirmed IME text and preserves committed edits and undo history. No files are saved automatically.
 		</member>
+		-->
 		<member name="autowrap_mode" type="int" setter="set_autowrap_mode" getter="get_autowrap_mode" enum="TextServer.AutowrapMode" default="3">
 			If set to something other than [constant TextServer.AUTOWRAP_OFF], rendered Markdown text wraps inside the control bounds.
 		</member>
@@ -657,7 +667,7 @@
 			If [code]true[/code], text can be selected with the mouse.
 		</member>
 		<member name="source_markup_selection_enabled" type="bool" setter="set_source_markup_selection_enabled" getter="is_source_markup_selection_enabled" default="false">
-			Reveals a Markdown ATX heading source line when its first visible grapheme or its markup is selected. Revealing does not expand an existing selection; the newly visible markers can be selected freely. Source hides immediately when neither the trigger grapheme nor the markers are selected. Cross-block selection includes markers that fall inside its source interval. This property also temporarily disables HTML, LaTeX, and Mermaid rendering while preserving their configured values. [member editable] always enables source editing independently of this stored property.
+			Reveals a Markdown ATX heading source line when its first visible grapheme or its markup is selected. Revealing does not expand an existing selection; the newly visible markers can be selected freely. Source hides immediately when neither the trigger grapheme nor the markers are selected. Cross-block selection includes markers that fall inside its source interval. This property also temporarily disables HTML, LaTeX, and Mermaid rendering while preserving their configured values.
 		</member>
 		<member name="word_selection_mode" type="int" setter="set_word_selection_mode" getter="get_word_selection_mode" enum="MarkdownLabel.WordSelectionMode" default="0">
 			Controls how double-click selection finds word boundaries. Auto uses Jieba for Simplified Chinese when the optional [code]JiebaSegment[/code] class is available and TextServer for other languages. Jieba mode falls back to TextServer if the class is unavailable.
@@ -685,6 +695,7 @@
 		</member>
 	</members>
 	<signals>
+		<!-- MarkdownLabel 的所见即所得编辑信号暂时停用
 		<signal name="caret_changed">
 			<param index="0" name="offset" type="int" />
 			<description>Emitted when the committed source caret offset changes.</description>
@@ -719,6 +730,7 @@
 			<param index="0" name="canceled" type="bool" />
 			<description>Emitted when an input method composition commits or is canceled.</description>
 		</signal>
+		-->
 		<signal name="extra_font_size_changed">
 			<param index="0" name="font_size" type="int" />
 			<description>
@@ -740,14 +752,16 @@
 		</signal>
 		<signal name="text_changed">
 			<description>
-				Emitted when source text changes through editing, undo/redo, [method set_markdown_text], [method append_text], [method clear], or [method load_markdown_file]. IME preedit and selection-only changes do not emit this signal.
+				Emitted when source text changes through [method set_markdown_text], [method append_text], [method clear], or [method load_markdown_file]. Preview interaction does not modify source text.
 			</description>
 		</signal>
+		<!-- MarkdownLabel 的所见即所得编辑信号暂时停用
 		<signal name="text_edited">
 			<description>
 				Emitted after a user edit, editing API call, undo, or redo changes the source. Also emits [signal text_changed]. External text assignment and IME preedit do not emit this signal.
 			</description>
 		</signal>
+		-->
 	</signals>
 	<constants>
 		<constant name="SOFT_BREAK_SPACE" value="0" enum="SoftBreakMode">
@@ -762,6 +776,7 @@
 		<constant name="MENU_SELECT_ALL" value="1" enum="MenuItems">
 			Context menu item ID for the Select All action.
 		</constant>
+		<!-- 暂停所见即所得编辑菜单常量
 		<constant name="MENU_CUT" value="2" enum="MenuItems">
 			Context menu item ID for the Cut editing action.
 		</constant>
@@ -774,6 +789,7 @@
 		<constant name="MENU_REDO" value="5" enum="MenuItems">
 			Context menu item ID for the Redo editing action.
 		</constant>
+		-->
 		<constant name="MENU_MAX" value="6" enum="MenuItems">
 			Represents the total number of menu items. Used for bounds checking.
 		</constant>
@@ -795,6 +811,7 @@
 		<constant name="WORD_SELECTION_MODE_JIEBA" value="2" enum="WordSelectionMode">
 			Uses Jieba when available and falls back to TextServer otherwise.
 		</constant>
+		<!-- 暂停所见即所得编辑表格命令常量
 		<constant name="EDIT_COMMAND_TABLE_INSERT_ROW_ABOVE" value="0" enum="EditCommand">
 			Inserts a body row above the current table row. At the header row, inserts a new header row.
 		</constant>
@@ -822,5 +839,6 @@
 		<constant name="EDIT_COMMAND_TABLE_ALIGN_RIGHT" value="8" enum="EditCommand">
 			Sets the current table column alignment to right.
 		</constant>
+		-->
 	</constants>
 </class>

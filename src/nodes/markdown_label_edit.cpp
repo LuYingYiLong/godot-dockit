@@ -270,42 +270,13 @@ namespace {
 }
 
 void MarkdownLabel::set_editable(bool p_enabled) {
-	if (editable == p_enabled) return;
-	ensure_controls();
-	canvas->close_edit_ime();
-	canvas->edit_dragging = false;
-	canvas->edit_preferred_x.reset(); canvas->edit_caret_trailing_affinity = false; canvas->edit_caret_visual_line = -1;
-	canvas->layout_document.end_edit_marker_latch();
-	if (p_enabled) {
-		canvas->flush_pending_layout(); canvas->rebuild_layout();
-		const int64_t anchor = canvas->layout_document.source_caret_at_rendered(canvas->selection_anchor,
-			canvas->edit_anchor_source_prefer_following);
-		const int64_t caret = canvas->layout_document.source_caret_at_rendered(canvas->selection_caret,
-			canvas->edit_caret_source_prefer_following);
-		raw_text = dockit::MarkdownEditController::normalize(raw_text);
-		if (canvas->editor.text != raw_text) canvas->editor.reset(raw_text);
-		canvas->editor.select(anchor, caret);
-		canvas->html_interaction.cancel(); canvas->html_interaction.blur();
-	}
-	editable = p_enabled;
-	canvas->edit_parsed_options = UINT32_MAX;
-	canvas->raw_text = raw_text;
-	canvas->reset_source_line_starts();
-	canvas->edit_active = p_enabled && canvas->has_focus();
-	canvas->set_focus_mode(p_enabled ? Control::FOCUS_ALL : Control::FOCUS_CLICK);
-	canvas->mark_layout_dirty();
-	canvas->rebuild_layout();
-	if (!p_enabled) {
-		canvas->selection_anchor = canvas->layout_document.rendered_offset_at(canvas->editor.anchor,
-			canvas->edit_anchor_source_prefer_following);
-		canvas->selection_caret = canvas->layout_document.rendered_offset_at(canvas->editor.caret,
-			canvas->edit_caret_source_prefer_following);
-	}
-	notify_property_list_changed();
+	(void)p_enabled;
+	// 暂停 Markdown 所见即所得编辑，防止内部输入管线被启用
+	editable = false;
 }
 
 bool MarkdownLabel::is_editable() const {
-	return editable;
+	return false;
 }
 
 void MarkdownLabel::insert_text_at_caret(const String& p_text) {
