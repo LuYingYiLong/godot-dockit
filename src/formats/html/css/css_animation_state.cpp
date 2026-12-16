@@ -259,6 +259,17 @@ namespace dockit::css {
 		}
 	}
 
+	bool AnimationState::has_layout_affecting_overrides() const {
+		for (const auto& node : overrides) {
+			for (const auto& pseudo : node.second) {
+				for (const auto& property : pseudo.second) {
+					if (animated_property_affects_layout(property.first)) return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	const property_value* AnimationState::find(const element* element, string_id name) const {
 		const auto pseudo = animation_pseudo(*element);
 		const auto owner = pseudo == empty_id ? nullptr : element->parent();

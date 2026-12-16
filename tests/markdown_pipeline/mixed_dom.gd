@@ -197,6 +197,24 @@ func _run() -> void:
 	_check(body.get_children().size() == 2, "Issue #5: outside paragraph was assigned to the div")
 	_check(label.get_rendered_html().contains("Outside <strong>Markdown</strong>"), "Markdown after a closed HTML container was lost")
 	await _compare(label, issue_source, "Issue #5")
+	var inline_html_source: String = "Inline <span id='inline-raw'>HTML</span> remains nested.\n\nTail paragraph."
+	var inline_html_label: MarkdownLabel = _label(inline_html_source)
+	await _settle()
+	var inline_html_layout: HTMLLayout = inline_html_label.get_html_layout()
+	var inline_span: HTMLElement = inline_html_layout.get_body().query_selector("#inline-raw")
+	_check(inline_span != null, "Self-contained raw inline HTML was not parsed")
+	var inline_parent: HTMLNode
+	if inline_span != null:
+		inline_parent = inline_span.get_parent_node()
+	inline_html_label.text = inline_html_source.replace("Tail paragraph.", "Updated tail paragraph.")
+	await _settle()
+	var retained_inline_span: HTMLElement = inline_html_layout.get_body().query_selector("#inline-raw")
+	_check(retained_inline_span == inline_span, "Local Markdown update replaced an unchanged raw inline element")
+	if retained_inline_span != null:
+		_check(retained_inline_span.get_parent_node() == inline_parent, "Local Markdown update moved inline HTML out of its paragraph")
+	if inline_parent != null:
+		_check((inline_parent as HTMLElement).get_tag_name() == "p", "Raw inline HTML lost its paragraph parent")
+	inline_html_label.queue_free()
 	var drag_label: MarkdownLabel = _label("Drag selected text")
 	var drag_result: Dictionary = await _try_drag_selected_text(drag_label, true)
 	_check(drag_result.dragging and drag_result.data == "Selected Markdown text for dragging",

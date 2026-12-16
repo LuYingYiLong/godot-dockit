@@ -29,7 +29,31 @@ namespace litehtml
 			uint64_t revision = 1;
 			std::function<void(element&, unsigned)> notify;
 		};
+		struct BlockLayoutCache {
+			uint64_t revision = 0;
+			uint64_t document_revision = 0;
+			pixel_t x = 0;
+			pixel_t y = 0;
+			pixel_t width = 0;
+			pixel_t render_width = 0;
+			pixel_t height = 0;
+			containing_block_context::cbc_value_type width_type = containing_block_context::cbc_value_type_auto;
+			containing_block_context::cbc_value_type render_width_type = containing_block_context::cbc_value_type_auto;
+			containing_block_context::cbc_value_type height_type = containing_block_context::cbc_value_type_auto;
+			int context_idx = 0;
+			uint32_t size_mode = 0;
+			rendered_width result;
+			position pos;
+			margins margin_values;
+			margins padding;
+			margins borders;
+			pixel_t relative_offset_x = 0;
+			pixel_t relative_offset_y = 0;
+			bool valid = false;
+		};
 		std::shared_ptr<DOMMutationState> dom_mutation;
+		BlockLayoutCache m_block_layout_cache;
+		uint64_t m_layout_subtree_revision = 1;
 		std::shared_ptr<element> shadow_tree;
 		std::weak_ptr<element> shadow_host;
 		std::weak_ptr<element> assigned_slot;
@@ -44,9 +68,11 @@ namespace litehtml
 			return parent();
 		}
 		uint64_t mutation_revision() const { return dom_mutation ? dom_mutation->revision : 1; }
+		uint64_t layout_subtree_revision() const { return m_layout_subtree_revision; }
 		void note_dom_change(unsigned flags) {
 			if (!dom_mutation) return; // Initial parsing and cloning establish a fresh baseline.
 			++dom_mutation->revision;
+			for (auto node = shared_from_this(); node; node = node->parent()) ++node->m_layout_subtree_revision;
 			if (dom_mutation->notify) dom_mutation->notify(*this, flags);
 		}
 		typedef std::shared_ptr<element>		ptr;

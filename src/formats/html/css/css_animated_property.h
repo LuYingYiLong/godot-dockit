@@ -23,15 +23,21 @@ namespace dockit::css {
 		unit_interval,
 		font_weight
 	};
+	enum class AnimatedImpact {
+		paint,
+		layout
+	};
 	struct AnimatedProperty {
 		litehtml::string_id name;
 		AnimatedValue(*read)(const ComputedStyle&);
 		AnimatedRange range = AnimatedRange::non_negative;
 		bool distinguish_number = false;
+		AnimatedImpact impact = AnimatedImpact::layout;
 	};
 
 	// 读取和计算 CSS 动画属性
 	const std::vector<AnimatedProperty>& animated_properties();									// 获取支持动画的 CSS 属性列表
+	bool animated_property_affects_layout(litehtml::string_id p_name);
 	AnimatedValues read_animated_values(const ComputedStyle& style);							// 读取动画值
 	bool equal_animated_value(
 		const AnimatedProperty& property,

@@ -368,6 +368,7 @@ struct HTMLLayout::State {
 	bool css_property_names_dirty = true;
 	std::vector<std::string> css_property_names;
 	bool has_css_transitions = false;
+	bool animation_layout_overrides_active = false;
 	bool print_media = false;
 	bool embedded_block = false;
 
@@ -1252,11 +1253,12 @@ void HTMLLayout::dom_text_mutated() {
 	else queue_reflow();
 }
 
-void HTMLLayout::compute_document_styles() {
+void HTMLLayout::compute_document_styles(bool p_invalidate_layout_cache) {
 	LayoutStats::Scope timing(statistics(), LayoutStats::STYLE);
 	state->text_only_update = false;
 	dom_mutated();
 	const auto& document = state->dom->get_document();
+	if (p_invalidate_layout_cache) document->invalidate_layout_cache();
 	document->invalidate_measurements();
 	DocumentAdapter::compute_styles(*document);
 }
@@ -1272,6 +1274,7 @@ void HTMLLayout::restyle_document() {
 	state->text_only_update = false;
 	dom_mutated();
 	const auto& document = state->dom->get_document();
+	document->invalidate_layout_cache();
 	document->invalidate_measurements();
 	// Restyling may reconstruct generated content and the render tree.
 	LayoutStats::Scope tree_timing(statistics(), LayoutStats::RENDER_TREE);
@@ -1290,9 +1293,9 @@ Error HTMLLayout::prepare_viewport_styles(const Vector2i& p_media_size) {
 	update_preferred_color_scheme();
 	const auto& document = state->dom->get_document();
 	if (!document || state->parse_error != OK || !state->container) return layout(p_media_size);
-	// Container queries and transitions need the original measurement/capture sequence.
-	if (state->has_css_transitions || state->animations.active() || state->transitions.active() ||
-		state->sampling_transitions || state->transitions.has_overrides() || state->animations.has_overrides() ||
+	// Active tracks and container queries need the complete layout path.
+	if (state->sampling_transitions || state->transitions.has_layout_affecting_overrides() ||
+		state->animations.has_layout_affecting_overrides() ||
 		DocumentAdapter::has_container_dependencies(*document)) return layout(p_media_size);
 	if (can_reuse_viewport_layout(p_media_size)) return OK;
 	try {
@@ -1314,7 +1317,7 @@ Error HTMLLayout::prepare_viewport_styles(const Vector2i& p_media_size) {
 		state->viewport_styles_prepared = true;
 		state->prepared_viewport_units = p_media_size;
 		if (uses_document_viewport) state->viewport_overflow = DocumentAdapter::propagate_viewport_overflow(*document);
-		if (state->has_css_transitions || DocumentAdapter::has_container_dependencies(*document)) return layout(p_media_size);
+		if (DocumentAdapter::has_container_dependencies(*document)) return layout(p_media_size);
 		return OK;
 	}
 	catch (const std::exception& error) {
@@ -1619,7 +1622,7 @@ Error HTMLLayout::reflow(const Vector2i& p_viewport_size, const Vector2i& p_medi
 			continue;
 		}
 		state->geometry.clear();
-		compute_document_styles();
+		compute_document_styles(false);
 		rebuild_render_tree();
 	}
 	const double width = std::ceil(overflow.x);
@@ -1784,6 +1787,7 @@ void HTMLLayout::remote_image_completed(const String& p_url, const Ref<Texture2D
 		layout->repaint_input();
 		return;
 	}
+	if (const auto& document = state.dom->get_document()) document->invalidate_layout_cache();
 	layout->queue_resource_layout();
 }
 
@@ -2536,6 +2540,24 @@ void HTMLLayout::sample_css_animations(bool p_force) {
 	auto& current = *state;
 	const auto previous_size = current.content_size;
 	current.sampling_transitions = true;
+	const double now = animation_clock_time();
+	current.transitions.sample(now);
+	current.animations.sample(now);
+	const bool layout_overrides = current.transitions.has_layout_affecting_overrides() ||
+		current.animations.has_layout_affecting_overrides();
+	const bool layout_required = layout_overrides || current.animation_layout_overrides_active;
+	current.animation_layout_overrides_active = layout_overrides;
+	if (layout_required) current.dom->get_document()->invalidate_layout_cache();
+	current.container->set_transition_state(current.transitions.has_overrides() ? &current.transitions : nullptr);
+	current.container->set_animation_state(current.animations.has_overrides() ? &current.animations : nullptr);
+	if (!layout_required) {
+		current.sampling_transitions = false;
+		repaint_input();
+		update_transition_subscription();
+		dispatch_css_animation_events();
+		if (current.transition_callback.is_valid()) current.transition_callback.call(false);
+		return;
+	}
 	current.pending_update = State::Update::LAYOUT;
 	const auto result = layout_viewport(current.viewport_size, current.media_viewport_size, current.viewport_unit_size);
 	current.sampling_transitions = false;
@@ -4230,12 +4252,14 @@ dockit::HTMLHoverUpdate HTMLLayout::update_hover(const std::optional<Vector2>& p
 		mark_styles_pending();
 		return dockit::HTMLHoverUpdate::layout;
 	}
-	if (state->has_css_transitions || state->transitions.active() || state->transitions.has_overrides() ||
-		state->animations.active()) {
-		// Let reflow capture the pre-hover values before recomputing transition targets.
+	if (state->transitions.active() || state->transitions.has_overrides() || state->animations.active()) {
+		// An active track can reverse or change target, so let reflow capture its current value.
 		mark_styles_pending();
 		return dockit::HTMLHoverUpdate::layout;
 	}
+	auto before_transition = state->has_css_transitions
+		? dockit::css::TransitionState::capture(document->root())
+		: dockit::css::TransitionState::Snapshot();
 	litehtml::position::vector redraw_boxes;
 	bool layout_required = false;
 	bool viewport_style_required = false;
@@ -4247,12 +4271,35 @@ dockit::HTMLHoverUpdate HTMLLayout::update_hover(const std::optional<Vector2>& p
 	if (!styles_changed) return dockit::HTMLHoverUpdate::state_changed;
 	layout_required |= viewport_style_required;
 	if (layout_required) {
+		document->invalidate_layout_cache();
+		if (state->has_css_transitions) state->animation_underlying = std::move(before_transition);
 		rebuild_render_tree();
 		state->pending_update = State::Update::HOVER_LAYOUT;
 		state->hover_viewport_style_changed = viewport_style_required;
 		state->hover_layout_active = true;
 		state->anchors.clear();
 		return dockit::HTMLHoverUpdate::layout;
+	}
+	if (state->has_css_transitions) {
+		const double now = animation_clock_time();
+		state->transitions.commit(document->root(), before_transition, now,
+			[this](const litehtml::element& p_element, const litehtml::css_transform_list& p_sample) {
+				return state->geometry.can_interpolate_transform(p_element, p_sample);
+			});
+		state->animations.commit(document, now);
+		state->container->set_transition_state(state->transitions.has_overrides() ? &state->transitions : nullptr);
+		state->container->set_animation_state(state->animations.has_overrides() ? &state->animations : nullptr);
+		const bool animated_layout = state->transitions.has_layout_affecting_overrides() ||
+			state->animations.has_layout_affecting_overrides();
+		if (animated_layout) {
+			document->invalidate_layout_cache();
+			state->animation_underlying = std::move(before_transition);
+			state->animation_layout_overrides_active = true;
+			mark_styles_pending();
+			return dockit::HTMLHoverUpdate::layout;
+		}
+		update_transition_subscription();
+		dispatch_css_animation_events();
 	}
 	repaint_input();
 	return dockit::HTMLHoverUpdate::paint_only;
@@ -4499,6 +4546,7 @@ void HTMLLayout::clear() {
 	state->hover_viewport_style_changed = false;
 	state->hover_layout_active = false;
 	state->has_css_transitions = false;
+	state->animation_layout_overrides_active = false;
 	state->css_property_names.clear();
 	state->css_property_names_dirty = true;
 	state->implicit_empty_document = false;

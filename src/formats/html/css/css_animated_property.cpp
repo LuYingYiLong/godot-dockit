@@ -105,14 +105,15 @@ namespace dockit::css {
 
 	const std::vector<AnimatedProperty>& animated_properties() {
 		using Range = AnimatedRange;
+		using Impact = AnimatedImpact;
 		static const std::vector<AnimatedProperty> properties{
-			{ _id("opacity"), [](const ComputedStyle& css) -> AnimatedValue { return static_cast<float>(css.get_opacity()); }, Range::unit_interval },
-			{ _color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_color(); } },
-			{ _background_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_bg().m_color.resolve(css.get_color()); } },
-			{ _border_top_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_borders().top.color.resolve(css.get_color()); } },
-			{ _border_right_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_borders().right.color.resolve(css.get_color()); } },
-			{ _border_bottom_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_borders().bottom.color.resolve(css.get_color()); } },
-			{ _border_left_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_borders().left.color.resolve(css.get_color()); } },
+			{ _id("opacity"), [](const ComputedStyle& css) -> AnimatedValue { return static_cast<float>(css.get_opacity()); }, Range::unit_interval, false, Impact::paint },
+			{ _color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_color(); }, Range::non_negative, false, Impact::paint },
+			{ _background_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_bg().m_color.resolve(css.get_color()); }, Range::non_negative, false, Impact::paint },
+			{ _border_top_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_borders().top.color.resolve(css.get_color()); }, Range::non_negative, false, Impact::paint },
+			{ _border_right_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_borders().right.color.resolve(css.get_color()); }, Range::non_negative, false, Impact::paint },
+			{ _border_bottom_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_borders().bottom.color.resolve(css.get_color()); }, Range::non_negative, false, Impact::paint },
+			{ _border_left_color_, [](const ComputedStyle& css) -> AnimatedValue { return css.get_borders().left.color.resolve(css.get_color()); }, Range::non_negative, false, Impact::paint },
 			{ _width_, read_computed<&ComputedStyle::get_width> },
 			{ _height_, read_computed<&ComputedStyle::get_height> },
 			{ _min_width_, read_computed<&ComputedStyle::get_min_width> },
@@ -177,13 +178,21 @@ namespace dockit::css {
 			{ _id("text-underline-offset"), read_computed<&ComputedStyle::get_text_underline_offset>, Range::unrestricted },
 			{ _text_decoration_color_, [](const ComputedStyle& css) -> AnimatedValue {
 				return css.get_text_decoration_color().resolve(css.get_color());
-			} },
+			}, Range::non_negative, false, Impact::paint },
 			{ _text_emphasis_color_, [](const ComputedStyle& css) -> AnimatedValue {
 				return css.get_text_emphasis_color().resolve(css.get_color());
-			} },
+			}, Range::non_negative, false, Impact::paint },
 			{ _transform_, read_computed<&ComputedStyle::get_transforms> },
 		};
 		return properties;
+	}
+
+	bool animated_property_affects_layout(string_id p_name) {
+		const auto& properties = animated_properties();
+		const auto found = std::find_if(properties.begin(), properties.end(), [p_name](const AnimatedProperty& p_property) {
+			return p_property.name == p_name;
+		});
+		return found == properties.end() || found->impact == AnimatedImpact::layout;
 	}
 
 	AnimatedValues read_animated_values(const ComputedStyle& css) {

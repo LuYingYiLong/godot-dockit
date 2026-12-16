@@ -82,6 +82,7 @@ struct MarkdownSourceBlock {
 	std::vector<MarkdownNodeSource> text_sources;
 	godot::Ref<HTMLElement> element;
 	std::vector<godot::Ref<HTMLNode>> nodes;
+	std::vector<godot::Ref<HTMLNode>> source_nodes;
 	std::vector<MarkdownFootnoteDefinition> footnotes;
 	std::vector<godot::String> footnote_references;
 	std::vector<MarkdownSourceInlineImage> inline_images;
@@ -167,7 +168,8 @@ class MarkdownLayoutDocument {
 	int32_t retained_nodes = 0;
 	godot::Vector2i last_viewport_size;
 	bool has_last_viewport_size = false;
-	bool previous_has_raw_html = false;
+	bool previous_has_connected_raw_html = false;
+	bool source_map_requires_full = false;
 	bool editable_mode = false;
 	std::optional<TextCompositionSession> edit_composition;
 	std::optional<godot::Vector2i> composition_reveal_selection;

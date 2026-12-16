@@ -223,7 +223,7 @@ class HTMLLayout : public godot::RefCounted {
 	godot::Error reflow(const godot::Vector2i& p_viewport_size, const godot::Vector2i& p_media_size,
 		const godot::Vector2i& p_viewport_unit_size);
 	void record_paint();
-	void compute_document_styles();
+	void compute_document_styles(bool p_invalidate_layout_cache = true);
 	void restyle_document();
 	void rebuild_render_tree();
 	void dom_mutated();

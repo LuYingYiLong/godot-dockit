@@ -200,6 +200,21 @@ func _run() -> void:
 	_check(layout.is_layout_statistics_enabled(), "Clear disabled statistics")
 	_check(layout.layout(viewport_size) != OK, "Layout before parse succeeded")
 
+	var block_cache: HTMLLayout = _make_layout(
+		"<style>body{margin:0}.cached{display:flow-root}</style><div id='first' class='cached'>Alpha</div><div id='second' class='cached'>Bravo</div>",
+		viewport_size)
+	var cached_sibling: HTMLElement = block_cache.get_element_by_id("second")
+	var cached_sibling_rect: Rect2 = cached_sibling.get_bounding_rect()
+	block_cache.reset_layout_statistics()
+	var first_text: HTMLTextNode = block_cache.get_element_by_id("first").get_first_child() as HTMLTextNode
+	first_text.set_data("Delta")
+	_check(block_cache.layout(viewport_size) == OK, "Block-cache mutation layout failed")
+	stats = block_cache.get_layout_statistics()
+	if not _reference:
+		_check(stats.layout_block_reuse_count > 0, "Unchanged flow-root sibling did not reuse its block layout")
+	_check(cached_sibling.get_bounding_rect().is_equal_approx(cached_sibling_rect), "Block-cache reuse moved an unchanged sibling")
+	_compare(block_cache, "<style>body{margin:0}.cached{display:flow-root}</style><div id='first' class='cached'>Delta</div><div id='second' class='cached'>Bravo</div>", viewport_size, ["first", "second",])
+
 	var fixtures: PackedStringArray = [
 		"<style>body{margin:0}#a{width:50vw;height:20vh}#b{display:grid;grid-template-columns:min-content 1fr}</style><div id='a'>Viewport</div><div id='b'><span>Grid min content</span><span>Cell</span></div>",
 		"<style>#a{container-type:inline-size;width:220px}@container(min-width:200px){#b{font-size:28px}}</style><div id='a'><div id='b'>Container query</div></div>",
@@ -217,7 +232,7 @@ func _run() -> void:
 	label.size = Vector2(viewport_size)
 	label.set_layout_statistics_enabled(true)
 	get_root().add_child(label)
-	label.text = "<style>body{margin:0}#measure{width:max-content}#hover:hover{color:red}</style><div id='measure'>Intrinsic measurement</div><div id='hover'>Hover text</div><div id='tall' style='height:900px'>Tail</div>"
+	label.text = "<style>body{margin:0}#measure{width:max-content}#hover{transition:color 0.08s linear}#hover:hover{color:red}</style><div id='measure'>Intrinsic measurement</div><div id='hover'>Hover text</div><div id='tall' style='height:900px'>Tail</div>"
 	await process_frame
 	await process_frame
 	stats = label.get_layout_statistics()
@@ -255,11 +270,13 @@ func _run() -> void:
 	get_root().push_input(motion, true)
 	await process_frame
 	await process_frame
+	await create_timer(0.16).timeout
 	RenderingServer.force_draw()
 	stats = label.get_layout_statistics()
 	_check(label.get_computed_style_property(label.get_element_by_id("hover"), "color") == "rgb(255, 0, 0)", "Color hover did not run")
 	_check(stats.paint_count > 0, "Hover did not repaint")
 	_check(stats.layout_count == 0 and stats.geometry_count == 0, "Color hover caused layout or geometry rebuild")
+	_check(stats.layout_block_reuse_count == 0, "Paint-only hover unnecessarily visited block layout")
 	if not _reference:
 		_check(stats.text_index_count == 0 and stats.anchors_count == 0, "Color hover rebuilt text or anchors")
 		_check(stats.paint_resource_reuse_count > 0, "Redraw did not reuse canvas drawing resources")

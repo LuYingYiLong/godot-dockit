@@ -118,6 +118,15 @@ namespace dockit::css {
 		}
 	}
 
+	bool TransitionState::has_layout_affecting_overrides() const {
+		for (const auto& entry : overrides) {
+			for (const auto& property : entry.second) {
+				if (animated_property_affects_layout(property.first)) return true;
+			}
+		}
+		return false;
+	}
+
 	std::vector<uint64_t> TransitionState::list(const element* target, double now) const {
 		std::vector<uint64_t> result;
 		for (const auto& [weak, entries] : running) {

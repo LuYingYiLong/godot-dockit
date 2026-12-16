@@ -98,9 +98,43 @@ namespace {
 		}
 		return false;
 	}
+	bool has_connected_raw_html(const std::vector<MarkdownSourceBlock>& p_blocks) {
+		static const std::unordered_set<std::string> void_tags{
+			"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
+		};
+		std::vector<std::string> open_tags;
+		bool connected = false;
+		for (size_t index = 0; index < p_blocks.size(); ++index) {
+			const std::string html = p_blocks[index].html.utf8().get_data();
+			for (size_t cursor = 0; cursor < html.size();) {
+				if (html[cursor] != '<') {
+					++cursor;
+					continue;
+				}
+				MarkdownHTMLTag tag;
+				if (!scan_markdown_html_tag(html, cursor, tag)) {
+					++cursor;
+					continue;
+				}
+				cursor = tag.end;
+				if (tag.closing) {
+					const auto match = std::find(open_tags.rbegin(), open_tags.rend(), tag.name);
+					if (match != open_tags.rend()) open_tags.erase(std::next(match).base(), open_tags.end());
+				}
+				else if (!tag.self_closing && void_tags.find(tag.name) == void_tags.end()) {
+					open_tags.push_back(std::move(tag.name));
+				}
+			}
+			if (!open_tags.empty() && (p_blocks[index].type == MARKDOWN_BLOCK_HTML || index + 1 < p_blocks.size())) {
+				connected = true;
+			}
+		}
+		return connected;
+	}
 	Rect2 source_bounds(const MarkdownSourceBlock& p_block) {
 		Rect2 bounds;
-		for (const auto& node : p_block.nodes) {
+		const auto& nodes = p_block.source_nodes.empty() ? p_block.nodes : p_block.source_nodes;
+		for (const auto& node : nodes) {
 			const Ref<HTMLElement> element = node;
 			if (element.is_null()) continue;
 			const Rect2 rect = element->get_bounding_rect();
@@ -1550,6 +1584,7 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 			block.id = previous_blocks[i].id;
 			block.element = std::move(previous_blocks[i].element);
 			block.nodes = std::move(previous_blocks[i].nodes);
+			block.source_nodes = std::move(previous_blocks[i].source_nodes);
 			block.text_sources = std::move(previous_blocks[i].text_sources);
 			const int64_t delta = block.source_start - previous_blocks[i].source_start;
 			if (delta != 0) for (auto& text : block.text_sources) for (auto& offset : text.offsets) if (offset >= 0) offset += delta;
@@ -1624,8 +1659,11 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		p_theme.color.scrollbar_hover, p_theme.color.scrollbar_pressed);
 	const auto body = layout->get_body();
 	const bool has_raw_html = p_options.parse_html && p_source.contains("<");
+	const bool has_connected_html = has_raw_html && has_connected_raw_html(blocks);
 	const bool reference = OS::get_singleton()->get_environment("DOCKIT_MARKDOWN_FULL_BUILD") == "1";
-	const bool full_tree = reset || has_raw_html || previous_has_raw_html || reference;
+	const bool full_tree = reset || has_connected_html || previous_has_connected_raw_html || reference;
+	// DOM 构建可以局部处理自包含 HTML，但原始 HTML 的文本边界仍需完整重算
+	source_map_requires_full = full_tree || has_raw_html;
 	// 原始 HTML 的结束条件属于 Markdown 语法，实际嵌套由同一次 HTML 树构建处理
 	struct ParsedGroup {
 		String html;
@@ -1650,7 +1688,12 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		fragments.push_back(fragment);
 		candidates = fragment->get_child_nodes();
 		groups.push_back(std::move(group));
-		for (auto& block : blocks) { block.nodes.clear(); block.element.unref(); block.text_sources.clear(); }
+		for (auto& block : blocks) {
+			block.nodes.clear();
+			block.source_nodes.clear();
+			block.element.unref();
+			block.text_sources.clear();
+		}
 	}
 	else {
 		// 仅对不含原始 HTML 的独立正文块走局部解析，稳定前缀直接复用
@@ -1712,7 +1755,11 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 			if (block_at == group.block_starts.begin()) continue;
 			const size_t index = group.first_block + size_t(std::distance(group.block_starts.begin(), block_at) - 1);
 			auto& block = blocks[index];
-			if (full_tree && (node->get_parent_node() == body || (has_raw_html && node->get_node_type() == HTMLNode::ELEMENT_NODE))) block.nodes.push_back(node);
+			if (full_tree && node->get_parent_node() == body) block.nodes.push_back(node);
+			if (full_tree && (node->get_parent_node() == body ||
+				(has_raw_html && node->get_node_type() == HTMLNode::ELEMENT_NODE))) {
+				block.source_nodes.push_back(node);
+			}
 			if (block.element.is_null()) block.element = Ref<HTMLElement>(node);
 			if (node->get_node_type() != HTMLNode::TEXT_NODE) continue;
 			std::vector<int64_t> slice(group.origins.begin() + first, group.origins.begin() + end);
@@ -1725,6 +1772,7 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 	if (!full_tree) {
 		for (auto& block : blocks) {
 			for (auto& node : block.nodes) if (const auto found = matched.find(node.ptr()); found != matched.end()) node = found->second;
+			for (auto& node : block.source_nodes) if (const auto found = matched.find(node.ptr()); found != matched.end()) node = found->second;
 			for (auto& text : block.text_sources) if (const auto found = matched.find(text.node.ptr()); found != matched.end()) text.node = found->second;
 			if (!block.nodes.empty()) block.element = Ref<HTMLElement>(block.nodes.front());
 		}
@@ -1734,7 +1782,7 @@ Error MarkdownLayoutDocument::update(const std::vector<MarkdownBlock>& p_blocks,
 		stats->counts[HTMLLayoutStatistics::MARKDOWN_RETAINED_NODE] += retained_nodes;
 		stats->counts[HTMLLayoutStatistics::MARKDOWN_REBUILT_NODE] += rebuilt_nodes;
 	}
-	previous_has_raw_html = has_raw_html;
+	previous_has_connected_raw_html = has_connected_html;
 	previous_render_options = render_options;
 	needs_reset = false;
 	mapping_source = String();
@@ -1801,7 +1849,7 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 	}
 	bool incremental_source_map = p_prefix_block_count > 0 &&
 		p_prefix_block_count < static_cast<int32_t>(source_blocks.size()) && !edit_composition &&
-		!HTMLLayoutStatistics::reference_mode() && !previous_has_raw_html;
+		!HTMLLayoutStatistics::reference_mode() && !source_map_requires_full;
 	for (const MarkdownSourceBlock& block : source_blocks) {
 		if (!block.footnotes.empty()) incremental_source_map = false;
 	}
@@ -1809,11 +1857,21 @@ void MarkdownLayoutDocument::rebuild_source_map(const String& p_source, const st
 		p_prefix_block_count < static_cast<int32_t>(source_blocks.size())) {
 		--p_prefix_block_count;
 	}
-	const int32_t dirty_line = p_prefix_block_count == 0
+	int32_t dirty_line = p_prefix_block_count == 0
 		? 0
 		: p_prefix_block_count < static_cast<int32_t>(source_blocks.size())
 			? CLAMP(source_blocks[p_prefix_block_count].line, 0, static_cast<int32_t>(p_line_starts.size()) - 1)
 			: std::min(previous_line_count, static_cast<int32_t>(p_line_starts.size()));
+	if (incremental_source_map) {
+		// A newly appended block also changes separator-line fallbacks before its start.
+		while (dirty_line > 0) {
+			const int64_t line_start = p_line_starts[dirty_line - 1];
+			const int64_t line_end = dirty_line < static_cast<int32_t>(p_line_starts.size())
+				? p_line_starts[dirty_line] - 1 : p_source.length();
+			if (!p_source.substr(line_start, std::max<int64_t>(0, line_end - line_start)).strip_edges().is_empty()) break;
+			--dirty_line;
+		}
+	}
 	int64_t dirty_rendered_offset = 0;
 	int64_t dirty_source_offset = 0;
 	if (incremental_source_map) {
@@ -2462,7 +2520,8 @@ void MarkdownLayoutDocument::clear() {
 	source_open_attributes.clear();
 	task_checked_icon_id = 0; task_unchecked_icon_id = 0;
 	has_last_viewport_size = false;
-	previous_has_raw_html = false;
+	previous_has_connected_raw_html = false;
+	source_map_requires_full = false;
 	edit_selection.reset();
 	set_edit_composition(std::nullopt);
 	source_editing_range.reset();

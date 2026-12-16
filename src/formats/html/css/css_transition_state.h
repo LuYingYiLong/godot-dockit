@@ -55,6 +55,7 @@ namespace dockit::css {
 		void sample(double now);																// 更新过渡在指定时刻的属性值
 		bool active() const { return playing; }													// 检查当前动画是否仍在播放
 		bool has_overrides() const { return !overrides.empty(); }								// 检查当前动画是否具有样式覆盖项
+		bool has_layout_affecting_overrides() const;
 		const litehtml::property_value* find(
 			const litehtml::element* element,
 			litehtml::string_id name

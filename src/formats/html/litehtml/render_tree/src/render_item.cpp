@@ -145,6 +145,59 @@ litehtml::rendered_width litehtml::render_item::render(pixel_t x, pixel_t y,
 													   const containing_block_context& containing_block_size,
 													   formatting_context* fmt_ctx, bool second_pass)
 {
+	const bool cacheable_block = !second_pass && !dockit::HTMLLayoutStatistics::reference_mode() &&
+		src_el()->tag() != _fieldset_ &&
+		src_el()->is_block_formatting_context() && src_el()->in_normal_flow() &&
+		(src_el()->css().get_display() == display_block || src_el()->css().is_flow_root()) &&
+		src_el()->css().get_float() == float_none &&
+		src_el()->css().get_position() == element_position_static && !src_el()->css().is_scroll_container() &&
+		(containing_block_size.width.type == containing_block_context::cbc_value_type_auto ||
+			containing_block_size.width.type == containing_block_context::cbc_value_type_absolute) &&
+		(containing_block_size.render_width.type == containing_block_context::cbc_value_type_auto ||
+			containing_block_size.render_width.type == containing_block_context::cbc_value_type_absolute) &&
+		(containing_block_size.height.type == containing_block_context::cbc_value_type_auto ||
+			containing_block_size.height.type == containing_block_context::cbc_value_type_absolute) &&
+		containing_block_size.min_width.type == containing_block_context::cbc_value_type_none &&
+		containing_block_size.max_width.type == containing_block_context::cbc_value_type_none &&
+		containing_block_size.min_height.type == containing_block_context::cbc_value_type_none &&
+		containing_block_size.max_height.type == containing_block_context::cbc_value_type_none &&
+		containing_block_size.size_mode == containing_block_context::size_mode_normal &&
+		!containing_block_size.grid_intrinsic_width && !containing_block_size.measuring_inline_size &&
+		!containing_block_size.intrinsic_inline_basis && !containing_block_size.ratio_width &&
+		!containing_block_size.ratio_height && !containing_block_size.intrinsic_inline.preferred &&
+		!containing_block_size.intrinsic_inline.minimum && !containing_block_size.intrinsic_inline.maximum &&
+		!containing_block_size.intrinsic_inline.content &&
+		containing_block_size.grid_content_edge == containing_block_context::content_baseline_edge::none &&
+		containing_block_size.grid_baseline_padding == 0 && !containing_block_size.positioned_height &&
+		!containing_block_size.contained_auto_block_size;
+	const auto document = src_el()->get_document();
+	if (cacheable_block) {
+		auto& cache = src_el()->m_block_layout_cache;
+		const bool matches = cache.valid && cache.revision == src_el()->layout_subtree_revision() &&
+			cache.document_revision == document->layout_cache_revision() &&
+			cache.x == x && cache.y == y && cache.width == containing_block_size.width.value &&
+			cache.render_width == containing_block_size.render_width.value &&
+			cache.height == containing_block_size.height.value && cache.context_idx == containing_block_size.context_idx &&
+			cache.width_type == containing_block_size.width.type &&
+			cache.render_width_type == containing_block_size.render_width.type &&
+			cache.height_type == containing_block_size.height.type &&
+			cache.size_mode == containing_block_size.size_mode;
+		if (matches) {
+			m_pos = cache.pos;
+			m_margins = cache.margin_values;
+			m_padding = cache.padding;
+			m_borders = cache.borders;
+			m_relative_offset_x = cache.relative_offset_x;
+			m_relative_offset_y = cache.relative_offset_y;
+			if (document->layout_statistics) document->layout_statistics->count(dockit::HTMLLayoutStatistics::LAYOUT_BLOCK_REUSE);
+			return cache.result;
+		}
+		if (document->layout_statistics) document->layout_statistics->count(dockit::HTMLLayoutStatistics::LAYOUT_BLOCK_REFLOW);
+		cache.valid = false;
+	}
+	else {
+		src_el()->m_block_layout_cache.valid = false;
+	}
 	const auto intrinsic_sizes = containing_block_size.intrinsic_inline.preferred ? containing_block_size.intrinsic_inline :
 		resolve_intrinsic_inline_sizes(containing_block_size);
 	auto resolved = containing_block_size;
@@ -174,6 +227,29 @@ litehtml::rendered_width litehtml::render_item::render(pixel_t x, pixel_t y,
 		formatting_context fmt;
 		auto			   ret = _render(x, y, resolved, &fmt, second_pass);
 		fmt.apply_relative_shift(containing_block_size);
+		if (cacheable_block) {
+			auto& cache = src_el()->m_block_layout_cache;
+			cache.revision = src_el()->layout_subtree_revision();
+			cache.document_revision = document->layout_cache_revision();
+			cache.x = x;
+			cache.y = y;
+			cache.width = containing_block_size.width.value;
+			cache.render_width = containing_block_size.render_width.value;
+			cache.height = containing_block_size.height.value;
+			cache.width_type = containing_block_size.width.type;
+			cache.render_width_type = containing_block_size.render_width.type;
+			cache.height_type = containing_block_size.height.type;
+			cache.context_idx = containing_block_size.context_idx;
+			cache.size_mode = containing_block_size.size_mode;
+			cache.result = ret;
+			cache.pos = m_pos;
+			cache.margin_values = m_margins;
+			cache.padding = m_padding;
+			cache.borders = m_borders;
+			cache.relative_offset_x = m_relative_offset_x;
+			cache.relative_offset_y = m_relative_offset_y;
+			cache.valid = true;
+		}
 		return ret;
 	}
 

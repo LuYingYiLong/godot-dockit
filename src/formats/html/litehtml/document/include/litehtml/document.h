@@ -94,10 +94,13 @@ namespace litehtml
 		document_mode						m_mode = no_quirks_mode;
 		size_t								m_quote_depth = 0;
 		uint64_t m_layout_generation = 0;
+		uint64_t m_layout_cache_revision = 1;
 		uint64_t m_measurement_generation = 0;
 		dockit::HTMLLayoutStatistics* layout_statistics = nullptr;
 	public:
 		void invalidate_measurements() { ++m_measurement_generation; }
+		void invalidate_layout_cache() { ++m_layout_cache_revision; }
+		uint64_t layout_cache_revision() const { return m_layout_cache_revision; }
 		void set_layout_statistics(dockit::HTMLLayoutStatistics* p_statistics) { layout_statistics = p_statistics; }
 		document(document_container* objContainer);
 		virtual ~document();

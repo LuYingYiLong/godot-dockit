@@ -50,6 +50,7 @@ nested phases overlap, so adding their times does not give a total frame time.
 | `id_index_hit` / `id_index_rebuild` | ID lookup served by the document index or rebuilt after DOM mutation; count only |
 | `text_hit_index_hit` / `text_hit_index_fallback` | Text hit test narrowed to visual rows or used the complete scan; count only |
 | `text_hit_candidate` | Text runs inspected after visual row lookup |
+| `layout_block_reuse` / `layout_block_reflow` | Eligible block formatting contexts restored from a stable subtree cache or recalculated |
 
 Host phases remain zero for standalone HTMLLayout. Parsing is not a separately
 timed phase. Use a warm document when measuring layout rather than initial loading.
@@ -57,8 +58,9 @@ timed phase. Use a warm document when measuring layout rather than initial loadi
 Unchanged layouts reuse their viewport results. When layout inputs change,
 automatic scrollbars converge from unconditional gutters again, allowing bars to
 disappear when content shrinks. Ordinary HTMLLabel documents prepare viewport
-styles before measuring content; container queries and CSS animation/transition
-states keep the complete layout path.
+styles before measuring content; container queries and active layout-affecting
+CSS animation/transition values keep the complete layout path. Paint-only values
+such as color and opacity update drawing without rebuilding layout geometry.
 
 Stylesheet application reuses per-tag candidate lists, preserving the cascade
 order while skipping rules whose rightmost selector targets a different tag.
@@ -72,13 +74,24 @@ match. Pure drawing changes reuse geometry and anchors. Logical text indexes als
 reuse their cached ranges when the recorded text commands still match; embedded
 objects and ellipsized content use complete text indexing.
 
-Actual layout changes still reflow the whole document. The current incremental
-source-map path avoids rebuilding the unchanged prefix for ordinary edits when
-the source mapping is monotonic. Composition, raw HTML, footnotes, reference
-calculation, and ambiguous mappings use the full map path. Canvas drawing retains
+Layout still traverses the document, but stable ordinary block formatting contexts
+can restore their prior geometry and rendered width when their subtree revision
+and containing-block inputs are unchanged. This cache excludes positioned, floated,
+scrollable, intrinsic-size, grid-measurement, and second-pass layouts. DOM/style
+edits invalidate affected entries; size-changing animations and asynchronous image
+dimension changes conservatively invalidate the document cache epoch. The current
+incremental source-map path avoids rebuilding the unchanged prefix for ordinary
+edits when the source mapping is monotonic. Composition, connected multi-block raw
+HTML, footnotes, reference calculation, and ambiguous mappings use the full map
+path. Self-contained raw HTML can use local reconciliation. Canvas drawing retains
 up to 256 idle canvas items and at most 16 MiB of estimated idle offscreen surface
 memory per canvas; larger idle surface pools are released on the next submission.
-These caches do not provide subtree layout or partial drawing command recording.
+Canvas drawing still records commands for the full document after a paint invalidation.
+
+Self-contained raw HTML uses local DOM reconciliation, while its source map still
+uses the full rebuild path because inline HTML nodes can make source boundaries
+ambiguous. This keeps local DOM updates safe without claiming incremental mapping
+for mixed Markdown/HTML content.
 
 Run `tests/markdown_pipeline/html_layout.gd` for geometry/text/hit-test comparisons
 against fresh layouts and counter assertions. `tests/markdown_pipeline/run.gd`
@@ -97,5 +110,6 @@ Counter comparisons for the 320 × 180 regression fixtures:
 | Reserved scrollbar gutter, initial layouts | 2 | 1 |
 | Color hover: logical text index rebuilds | 1 | 0 |
 | Color hover: anchor collections | 1 | 0 |
+| Paint-only color transition: layout/geometry rebuilds per sample | 1 / 1 | 0 / 0 |
 
 These counts describe the fixtures, not a speedup guarantee for other documents.
