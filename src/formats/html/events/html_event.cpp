@@ -228,12 +228,12 @@ void HTMLPointerEvent::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_pointer_id", "pointer_id"), &HTMLPointerEvent::set_pointer_id);
 	ClassDB::bind_method(D_METHOD("get_pointer_type"), &HTMLPointerEvent::get_pointer_type);
 	ClassDB::bind_method(D_METHOD("set_pointer_type", "pointer_type"), &HTMLPointerEvent::set_pointer_type);
-	ClassDB::bind_method(D_METHOD("is_primary"), &HTMLPointerEvent::is_primary);
+	ClassDB::bind_method(D_METHOD("get_is_primary"), &HTMLPointerEvent::is_primary);
 	ClassDB::bind_method(D_METHOD("set_is_primary", "primary"), &HTMLPointerEvent::set_is_primary);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "pointer_id"), "set_pointer_id", "get_pointer_id");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "pointer_type"), "set_pointer_type", "get_pointer_type");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "is_primary"), "set_is_primary", "is_primary");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "is_primary"), "set_is_primary", "get_is_primary");
 }
 
 void HTMLKeyboardEvent::_bind_methods() {
@@ -304,7 +304,7 @@ void HTMLInputEvent::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_target_ranges"), &HTMLInputEvent::get_target_ranges);
 	ClassDB::bind_method(D_METHOD("get_data_transfer"), &HTMLInputEvent::get_data_transfer);
 	ClassDB::bind_method(D_METHOD("set_data_transfer", "data_transfer"), &HTMLInputEvent::set_data_transfer);
-	ClassDB::bind_method(D_METHOD("is_composing"), &HTMLInputEvent::is_composing);
+	ClassDB::bind_method(D_METHOD("get_is_composing"), &HTMLInputEvent::is_composing);
 	ClassDB::bind_method(D_METHOD("set_is_composing", "composing"), &HTMLInputEvent::set_is_composing);
 
 	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT),
@@ -313,7 +313,7 @@ void HTMLInputEvent::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "target_ranges", PROPERTY_HINT_ARRAY_TYPE, "HTMLStaticRange"), "", "get_target_ranges");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "data_transfer", PROPERTY_HINT_RESOURCE_TYPE, "HTMLDataTransfer"),
 		"set_data_transfer", "get_data_transfer");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "is_composing"), "set_is_composing", "is_composing");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "is_composing"), "set_is_composing", "get_is_composing");
 }
 
 void HTMLInputEvent::set_data(const String& p_data) {

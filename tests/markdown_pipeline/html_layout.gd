@@ -131,9 +131,22 @@ func _check_embedded_object_selection() -> void:
 		_check(offset >= 0 and not rects.is_empty(), "Embedded object lost selection geometry for: " + needle)
 
 
+func _check_space_selection() -> void:
+	for source: String in ["<p>A B</p>", "<p>A   B</p>", "<p>A\nB</p>",]:
+		var layout: HTMLLayout = _make_layout(source, Vector2i(320, 120))
+		var plain_text: String = layout.get_plain_text()
+		_check(plain_text == "A B", "Collapsed whitespace changed plain text: " + source)
+		_check(layout.get_accessible_text() == "A B", "Collapsed whitespace changed accessible text: " + source)
+		if plain_text == "A B":
+			var rects: Array[Rect2] = layout.get_selection_rects(1, 2)
+			_check(not rects.is_empty() and rects[0].size.x > 0.0,
+				"Selected word separator has no highlight geometry: " + source)
+
+
 func _run() -> void:
 	get_root().size = Vector2i(800, 600)
 	_check_embedded_object_selection()
+	_check_space_selection()
 	var unicode_layout: HTMLLayout = _make_layout("<p id='unicode'>A😀中B</p>", Vector2i(320, 120))
 	unicode_layout.set_layout_statistics_enabled(true)
 	var id_element: HTMLElement = unicode_layout.get_element_by_id("unicode")

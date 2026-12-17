@@ -8,7 +8,7 @@ using namespace godot;
 
 void HTMLMutationObserver::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("observe", "target", "options"), &HTMLMutationObserver::observe);
-	ClassDB::bind_method(D_METHOD("disconnect"), &HTMLMutationObserver::disconnect);
+	ClassDB::bind_method(D_METHOD("stop_observing"), &HTMLMutationObserver::disconnect);
 	ClassDB::bind_method(D_METHOD("take_records"), &HTMLMutationObserver::take_records);
 
 	ADD_SIGNAL(MethodInfo("mutations_delivered", PropertyInfo(Variant::ARRAY, "records")));

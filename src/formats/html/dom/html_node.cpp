@@ -134,8 +134,7 @@ Ref<HTMLWindow> HTMLDocumentNode::get_default_view() const {
 
 void HTMLNode::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_node_type"), &HTMLNode::get_node_type);
-	ClassDB::bind_method(D_METHOD("is_valid"), &HTMLNode::is_valid);
-	ClassDB::bind_method(D_METHOD("is_connected"), &HTMLNode::is_connected);
+	ClassDB::bind_method(D_METHOD("is_connected_to_document"), &HTMLNode::is_connected);
 	ClassDB::bind_method(D_METHOD("get_parent_node"), &HTMLNode::get_parent_node);
 	ClassDB::bind_method(D_METHOD("get_child_nodes"), &HTMLNode::get_child_nodes);
 	ClassDB::bind_method(D_METHOD("get_first_child"), &HTMLNode::get_first_child);

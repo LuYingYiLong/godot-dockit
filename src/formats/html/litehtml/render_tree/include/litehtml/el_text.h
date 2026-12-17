@@ -13,7 +13,6 @@ namespace litehtml
 		string			m_transformed_text;
 		size			m_size;
 		bool			m_use_transformed;
-		bool			m_draw_spaces;
 		bool			m_whole_text_node;
 		bool m_hyphenation_allowed = false;
 		std::shared_ptr<const string> m_dom_text;

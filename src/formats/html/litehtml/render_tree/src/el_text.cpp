@@ -1,6 +1,5 @@
 #include "html.h"
 #include "el_text.h"
-#include "el_space.h"
 #include "render_item.h"
 #include "document_container.h"
 #include "formats/html/layout/html_line_break.h"
@@ -13,7 +12,6 @@ litehtml::el_text::el_text(const char* text, const document::ptr& doc, bool whol
 		m_text = text;
 	}
 	m_use_transformed	= false;
-	m_draw_spaces		= true;
 	css_w().set_display(display_inline_text);
 }
 
@@ -103,16 +101,11 @@ void litehtml::el_text::compute_styles(bool /*recursive*/)
 		m_size.height	= fm.height;
 		css_w().set_font_metrics(fm);
 	}
-	m_draw_spaces = fm.draw_spaces;
 }
 
 void litehtml::el_text::draw(uint_ptr hdc, pixel_t x, pixel_t y, const position *clip, const std::shared_ptr<render_item> &ri)
 {
-	if (is_white_space() && !m_draw_spaces)
-	{
-		const auto* space = dynamic_cast<const el_space*>(this);
-		if (!space || !space->has_autospace_width()) return;
-	}
+	// Spaces need paint records even when their glyph has no ink: selection backgrounds use those records.
 	if (is_preserved_tab() && ri->pos().width <= 0) return;
 
 	position pos = ri->pos();

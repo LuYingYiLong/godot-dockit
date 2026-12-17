@@ -1106,7 +1106,7 @@ void fragment() {
 	}
 
 	void HTMLPaintRecorder::AccessibleTextIndex::space() {
-		if (separator.is_empty() && !text.is_empty()) separator = " ";
+		if (separator.is_empty() && !text.is_empty() && !text.ends_with(" ")) separator = " ";
 	}
 
 	int64_t HTMLPaintRecorder::index_source_text(const String& p_text, String& r_separator, bool p_selectable,
@@ -1205,11 +1205,10 @@ void fragment() {
 				return;
 			}
 			if (p_element->is_white_space()) {
-				const auto* space = dynamic_cast<const litehtml::el_space*>(p_element.get());
-				const bool replaced = space && space->has_autospace_width();
-				if (!replaced || item->skip() || item->width() <= 0) {
+				// A laid-out separator keeps a paint record for selection; only omitted spaces need a pending separator.
+				if (item->skip() || item->width() <= 0) {
 					if (p_accessible) p_accessible->space();
-					if (r_separator.is_empty() && !plain_text.is_empty() && (!replaced || !plain_text.ends_with(" "))) {
+					if (r_separator.is_empty() && !plain_text.is_empty() && !plain_text.ends_with(" ")) {
 						r_separator = " ";
 						separator_selectable = p_selectable;
 					}
@@ -1247,7 +1246,7 @@ void fragment() {
 					if (text->offset < 0 && (!expected_layout.is_valid() || text->layout.get_rid() == expected_layout)) {
 						// Text transforms preserve code point counts, so the shaped offsets also address the source.
 						const auto& source = node->get_source_text();
-						const bool replaced = source == "\r" || (node->css().get_white_space_collapse() == white_space_preserve_spaces &&
+						const bool replaced = node->is_white_space() || source == "\r" || (node->css().get_white_space_collapse() == white_space_preserve_spaces &&
 							(source == "\t" || source == "\n"));
 						text->offset = append(replaced ? String(" ") : String::utf8(source.c_str()));
 						text->selectable = p_selectable;
