@@ -141,6 +141,9 @@ func _check_space_selection() -> void:
 			var rects: Array[Rect2] = layout.get_selection_rects(1, 2)
 			_check(not rects.is_empty() and rects[0].size.x > 0.0,
 				"Selected word separator has no highlight geometry: " + source)
+	var split_layout: HTMLLayout = _make_layout("<p>A<strong>B</strong>C</p>", Vector2i(320, 120))
+	var split_rects: Array[Rect2] = split_layout.get_selection_rects(0, 3)
+	_check(split_rects.size() >= 1, "Selection across inline style fragments lost its DOM range geometry")
 
 
 func _run() -> void:
@@ -253,6 +256,54 @@ func _run() -> void:
 	_check(stats.layout_count <= 2, "Initial automatic scrollbar used an extra base layout")
 	if not _reference:
 		_check(stats.measurement_cache_hits_count > 0, "Scrollbar convergence did not reuse intrinsic measurement")
+	var selection_cache_label: HTMLLabel = HTMLLabel.new()
+	selection_cache_label.size = Vector2(viewport_size)
+	selection_cache_label.set_layout_statistics_enabled(true)
+	get_root().add_child(selection_cache_label)
+	selection_cache_label.text = "<style>body{margin:0;color:white}::selection{color:white}</style>Alpha beta gamma"
+	await process_frame
+	await process_frame
+	selection_cache_label.set_selection_range(0, 5)
+	RenderingServer.force_draw()
+	await process_frame
+	selection_cache_label.reset_layout_statistics()
+	selection_cache_label.set_selection_range(1, 4)
+	RenderingServer.force_draw()
+	await process_frame
+	stats = selection_cache_label.get_layout_statistics()
+	if not _reference:
+		_check(stats.selection_cache_hit_count > 0, "Selection movement repainted the static text layer")
+	selection_cache_label.queue_free()
+	var selection_merge_label: HTMLLabel = HTMLLabel.new()
+	selection_merge_label.size = Vector2(viewport_size)
+	selection_merge_label.set_layout_statistics_enabled(true)
+	selection_merge_label.text = "<style>body{margin:0;color:white}::selection{color:white}.accent{color:red}</style>Alpha <span class='accent'>beta</span> gamma"
+	get_root().add_child(selection_merge_label)
+	await process_frame
+	await process_frame
+	selection_merge_label.reset_layout_statistics()
+	selection_merge_label.set_selection_range(0, 16)
+	RenderingServer.force_draw()
+	await process_frame
+	stats = selection_merge_label.get_layout_statistics()
+	if not _reference:
+		_check(stats.selection_rect_merged_count > 0, "Selection gaps across styled text fragments were not merged")
+		_check(stats.selection_overlay_count > 0, "Merged selection background was not drawn through the overlay")
+	selection_merge_label.queue_free()
+	var viewport_reuse_label: HTMLLabel = HTMLLabel.new()
+	viewport_reuse_label.size = Vector2(viewport_size)
+	viewport_reuse_label.text = "<style>body{margin:0}.filtered{opacity:0.5}</style><div class='filtered'><span>Repeated</span><strong> offscreen render</strong></div><div style='height:900px'>Scroll content</div>"
+	get_root().add_child(viewport_reuse_label)
+	await process_frame
+	await process_frame
+	for step: int in range(4):
+		var scroll_y: int = (step + 1) * 16
+		viewport_reuse_label.set_scroll_offset(Vector2i(0, scroll_y))
+		viewport_reuse_label.set_selection_range(step, step + 10)
+		RenderingServer.force_draw()
+		await process_frame
+	_check(viewport_reuse_label.get_scroll_offset().y > 0, "Filtered HTML viewport did not scroll")
+	viewport_reuse_label.queue_free()
 	label.reset_layout_statistics()
 	for index: int in range(8):
 		label.notification(Control.NOTIFICATION_RESIZED)

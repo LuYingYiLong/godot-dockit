@@ -160,7 +160,7 @@ public:
 		WORD_SELECTION_MODE_JIEBA,
 	};
 
-	void set_word_selection_mode(WordSelectionMode p_mode);											// 设置鼠标选词使用的分词模式
+	void set_word_selection_mode(WordSelectionMode p_mode);										// 设置鼠标选词使用的分词模式
 	WordSelectionMode get_word_selection_mode() const;											// 返回鼠标选词的分词模式
 
 private:

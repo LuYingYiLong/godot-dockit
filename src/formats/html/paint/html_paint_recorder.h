@@ -80,6 +80,10 @@ namespace dockit {
 			int8_t ellipsis_direction = 0;
 			const litehtml::element* selection_owner = nullptr;
 			bool selectable = false;
+			uint64_t visual_line_id = 0;
+			godot::Rect2 visual_line_rect;
+			std::optional<godot::Color> selection_background;
+			std::optional<godot::Rect2> clip;
 		};
 		struct ElidedSource {
 			const litehtml::element* element;
@@ -178,6 +182,7 @@ namespace dockit {
 		std::vector<int64_t> selection_scope_starts;
 		std::optional<bool> separator_selectable;
 		std::vector<TextRun> text_runs;
+		uint64_t paint_generation = 0;
 		std::vector<std::size_t> text_runs_by_offset;
 		std::vector<int64_t> text_runs_prefix_max_end;
 		std::vector<std::size_t> text_runs_by_visual_top;
@@ -331,6 +336,13 @@ namespace dockit {
 			const litehtml::element& p_target,
 			bool* r_text_hit = nullptr
 		) const;																				// 检查指定坐标是否命中目标元素中的可选择文本
+		std::vector<HTMLSelectionRegion> get_selection_regions(
+			int64_t p_from,
+			int64_t p_to,
+			const godot::Color& p_fallback_color,
+			bool p_merge_visual_lines = true
+		) const;
+		uint64_t get_paint_generation() const { return paint_generation; }
 		godot::TypedArray<godot::Rect2> get_selection_rects(
 			int64_t p_from,
 			int64_t p_to

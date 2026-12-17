@@ -307,16 +307,19 @@ public:
 	bool is_editable() const;																	// 获取编辑模式状态
 	void insert_text_at_caret(const String& p_text);											// 在源码光标处替换选区
 	void delete_selection();																	// 删除源码选区
-	Error replace_source_range(int64_t p_from, int64_t p_to, const String& p_text); // 替换指定源码范围
-	void begin_edit_action(); // 开始可合并为单条撤销记录的编辑操作
-	void end_edit_action(); // 结束编辑操作并发出合并后的通知
-	int64_t get_caret_source_offset() const; // 获取源码光标偏移
-	void set_caret_source_offset(int64_t p_offset); // 设置源码光标偏移
-	Rect2 get_caret_rect() const; // 获取控件本地坐标中的光标矩形
-	void ensure_caret_visible(); // 滚动视口以显示光标
-	uint64_t get_edit_revision() const; // 获取当前源码版本
-	bool is_composing() const; // 检查输入法组合状态
-	Error execute_named_edit_command(const StringName& p_command, const Dictionary& p_arguments = Dictionary()); // 执行命名编辑命令
+	Error replace_source_range(int64_t p_from, int64_t p_to, const String& p_text);				// 替换指定源码范围
+	void begin_edit_action();																	// 开始可合并为单条撤销记录的编辑操作
+	void end_edit_action();																		// 结束编辑操作并发出合并后的通知
+	int64_t get_caret_source_offset() const;													// 获取源码光标偏移
+	void set_caret_source_offset(int64_t p_offset);												// 设置源码光标偏移
+	Rect2 get_caret_rect() const;																// 获取控件本地坐标中的光标矩形
+	void ensure_caret_visible();																// 滚动视口以显示光标
+	uint64_t get_edit_revision() const;															// 获取当前源码版本
+	bool is_composing() const;																	// 检查输入法组合状态
+	Error execute_named_edit_command(
+		const StringName& p_command,
+		const Dictionary& p_arguments = Dictionary()
+	);																							// 执行命名编辑命令
 	void undo();																				// 撤销编辑
 	void redo();																				// 重做编辑
 	bool has_undo() const;																		// 检查撤销记录
@@ -327,7 +330,7 @@ public:
 	Dictionary get_edit_context() const;														// 返回当前光标所在的 Markdown 编辑上下文
 	Error execute_edit_command(EditCommand p_command);											// 执行表格行列或对齐结构命令
 	bool can_execute_edit_command(EditCommand p_command) const;									// 检查当前上下文能否执行结构命令
-	Error set_active_block_source_editing(bool p_enabled);									// 切换当前块的源码编辑显示
+	Error set_active_block_source_editing(bool p_enabled);										// 切换当前块的源码编辑显示
 	void set_selection_enabled(bool p_enabled);													// 设置是否允许选择文本
 	bool is_selection_enabled() const;															// 返回是否启用文本选择功能
 	void set_source_markup_selection_enabled(bool p_enabled);									// 设置选中标题时是否显示 Markdown 源码

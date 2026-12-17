@@ -50,6 +50,8 @@ namespace dockit {
 		godot::Color replacement_selection_color;
 		int64_t replacement_selection_from = 0;
 		int64_t replacement_selection_to = 0;
+		uint64_t visual_line_id = 0;
+		godot::Rect2 visual_line_rect;
 	};
 
 	struct HTMLTextRenderEffects {
@@ -94,6 +96,12 @@ namespace dockit {
 		godot::Color color;
 	};
 
+	struct HTMLSelectionRegion {
+		godot::Rect2 rect;
+		godot::Color color;
+		uint64_t visual_line_id = 0;
+	};
+
 	struct HTMLTextReplacement {
 		int64_t from = 0;
 		int64_t to = 0;
@@ -126,7 +134,8 @@ namespace dockit {
 			const HTMLHighlight& p_selection,
 			const godot::RID& p_ink_canvas = {},
 			bool p_selection_only = false,
-			const HTMLTextRenderEffects& p_text_effects = {}
+			const HTMLTextRenderEffects& p_text_effects = {},
+			bool p_skip_selection_background = false
 		) const;																				// 按绘制指令顺序回放绘制内容
 	};
 

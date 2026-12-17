@@ -20,7 +20,8 @@ struct HTMLLayoutStatistics {
 		MARKDOWN_SOURCE_MAP_REUSE, MARKDOWN_SOURCE_MAP_FALLBACK, DRAW_OVERLAY,
 		PAINT_RESOURCE_REUSE, PAINT_RESOURCE_CREATE, SELECTOR_CACHE_HIT, SELECTOR_CACHE_MISS,
 		ID_INDEX_HIT, ID_INDEX_REBUILD, TEXT_HIT_INDEX_HIT, TEXT_HIT_INDEX_FALLBACK, TEXT_HIT_CANDIDATE,
-		LAYOUT_BLOCK_REUSE, LAYOUT_BLOCK_REFLOW, COUNT };
+		LAYOUT_BLOCK_REUSE, LAYOUT_BLOCK_REFLOW, SELECTION_GEOMETRY, SELECTION_OVERLAY, SELECTION_TEXT_CANDIDATE,
+		SELECTION_RECT_MERGED, SELECTION_DRAW_COMMAND, SELECTION_CACHE_HIT, SELECTION_CACHE_REBUILD, COUNT };
 	// 仅调试构建提供完整计算参考路径，用于对照缓存结果
 	static bool reference_mode() {
 #ifdef DEBUG_ENABLED
@@ -45,7 +46,8 @@ struct HTMLLayoutStatistics {
 			"markdown_source_map_reuse", "markdown_source_map_fallback", "draw_overlay", "paint_resource_reuse",
 			"paint_resource_create", "selector_cache_hit", "selector_cache_miss", "id_index_hit", "id_index_rebuild",
 				"text_hit_index_hit", "text_hit_index_fallback", "text_hit_candidate",
-				"layout_block_reuse", "layout_block_reflow" };
+				"layout_block_reuse", "layout_block_reflow", "selection_geometry", "selection_overlay", "selection_text_candidate",
+				"selection_rect_merged", "selection_draw_command", "selection_cache_hit", "selection_cache_rebuild" };
 		godot::Dictionary result;
 		for (size_t i = 0; i < COUNT; ++i) {
 			result[godot::String(names[i]) + "_count"] = static_cast<int64_t>(counts[i]);

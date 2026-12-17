@@ -827,6 +827,7 @@ void fragment() {
 	}
 
 	void HTMLPaintRecorder::finish(const element::ptr& p_root, const TextShaper& p_shape_text, HTMLLayoutStatistics* p_statistics) {
+		++paint_generation;
 		layout_statistics = p_statistics;
 		clips.clear();
 		clip_material.unref();
@@ -915,7 +916,9 @@ void fragment() {
 					const Rect2 visible = run.clips.empty() && run.clip ? run.matrix.xform(rect).intersection(*run.clip) :
 						clipped_visual_bounds(rect, run.matrix, run.clips);
 					text_runs.push_back({ text->layout, rect, visible, text->offset, text->length,
-						run.matrix, run.matrix.inverse(), run.clips, ellipsis_direction, text->selection_owner, text->selectable });
+						run.matrix, run.matrix.inverse(), run.clips, ellipsis_direction, text->selection_owner, text->selectable,
+						text->visual_line_id, text->visual_line_rect, text->selection_background,
+						run.clip });
 				}
 			}
 		}
@@ -1584,11 +1587,47 @@ void fragment() {
 
 	TypedArray<Rect2> HTMLPaintRecorder::get_selection_rects(int64_t p_from, int64_t p_to) const {
 		TypedArray<Rect2> result;
+		// DOM Range 保留逐片段几何，只有绘制选区时才合并同行区域
+		for (const HTMLSelectionRegion& region : get_selection_regions(p_from, p_to,
+			Color(0.2f, 0.45f, 0.85f, 0.4f), false)) {
+			result.push_back(region.rect);
+		}
+		return result;
+	}
+
+	std::vector<HTMLSelectionRegion> HTMLPaintRecorder::get_selection_regions(int64_t p_from, int64_t p_to,
+		const Color& p_fallback_color, bool p_merge_visual_lines) const {
+		HTMLLayoutStatistics::Scope selection_timing(layout_statistics, HTMLLayoutStatistics::SELECTION_GEOMETRY);
+		std::vector<HTMLSelectionRegion> result;
 		if (p_from >= p_to || text_runs_by_offset.empty()) return result;
 		const Ref<TextServer> text_server = TextServerManager::get_singleton()->get_primary_interface();
 		if (text_server.is_null()) {
 			return result;
 		}
+		const auto simple_group = [](const HTMLPaintGroup& p_group) {
+			return p_group.can_draw_directly && p_group.opacity == 1.0f && p_group.filters.empty() && p_group.mask.empty() &&
+				p_group.backdrop_filters.empty() && p_group.backdrop_areas.empty() && p_group.matrix == Transform2D() &&
+				!p_group.output_clip.has_value() && p_group.output_material.is_null() && !p_group.captures_backdrop &&
+				!p_group.captures_filter_backdrop && !p_group.blends_background && !p_group.element_blend_mode.has_value() &&
+				!p_group.sorts_depth;
+		};
+		const bool same_run_clip = paint_runs.empty() || std::all_of(paint_runs.begin(), paint_runs.end(), [&](const HTMLPaintRun& p_run) {
+			return p_run.clip == paint_runs.front().clip;
+		});
+		const bool can_merge = p_merge_visual_lines && std::all_of(paint_groups.begin(), paint_groups.end(), simple_group) && same_run_clip &&
+			std::all_of(paint_runs.begin(), paint_runs.end(), [](const HTMLPaintRun& p_run) {
+			if (p_run.matrix != Transform2D() || !p_run.clips.empty() || p_run.material.is_valid()) return false;
+			return std::all_of(p_run.commands.begin(), p_run.commands.end(), [](const HTMLPaintCommand& p_command) {
+				const auto* text = std::get_if<HTMLText>(&p_command);
+				return text && !text->object_only;
+			});
+		});
+		struct Candidate {
+			HTMLSelectionRegion region;
+			int64_t from = 0;
+			int64_t to = 0;
+		};
+		std::vector<Candidate> candidates;
 		const auto end = std::lower_bound(text_runs_by_offset.begin(), text_runs_by_offset.end(), p_to,
 			[this](size_t p_index, int64_t p_offset) { return text_runs[p_index].offset < p_offset; });
 		size_t candidate = static_cast<size_t>(end - text_runs_by_offset.begin());
@@ -1606,14 +1645,56 @@ void fragment() {
 			const int64_t to = std::min(run.length, p_to - run.offset);
 			if (from >= to || (run.ellipsis_direction != 0 && (from != 0 || to != run.length))) continue;
 			for (const Vector2& range : run.layout.selection(*text_server.ptr(), from, run.ellipsis_direction ? 1 : to)) {
-				const Rect2 rect = translate_rect(Rect2(range.x, 0, range.y - range.x, run.rect.size.y), run.rect.position);
-				const Rect2 visible = run.clips.empty() ? run.matrix.xform(rect).intersection(run.visible_rect) :
+				const real_t line_y = can_merge && run.visual_line_id != 0 ? run.visual_line_rect.position.y : run.rect.position.y;
+				const real_t line_height = can_merge && run.visual_line_id != 0 ? run.visual_line_rect.size.y : run.rect.size.y;
+				const Rect2 rect = translate_rect(Rect2(range.x, 0, range.y - range.x, line_height), Vector2(run.rect.position.x, line_y));
+				const Rect2 visible = can_merge && run.visual_line_id != 0 ?
+					(run.clip ? rect.intersection(*run.clip) : rect) : run.clips.empty() ? run.matrix.xform(rect).intersection(run.visible_rect) :
 					clipped_visual_bounds(rect, run.matrix, run.clips);
 				if (visible.has_area()) {
-					result.push_back(visible);
+					if (layout_statistics) layout_statistics->count(HTMLLayoutStatistics::SELECTION_TEXT_CANDIDATE);
+					const int64_t selected_from = run.offset + from;
+					const int64_t selected_to = run.offset + to;
+					candidates.push_back({ { visible, run.selection_background.value_or(p_fallback_color),
+						can_merge ? run.visual_line_id : 0 }, selected_from, selected_to });
 				}
 			}
 		}
+		if (!can_merge) {
+			result.reserve(candidates.size());
+			for (Candidate& candidate : candidates) result.push_back(std::move(candidate.region));
+			return result;
+		}
+		std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& p_left, const Candidate& p_right) {
+			if (p_left.region.visual_line_id != p_right.region.visual_line_id)
+				return p_left.region.visual_line_id < p_right.region.visual_line_id;
+			if (p_left.region.color != p_right.region.color) return p_left.region.color.to_rgba32() < p_right.region.color.to_rgba32();
+			return p_left.region.rect.position.x < p_right.region.rect.position.x;
+		});
+		int64_t merged_source_from = 0;
+		int64_t merged_source_to = 0;
+		for (Candidate& candidate : candidates) {
+			if (!result.empty()) {
+				HTMLSelectionRegion& previous = result.back();
+				const Rect2 previous_rect = previous.rect;
+				const Rect2 current_rect = candidate.region.rect;
+				const bool same_band = previous.visual_line_id == candidate.region.visual_line_id &&
+					previous_rect.position.y == current_rect.position.y && previous_rect.size.y == current_rect.size.y &&
+					previous.color == candidate.region.color;
+				const bool source_adjacent = merged_source_to == candidate.from || candidate.to == merged_source_from;
+				if (same_band && source_adjacent) {
+					previous.rect = previous_rect.merge(current_rect);
+					merged_source_from = std::min(merged_source_from, candidate.from);
+					merged_source_to = std::max(merged_source_to, candidate.to);
+					continue;
+				}
+			}
+			result.push_back(std::move(candidate.region));
+			merged_source_from = candidate.from;
+			merged_source_to = candidate.to;
+		}
+		if (layout_statistics && candidates.size() > result.size())
+			layout_statistics->add_count(HTMLLayoutStatistics::SELECTION_RECT_MERGED, candidates.size() - result.size());
 		return result;
 	}
 
@@ -2138,6 +2219,11 @@ void fragment() {
 		const Color color = to_color(p_color);
 		Text text{ layout, top_left, color, -1, p_length,
 			active_geometry && active_geometry->item->css().get_display() == display_inline_text ? active_geometry->item.get() : nullptr };
+		if (text.renderer) {
+			text.visual_line_id = text.renderer->visual_line_id();
+			const litehtml::position& line_box = text.renderer->visual_line_box();
+			text.visual_line_rect = Rect2(line_box.x, line_box.y, line_box.width, line_box.height);
+		}
 		const element* source = text.renderer ? text.renderer->src_el().get() : nullptr;
 
 		const int decoration = p_shaped.decoration_line;

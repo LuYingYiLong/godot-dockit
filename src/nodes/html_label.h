@@ -982,7 +982,7 @@ public:
 		const godot::TypedDictionary<godot::StringName,
 		godot::GDScript>& p_scripts
 	);																							// 替换行为脚本登记表
-	godot::TypedDictionary<godot::StringName, godot::GDScript> get_behavior_scripts() const; // 返回行为脚本登记表快照
+	godot::TypedDictionary<godot::StringName, godot::GDScript> get_behavior_scripts() const;	// 返回行为脚本登记表快照
 	void set_text(const godot::String& p_text);													// 设置控件的内联 HTML 文本
 	godot::String get_text() const;																// 返回控件的内联 HTML 文本
 	void set_access(int32_t p_access);															// 设置资源访问范围

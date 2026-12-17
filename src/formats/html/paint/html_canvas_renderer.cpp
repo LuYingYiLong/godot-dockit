@@ -366,7 +366,7 @@ void fragment() {
 
 	void HTMLPaintRun::draw(RenderingServer& p_server, const RID& p_canvas, const Vector2& p_offset,
 		const TextServer* p_text_server, const HTMLHighlight& p_search, const HTMLHighlight& p_selection, const RID& p_ink_canvas,
-		bool p_selection_only, const HTMLTextRenderEffects& p_text_effects) const {
+		bool p_selection_only, const HTMLTextRenderEffects& p_text_effects, bool p_skip_selection_background) const {
 		for (const HTMLPaintCommand& command : commands) {
 			std::visit([&](const auto& p_draw) {
 				using Draw = std::decay_t<decltype(p_draw)>;
@@ -399,6 +399,7 @@ void fragment() {
 							if (interval.x >= interval.y) continue;
 							if (selection && p_draw.selection_foreground && interval.x == 0 &&
 								(interval.y == p_draw.length || p_draw.ellipsis >= 0)) ink = *p_draw.selection_foreground;
+							if (selection && p_skip_selection_background) continue;
 							if (p_selection_only && selection) continue;
 							const auto& background = selection ? p_draw.selection_background : std::nullopt;
 							if (background && background->a == 0) continue;
@@ -454,11 +455,17 @@ void fragment() {
 				server->free_rid(*item);
 			}
 			for (auto surface = surfaces.rbegin(); surface != surfaces.rend(); ++surface) {
+				server->viewport_set_active(surface->viewport, false);
 				server->free_rid(surface->viewport);
 				server->free_rid(surface->canvas);
 			}
 		}
 		items.clear();
+		if (selection_background_item.is_valid() && RenderingServer::get_singleton()) {
+			RenderingServer::get_singleton()->free_rid(selection_background_item);
+		}
+		selection_background_item = RID();
+		selection_cache_valid = false;
 		surfaces.clear();
 		surface_bytes.clear();
 		materials.clear();
@@ -490,10 +497,19 @@ void fragment() {
 			p_server.canvas_item_set_default_texture_filter(item, RenderingServer::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT);
 			p_server.canvas_item_set_default_texture_repeat(item, RenderingServer::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT);
 		}
+		if (selection_background_item.is_valid()) {
+			p_server.canvas_item_clear(selection_background_item);
+			p_server.canvas_item_set_material(selection_background_item, RID());
+			p_server.canvas_item_set_parent(selection_background_item, RID());
+			p_server.canvas_item_set_transform(selection_background_item, Transform2D());
+			p_server.canvas_item_set_clip(selection_background_item, false);
+			p_server.canvas_item_set_custom_rect(selection_background_item, false, Rect2());
+		}
 		if (overlay_item.is_valid()) p_server.canvas_item_clear(overlay_item);
 		const uint64_t cached_surface_bytes = std::accumulate(surface_bytes.begin(), surface_bytes.end(), uint64_t(0));
 		if (cached_surface_bytes > MAX_CACHED_SURFACE_BYTES) {
 			for (auto surface = surfaces.rbegin(); surface != surfaces.rend(); ++surface) {
+				p_server.viewport_set_active(surface->viewport, false);
 				p_server.free_rid(surface->viewport);
 				p_server.free_rid(surface->canvas);
 			}
@@ -502,6 +518,8 @@ void fragment() {
 		}
 		else {
 			for (const Surface& surface : surfaces) {
+				// 每次提交前先从 RendererViewport 活跃列表中移除上一帧使用的离屏视口
+				p_server.viewport_set_active(surface.viewport, false);
 				p_server.viewport_set_update_mode(surface.viewport, RenderingServer::VIEWPORT_UPDATE_DISABLED);
 			}
 		}
@@ -755,9 +773,10 @@ void fragment() {
 
 	void HTMLCanvasRenderer::submit(CanvasItem& p_canvas, const Vector2& p_position, const Rect2& p_clip,
 		const std::vector<HTMLPaintRun>& p_runs, const std::vector<HTMLPaintGroup>& p_groups, const std::vector<HTMLPaintRun>& p_diagnostics,
-		const HTMLHighlight& p_selection, const HTMLHighlight& p_search, const Vector2& p_viewport_origin, bool p_selection_only,
+		const HTMLHighlight& p_selection, const std::vector<HTMLSelectionRegion>& p_selection_regions,
+		const HTMLHighlight& p_search, const Vector2& p_viewport_origin, bool p_selection_only,
 		const HTMLTextRenderEffects& p_text_effects, const std::vector<HTMLTextReplacement>* p_replacements,
-		HTMLLayoutStatistics* p_statistics) {
+		HTMLLayoutStatistics* p_statistics, uint64_t p_paint_generation) {
 		std::vector<HTMLPaintRun> replacement_runs;
 		const std::vector<HTMLPaintRun>* render_runs = &p_runs;
 		if (p_replacements && !p_replacements->empty()) {
@@ -802,14 +821,101 @@ void fragment() {
 		}
 		RenderingServer& server = *RenderingServer::get_singleton();
 		drawing->statistics = p_statistics;
+		const bool effects_clear = p_text_effects.outline_size == 0 && p_text_effects.shadow_outline_size == 0 &&
+			p_text_effects.outline_color.a <= 0.0f && p_text_effects.shadow_color.a <= 0.0f && p_text_effects.shadow_offset == Vector2();
+		const bool replacements_clear = !p_replacements || p_replacements->empty();
+		const auto simple_group = [](const HTMLPaintGroup& p_group) {
+			return p_group.can_draw_directly && p_group.opacity == 1.0f && p_group.filters.empty() && p_group.mask.empty() &&
+				p_group.backdrop_filters.empty() && p_group.backdrop_areas.empty() && p_group.matrix == Transform2D() &&
+				!p_group.output_clip.has_value() && p_group.output_material.is_null() && !p_group.captures_backdrop &&
+				!p_group.captures_filter_backdrop && !p_group.blends_background && !p_group.element_blend_mode.has_value() &&
+				!p_group.sorts_depth;
+		};
+		const bool same_run_clip = render_runs->empty() || std::all_of(render_runs->begin(), render_runs->end(), [&](const HTMLPaintRun& p_run) {
+			return p_run.clip == render_runs->front().clip;
+		});
+		// 仅在纯文字直绘路径合并选区背景，复杂层叠继续使用逐项绘制
+		const bool selection_overlay_eligible = !p_selection_only && std::all_of(p_groups.begin(), p_groups.end(), simple_group) &&
+			same_run_clip && p_diagnostics.empty() &&
+			p_selection.style == nullptr && p_search.from >= p_search.to && p_search.style == nullptr &&
+			effects_clear && replacements_clear && std::all_of(render_runs->begin(), render_runs->end(), [](const HTMLPaintRun& p_run) {
+				if (p_run.matrix != Transform2D() || !p_run.clips.empty() || p_run.material.is_valid()) return false;
+				return std::all_of(p_run.commands.begin(), p_run.commands.end(), [](const HTMLPaintCommand& p_command) {
+					const auto* text = std::get_if<HTMLText>(&p_command);
+					return text && !text->object_only;
+				});
+			});
+		const bool selection_cache_eligible = selection_overlay_eligible &&
+			std::all_of(render_runs->begin(), render_runs->end(), [](const HTMLPaintRun& p_run) {
+				return std::all_of(p_run.commands.begin(), p_run.commands.end(), [](const HTMLPaintCommand& p_command) {
+					const auto* text = std::get_if<HTMLText>(&p_command);
+					return text && !text->selection_foreground.has_value();
+				});
+			});
+		const bool cache_base_submission = selection_cache_eligible && !drawing->submitted;
+		const bool selection_cache_hit = selection_cache_eligible && drawing->selection_cache_valid &&
+			drawing->selection_cache_generation == p_paint_generation && drawing->selection_cache_position == p_position &&
+			drawing->selection_cache_viewport_origin == p_viewport_origin && drawing->selection_cache_clip == p_clip &&
+			drawing->selection_cache_fallback_color == p_selection.color;
+		if (selection_cache_eligible && !drawing->submitted && selection_cache_hit) {
+			if (drawing->selection_background_item.is_valid()) server.canvas_item_clear(drawing->selection_background_item);
+			if (!drawing->selection_background_item.is_valid()) {
+				drawing->selection_background_item = server.canvas_item_create();
+				server.canvas_item_set_parent(drawing->selection_background_item, p_canvas.get_canvas_item());
+				server.canvas_item_set_draw_index(drawing->selection_background_item, -2);
+				if (p_statistics) p_statistics->count(HTMLLayoutStatistics::PAINT_RESOURCE_CREATE);
+			}
+			else if (p_statistics) p_statistics->count(HTMLLayoutStatistics::PAINT_RESOURCE_REUSE);
+			HTMLLayoutStatistics::Scope overlay_timing(p_statistics, HTMLLayoutStatistics::SELECTION_OVERLAY);
+			for (const HTMLSelectionRegion& region : p_selection_regions) {
+				if (!region.rect.has_area() || region.color.a <= 0.0f) continue;
+				Rect2 rect = translate_rect(region.rect, p_position);
+				if (p_clip.has_area()) rect = rect.intersection(p_clip);
+				if (!rect.has_area()) continue;
+				server.canvas_item_add_rect(drawing->selection_background_item, rect, region.color);
+			}
+			if (p_statistics) {
+				p_statistics->count(HTMLLayoutStatistics::SELECTION_CACHE_HIT);
+				p_statistics->add_count(HTMLLayoutStatistics::SELECTION_DRAW_COMMAND, p_selection_regions.size());
+			}
+			drawing->submitted = true;
+			on_canvas_redraw(instance_id);
+			return;
+		}
 		if (!drawing->submitted) {
 			// Replace the previous submission once, then append further submissions in this draw.
+			drawing->selection_cache_valid = false;
 			drawing->begin_submission(server, p_statistics);
 			drawing->submitted = true;
 			on_canvas_redraw(instance_id);
 		}
+		const HTMLHighlight no_selection{};
+		const HTMLHighlight& drawing_selection = cache_base_submission ? no_selection : p_selection;
 		// A currently empty scrollport still needs to be redrawn when content scrolls into it.
 		if (render_runs->empty() && p_diagnostics.empty()) return;
+		const bool draw_selection_background_overlay = selection_overlay_eligible && !cache_base_submission;
+		if (draw_selection_background_overlay) {
+			if (!drawing->selection_background_item.is_valid()) {
+				drawing->selection_background_item = server.canvas_item_create();
+				server.canvas_item_set_parent(drawing->selection_background_item, p_canvas.get_canvas_item());
+				server.canvas_item_set_draw_index(drawing->selection_background_item, -2);
+				if (p_statistics) p_statistics->count(HTMLLayoutStatistics::PAINT_RESOURCE_CREATE);
+			}
+			else {
+				server.canvas_item_clear(drawing->selection_background_item);
+				server.canvas_item_set_parent(drawing->selection_background_item, p_canvas.get_canvas_item());
+				server.canvas_item_set_draw_index(drawing->selection_background_item, -2);
+				if (p_statistics) p_statistics->count(HTMLLayoutStatistics::PAINT_RESOURCE_REUSE);
+			}
+			HTMLLayoutStatistics::Scope overlay_timing(p_statistics, HTMLLayoutStatistics::SELECTION_OVERLAY);
+			for (const HTMLSelectionRegion& region : p_selection_regions) {
+				if (!region.rect.has_area() || region.color.a <= 0.0f) continue;
+				Rect2 rect = translate_rect(region.rect, p_position);
+				if (p_clip.has_area()) rect = rect.intersection(p_clip);
+				if (rect.has_area()) server.canvas_item_add_rect(drawing->selection_background_item, rect, region.color);
+			}
+			if (p_statistics) p_statistics->add_count(HTMLLayoutStatistics::SELECTION_DRAW_COMMAND, p_selection_regions.size());
+		}
 
 		const Ref<TextServer> text_server = TextServerManager::get_singleton()->get_primary_interface();
 		if (drawing->item_count == 0) drawing->add_item(server, p_canvas.get_canvas_item(), -1);
@@ -868,7 +974,7 @@ void fragment() {
 					projection_shader.instantiate();
 					projection_shader->set_code(PROJECTION_SHADER);
 				}
-				const auto ink = partial_selection_material(p_run, p_selection, text_server.ptr(), Vector2(), p_selection_only);
+				const auto ink = partial_selection_material(p_run, drawing_selection, text_server.ptr(), Vector2(), p_selection_only);
 				if (ink.is_valid()) drawing->materials.push_back(ink);
 				for (int y = 0; y < pixels.y; y += GROUP_TILE_SIZE) {
 					for (int x = 0; x < pixels.x; x += GROUP_TILE_SIZE) {
@@ -883,8 +989,8 @@ void fragment() {
 						const RID source = drawing->add_item(server, surface.canvas, 0);
 						if (p_run.material.is_valid()) server.canvas_item_set_material(source, p_run.material->get_rid());
 						configure_run_item(source, p_run);
-						p_run.draw(server, source, Vector2(), text_server.ptr(), p_search, p_selection,
-							add_ink_canvas(p_run, source, ink), p_selection_only, p_text_effects);
+						p_run.draw(server, source, Vector2(), text_server.ptr(), p_search, drawing_selection,
+							add_ink_canvas(p_run, source, ink), p_selection_only, p_text_effects, draw_selection_background_overlay);
 
 						Ref<ShaderMaterial> material;
 						material.instantiate();
@@ -925,7 +1031,7 @@ void fragment() {
 
 			const bool transformed = p_run.material.is_valid() || p_run.matrix != Transform2D();
 			const Vector2 offset = transformed ? Vector2() : p_position;
-			const auto ink = partial_selection_material(p_run, p_selection, text_server.ptr(), offset, p_selection_only);
+			const auto ink = partial_selection_material(p_run, drawing_selection, text_server.ptr(), offset, p_selection_only);
 			if (ink.is_valid()) target = RID();
 			if (!target.is_valid() || clip != previous_clip || p_run.material != previous_material || p_run.matrix != previous_matrix ||
 				p_run.sampling != previous_sampling || p_run.fixed_background != previous_fixed_background) {
@@ -957,8 +1063,8 @@ void fragment() {
 				previous_sampling = p_run.sampling;
 				previous_fixed_background = p_run.fixed_background;
 			}
-			p_run.draw(server, target, offset, text_server.ptr(), p_search, p_selection,
-				add_ink_canvas(p_run, target, ink), p_selection_only, p_text_effects);
+			p_run.draw(server, target, offset, text_server.ptr(), p_search, drawing_selection,
+				add_ink_canvas(p_run, target, ink), p_selection_only, p_text_effects, draw_selection_background_overlay);
 			if (ink.is_valid()) {
 				drawing->materials.push_back(ink);
 				target = RID();
@@ -1422,6 +1528,38 @@ void fragment() {
 		target = RID();
 		for (const auto& run : p_diagnostics) {
 			submit_run(run, root, viewport->get_viewport_rid(), clip);
+		}
+		if (cache_base_submission) {
+			if (!drawing->selection_background_item.is_valid()) {
+				drawing->selection_background_item = server.canvas_item_create();
+				server.canvas_item_set_parent(drawing->selection_background_item, p_canvas.get_canvas_item());
+				server.canvas_item_set_draw_index(drawing->selection_background_item, -2);
+				if (p_statistics) p_statistics->count(HTMLLayoutStatistics::PAINT_RESOURCE_CREATE);
+			}
+			else {
+				server.canvas_item_clear(drawing->selection_background_item);
+				server.canvas_item_set_parent(drawing->selection_background_item, p_canvas.get_canvas_item());
+				server.canvas_item_set_draw_index(drawing->selection_background_item, -2);
+				if (p_statistics) p_statistics->count(HTMLLayoutStatistics::PAINT_RESOURCE_REUSE);
+			}
+			HTMLLayoutStatistics::Scope overlay_timing(p_statistics, HTMLLayoutStatistics::SELECTION_OVERLAY);
+			for (const HTMLSelectionRegion& region : p_selection_regions) {
+				if (!region.rect.has_area() || region.color.a <= 0.0f) continue;
+				Rect2 rect = translate_rect(region.rect, p_position);
+				if (p_clip.has_area()) rect = rect.intersection(p_clip);
+				if (!rect.has_area()) continue;
+				server.canvas_item_add_rect(drawing->selection_background_item, rect, region.color);
+			}
+			drawing->selection_cache_valid = true;
+			drawing->selection_cache_generation = p_paint_generation;
+			drawing->selection_cache_position = p_position;
+			drawing->selection_cache_viewport_origin = p_viewport_origin;
+			drawing->selection_cache_clip = p_clip;
+			drawing->selection_cache_fallback_color = p_selection.color;
+			if (p_statistics) {
+				p_statistics->count(HTMLLayoutStatistics::SELECTION_CACHE_REBUILD);
+				p_statistics->add_count(HTMLLayoutStatistics::SELECTION_DRAW_COMMAND, p_selection_regions.size());
+			}
 		}
 	}
 

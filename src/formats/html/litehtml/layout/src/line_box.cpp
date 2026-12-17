@@ -11,12 +11,19 @@
 #include <litehtml/el_text.h>
 #include <litehtml/utf8_strings.h>
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <string>
 
 //////////////////////////////////////////////////////////////////////////////////////////
 
 litehtml::line_box_item::~line_box_item() = default;
+
+uint64_t litehtml::line_box::next_visual_line_id()
+{
+	static std::atomic<uint64_t> next_id = 1;
+	return next_id.fetch_add(1, std::memory_order_relaxed);
+}
 
 void litehtml::line_box_item::place_to(pixel_t x, pixel_t y)
 {
@@ -745,6 +752,12 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 		ret_items.emplace_front(std::unique_ptr<line_box_item>(new lbi_continue(iter->element)));
 	}
 	reorder_bidi_text();
+	// 同一视觉行的排版项共享行框，供选区背景跨文本片段合并
+	const position visual_line_box(m_left, m_top, m_width, m_height);
+	for (const auto& item : m_items)
+	{
+		item->get_el()->set_visual_line_info(m_visual_line_id, visual_line_box);
+	}
 
 	return ret_items;
 }

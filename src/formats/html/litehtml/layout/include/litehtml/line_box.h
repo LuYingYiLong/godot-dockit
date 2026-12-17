@@ -188,7 +188,9 @@ namespace litehtml
 		pixel_t m_line_end_hyphen = 0;
 		std::optional<pixel_t> m_ordinary_wrap_end;
 		item_list::iterator m_last_overflow_wrap_point = m_items.end();
+		uint64_t m_visual_line_id = 0;
 		enum class wrap_opportunity { none, normal, hyphen, overflow, overflow_intrinsic };
+		static uint64_t next_visual_line_id();
     public:
 		line_box(pixel_t top, pixel_t left, pixel_t right, const css_properties& style,
 				 pixel_t indent, pixel_t intrinsic_indent, bool allow_overflow_wrap, bool paragraph_start,
@@ -213,7 +215,8 @@ namespace litehtml
 			m_hyphenation_limits(style.get_hyphenation_limits()),
 			m_hyphenation_zone(m_hyphenation_limits.zone.calc_percent(right - left)),
 			m_preceding_hyphenated_lines(preceding_hyphenated_lines),
-			m_suppress_hyphenation(suppress_hyphenation)
+			m_suppress_hyphenation(suppress_hyphenation),
+			m_visual_line_id(next_visual_line_id())
 		{
 		}
 

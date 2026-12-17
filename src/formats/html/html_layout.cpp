@@ -2065,8 +2065,11 @@ void HTMLLayout::draw_with_text_effects(CanvasItem* p_canvas, const Vector2& p_p
 	}
 	const HTMLHighlight selection{ p_selection.x, p_selection.y, p_selection_style, p_selection_color };
 	const HTMLHighlight search{ p_search.x, p_search.y, p_search_style, Color(0, 0, 0, 0) };
+	const auto selection_regions = state->container->get_paint_recorder().get_selection_regions(
+		p_selection.x, p_selection.y, p_selection_color);
 	state->canvas_renderer->submit(*p_canvas, p_position, p_clip, runs, state->container->get_paint_recorder().get_paint_groups(),
-		diagnostics, selection, search, p_viewport_origin, false, p_text_effects, p_replacements, &state->statistics);
+		diagnostics, selection, selection_regions, search, p_viewport_origin, false, p_text_effects, p_replacements,
+		&state->statistics, state->container->get_paint_recorder().get_paint_generation());
 }
 
 void HTMLLayout::draw_selection_drag_image(CanvasItem* p_canvas, const Vector2i& p_selection,
@@ -2086,7 +2089,8 @@ void HTMLLayout::draw_selection_drag_image(CanvasItem* p_canvas, const Vector2i&
 	const dockit::HTMLHighlight selection{ from, to, nullptr, Color(0, 0, 0, 0) };
 	const dockit::HTMLHighlight search{};
 	state->canvas_renderer->submit(*p_canvas, p_position, p_clip, runs, no_groups, no_diagnostics,
-		selection, search, Vector2(), true, {}, nullptr, &state->statistics);
+		selection, {}, search, Vector2(), true, {}, nullptr, &state->statistics,
+		state->container->get_paint_recorder().get_paint_generation());
 }
 
 String HTMLLayout::get_link_at(const Vector2& p_position) const {
@@ -3552,7 +3556,7 @@ void HTMLLayout::draw_viewport_background(CanvasItem& p_canvas, const Vector2& p
 	if (runs.empty()) return;
 	if (state->canvas_renderer.is_null()) state->canvas_renderer.instantiate();
 	state->canvas_renderer->submit(p_canvas, p_position, p_clip, runs, paint.get_viewport_background_groups(),
-		{}, {}, {}, p_viewport_origin, false, {}, nullptr, &state->statistics);
+		{}, {}, {}, {}, p_viewport_origin, false, {}, nullptr, &state->statistics, paint.get_paint_generation());
 }
 
 dockit::HTMLViewportStyle HTMLLayout::get_viewport_style() const {

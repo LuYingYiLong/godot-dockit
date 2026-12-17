@@ -45,6 +45,8 @@ namespace litehtml
         bool m_empty_table_cell = false;
         bool m_collapsed_table_track = false;
         bool m_clipped_table_cell = false;
+        uint64_t m_visual_line_id = 0;
+        position m_visual_line_box;
         std::optional<margins> m_shared_table_borders;
         text_justify_adjustment                     m_justification;
         punctuation_trim m_punctuation_trim = punctuation_trim::none;
@@ -127,6 +129,14 @@ namespace litehtml
         {
             return m_pos;
         }
+
+        void set_visual_line_info(uint64_t p_id, const position& p_box)
+        {
+            m_visual_line_id = p_id;
+            m_visual_line_box = p_box;
+        }
+        uint64_t visual_line_id() const { return m_visual_line_id; }
+        const position& visual_line_box() const { return m_visual_line_box; }
 
     	// Calculates the position of the element in the document
     	// This position is relative to the x and y arguments

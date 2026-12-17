@@ -32,6 +32,13 @@ namespace dockit {
 			godot::Callable exiting;
 			HTMLLayoutStatistics* statistics = nullptr;
 			godot::RID overlay_item;
+			godot::RID selection_background_item;
+			bool selection_cache_valid = false;
+			uint64_t selection_cache_generation = 0;
+			godot::Vector2 selection_cache_position;
+			godot::Vector2 selection_cache_viewport_origin;
+			godot::Rect2 selection_cache_clip;
+			godot::Color selection_cache_fallback_color;
 			std::vector<godot::RID> items;
 			std::vector<Surface> surfaces;
 			std::vector<uint64_t> surface_bytes;
@@ -121,12 +128,14 @@ namespace dockit {
 			const std::vector<HTMLPaintGroup>& p_groups,
 			const std::vector<HTMLPaintRun>& p_diagnostics,
 			const HTMLHighlight& p_selection,
+			const std::vector<HTMLSelectionRegion>& p_selection_regions,
 			const HTMLHighlight& p_search,
 			const godot::Vector2& p_viewport_origin,
 			bool p_selection_only = false,
 			const HTMLTextRenderEffects& p_text_effects = {},
 			const std::vector<HTMLTextReplacement>* p_replacements = nullptr,
-			HTMLLayoutStatistics* p_statistics = nullptr
+			HTMLLayoutStatistics* p_statistics = nullptr,
+			uint64_t p_paint_generation = 0
 		);																						// 将绘制指令和高亮内容提交到画布
 		void queue_redraws() const;																// 执行已排队的 Canvas 重绘回调
 	};
